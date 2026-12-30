@@ -1,0 +1,163 @@
+#!/bin/bash
+# Say what this desktop has and lacks for running Diet Tracker, with the fix for each missing item.
+# It changes nothing. Plain bash, so it also runs where uv is missing. See docs/setup.md.
+# Usage: setup-check [--home <folder>] [--port <port>]
+# Exit 0 when the server can run here and at least one chat CLI is ready, 1 when not, 2 for wrong usage.
+set -u
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+usage() { echo "Usage: bin/setup-check [--home <folder>] [--port <port>]" >&2; exit 2; }
+
+# The same defaults as packages/paths.py and packages/agent/server.py.
+if [ "$(uname -s)" = Darwin ]; then
+  default_home="$HOME/Library/Application Support/Diet Tracker"
+else
+  default_home="${XDG_DATA_HOME:-$HOME/.local/share}/diet-tracker"
+fi
+default_port=8490
+claude_minimum=2.1.257  # the first with --system-prompt-snapshot off, which every chat turn uses
+
+records=${DIET_TRACKER_HOME:-$default_home}
+port=$default_port
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] && [ -n "$2" ] || usage
+  case $1 in
+    --home) records=$2 ;;
+    --port) port=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+[[ $port =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] || { echo "A port is a number from 1 to 65535." >&2; exit 2; }
+case $records in
+  "~"/*) records="$HOME/${records:2}" ;;
+  /*) ;;
+  *) records="$PWD/$records" ;;
+esac
+[ "$records" = / ] || records=${records%/}
+
+ready=1
+found() { echo "  [found]   $1"; }
+missing() { echo "  [missing] $1"; echo "            Fix: $2"; }
+needed() { missing "$@"; ready=; }
+on_path="if it is installed, add its folder to PATH"
+
+# at_least <version> <minimum>, both as major.minor.patch
+at_least() {
+  local IFS=. i
+  local -a have=($1) want=($2)
+  for i in 0 1 2; do
+    [ "${have[i]:-0}" -eq "${want[i]}" ] || { [ "${have[i]:-0}" -gt "${want[i]}" ]; return; }
+  done
+}
+
+# As the server starts them: without API keys, so that the CLI's own sign-in counts. Account details are not shown.
+signed_in() { env -u OPENAI_API_KEY -u ANTHROPIC_API_KEY "$@" </dev/null >/dev/null 2>&1; }
+
+echo "Needed on this desktop"
+if [ "$(uname -s)" = Darwin ]; then
+  found "macOS"
+else
+  needed "macOS: on another system the server starts, but it cannot run a chat turn yet" "use a Mac"
+fi
+if command -v uv >/dev/null 2>&1; then
+  found "uv"
+  if (cd "$repo_dir" && uv python find --no-python-downloads 3.12) >/dev/null 2>&1; then
+    found "Python 3.12"
+  else
+    needed "Python 3.12" "run: uv python install 3.12"
+  fi
+else
+  needed "uv" "install it from https://docs.astral.sh/uv/getting-started/installation/ and open a new terminal; $on_path"
+  needed "Python 3.12: it is looked up through uv" "install uv, then run: uv python install 3.12"
+fi
+
+nearest=$records
+while [ ! -e "$nearest" ]; do nearest=$(dirname "$nearest"); done
+case $records/ in
+  "$repo_dir"/*) needed "a private records folder: $records is inside this checkout" "choose a folder outside it with --home <folder>" ;;
+  *)
+    if [ -d "$nearest" ] && [ -w "$nearest" ] && [ -x "$nearest" ]; then
+      if [ "$nearest" = "$records" ]; then found "records folder: $records"
+      else found "records folder: $records (the server creates it)"; fi
+    else
+      needed "a writable records folder: $records cannot be written" "choose another folder with --home <folder>"
+    fi ;;
+esac
+
+if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+  found "port $port is free"
+elif curl -s -m 3 -o /dev/null -D - "http://127.0.0.1:$port/v1/runtimes" 2>/dev/null | grep -qi '^server: diet-tracker'; then
+  needed "a free port: $port is in use by a Diet Tracker server that is already running" \
+    "open http://127.0.0.1:$port/ to use that one, or choose another port with --port <port>"
+else
+  needed "a free port: $port is in use by another program" "choose another port with --port <port>"
+fi
+
+echo
+echo "Chat, at least one"
+chat=
+if ! command -v claude >/dev/null 2>&1; then
+  missing "Claude Code CLI (claude)" \
+    "install it from https://code.claude.com/docs/en/setup, open a new terminal and run: claude auth login; $on_path"
+else
+  version=$(claude --version 2>/dev/null </dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  if ! at_least "${version:-0.0.0}" "$claude_minimum"; then
+    missing "Claude Code CLI $claude_minimum or later; this one is ${version:-of an unknown version}" "run: claude update"
+  elif ! signed_in claude auth status; then
+    missing "Claude Code CLI $version is installed but not signed in" "run: claude auth login"
+  else
+    found "Claude Code CLI $version, signed in"
+    chat=1
+  fi
+fi
+if ! command -v codex >/dev/null 2>&1; then
+  missing "Codex CLI (codex)" \
+    "install it from https://developers.openai.com/codex/cli, open a new terminal and run: codex login; $on_path"
+elif ! signed_in codex login status; then
+  missing "Codex CLI is installed but not signed in" "run: codex login"
+else
+  found "Codex CLI, signed in"
+  chat=1
+fi
+[ -n "$chat" ] || ready=
+
+echo
+echo "Phone access, optional (docs/setup.md, \"Use it on your phone\")"
+tailscale=$(command -v tailscale || true)
+app=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+[ -n "$tailscale" ] || [ ! -x "$app" ] || tailscale=$app
+if [ -z "$tailscale" ]; then
+  missing "Tailscale" "install it from https://tailscale.com/download and sign in, here and on the phone"
+elif ! "$tailscale" status >/dev/null 2>&1; then
+  missing "Tailscale is installed but not connected" "open Tailscale and connect"
+else
+  found "Tailscale, connected"
+  # The first private https address whose root goes to this port, by its own port only: the name is this device's.
+  serve=$("$tailscale" serve status 2>/dev/null | awk -v target=":$port" '
+    /^https?:/ { private = /^https:.*\(tailnet only\)/; https = $1; if (!sub(/^https:\/\/[^:]*:/, "", https)) https = 443 }
+    private && $2 == "/" && $3 == "proxy" && $4 ~ "^http://(127\\.0\\.0\\.1|localhost)" target "/?$" { print https; exit }')
+  if [ -n "$serve" ]; then
+    found "private Tailscale Serve address for port $port, on HTTPS port $serve"
+  else
+    missing "private Tailscale Serve address for port $port" \
+      "run: tailscale serve --bg --https=<unused port> http://127.0.0.1:$port"
+  fi
+fi
+
+echo
+echo "Building the iPhone app yourself, optional"
+if xcode-select -p >/dev/null 2>&1 && sdk=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null); then
+  found "Xcode's iOS SDK $sdk"
+else
+  missing "Xcode's iOS SDK" "install Xcode from the App Store and open it once; a published build needs no Xcode"
+fi
+
+start="$(printf %q "$repo_dir/bin/diet") serve"
+[ "$records" = "$default_home" ] || start="DIET_TRACKER_HOME=$(printf %q "$records") $start"
+[ "$port" = "$default_port" ] || start="$start --port $port"
+echo
+if [ -n "$ready" ]; then echo "Ready to run on this desktop."
+else echo "Not ready to run on this desktop. Fix what is marked [missing] above, except optional items, and run this check again."; fi
+echo "Start: $start"
+echo "Open:  http://127.0.0.1:$port/"
+[ -n "$ready" ]
