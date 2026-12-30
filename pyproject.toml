@@ -1,0 +1,12 @@
+[project]
+name = "diet-tracker"
+version = "0.1.0"
+description = "A chatbot for logging what you eat and burn, with a dashboard of the results"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "filelock>=3.20,<4",
+    "mcp==1.29.1",
+]
+
+[tool.uv]
+package = false
