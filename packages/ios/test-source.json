@@ -1,0 +1,22 @@
+{
+  "name": "Diet Tracker Test",
+  "website": "https://github.com/ZeratuuLL/diet-tracker",
+  "apps": [
+    {
+      "name": "Diet Tracker Test",
+      "bundleIdentifier": "app.diettracker.ios.test",
+      "developerName": "Diet Tracker",
+      "versions": [
+        {
+          "version": "1.0",
+          "buildVersion": "261230.230132",
+          "date": "2026-12-30",
+          "minOSVersion": "17.4",
+          "size": 1063358,
+          "sha256": "e043058cba6646b72ab79bc8d704fc9f96226bf7456b02062d1eae1fd948bdd5",
+          "downloadURL": "https://github.com/ZeratuuLL/diet-tracker/releases/download/ios-test-261230.230132/DietTrackerTest.ipa"
+        }
+      ]
+    }
+  ]
+}
