@@ -1,0 +1,218 @@
+"""The contract a runtime description fulfils.
+
+A description translates one installed runtime for the shared turn driver: how to
+launch or resume it, what its output lines mean, and how a failed exit is
+classified. The driver never reads a vendor format and never infers success from
+reply text; only an explicit ``Final`` from ``parse`` can complete a turn.
+"""
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+# Codes a description may report through ``Final`` or ``exit_error``.
+RUNTIME_ERROR_CODES = ("runtime_not_logged_in", "model_or_effort_rejected", "effort_unsupported",
+                       "session_unavailable", "runtime_failed")
+
+
+@dataclass(frozen=True)
+class Text:
+    """Reply text, delivered in the order parsed and saved only after a completed turn."""
+    text: str
+
+
+@dataclass(frozen=True)
+class Native:
+    """Runtime-owned session state to merge into the conversation's saved ``native`` dict."""
+    data: dict
+
+
+@dataclass(frozen=True)
+class Final:
+    """The runtime's own end-of-turn indication. Exactly one per turn is expected."""
+    ok: bool
+    error_code: str | None = None
+
+
+@dataclass(frozen=True)
+class TurnContext:
+    """What the driver gives ``launch`` for one turn: where it runs, a private folder, and what its tools need."""
+    conversation_id: str
+    turn: int
+    checkout: Path
+    private_dir: Path
+    # Trusted app clock for this launch, separate from the user input.
+    context_update: str = ""
+    # The environment of the tool server (``assistant_mode.tool_env``), which the CLI passes on.
+    tool_env: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Launch:
+    """What ``launch`` returns: arguments, added environment, and per-turn files the driver removes at the end."""
+    argv: list[str]
+    env: dict[str, str] = field(default_factory=dict, repr=False)
+    files: tuple[Path, ...] = ()
+
+
+# Reasons a description may give for a model catalog it could not read (``CatalogFailed``,
+# ``CatalogProbe.failure``). Anything else it gives is reported as ``catalog_failed``.
+CATALOG_PROBE_REASONS = ("runtime_not_logged_in", "catalog_failed")
+
+
+@dataclass(frozen=True)
+class CatalogModel:
+    """One model a runtime offers for a new selection.
+
+    ``id`` is the exact value passed to ``Runtime.launch`` as the model. ``efforts``
+    are the efforts this model takes, in the runtime's order: an empty tuple when
+    it takes none, and None when the runtime does not say, which is never filled
+    in from another model or from ``Runtime.efforts``.
+    """
+    id: str
+    label: str | None = None                 # shown to the user; the id when None
+    resolved_id: str | None = None           # what an alias currently stands for, when the runtime says
+    efforts: tuple[str, ...] | None = None
+    default_effort: str | None = None        # one of ``efforts``, when the runtime names one
+    family: str | None = None               # family of the resolved ID, when independently known
+
+
+class CatalogFailed(Exception):
+    """Raised by ``CatalogProbe.read`` when the runtime refuses or garbles the listing."""
+
+    def __init__(self, reason: str = "catalog_failed"):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class CatalogProbe(Protocol):
+    """One exchange with a runtime process that lists its models and sends no user turn.
+
+    The description owns everything vendor-specific: the arguments, what is
+    written to the process and what its output means. The catalog driver
+    (``model_catalog``) owns the process: it starts ``argv`` in a clean
+    environment with the native login, writes each returned line plus a newline
+    to stdin, feeds every stdout line to ``read``, keeps stdin open until
+    ``result`` is not None, and ends the process group under one deadline.
+
+    A probe object serves one exchange and is not reused. ``read`` may raise:
+    ``CatalogFailed`` names the reason, any other exception counts as
+    ``catalog_failed``. ``result`` returns the whole catalog or None; a listing
+    that arrives in pages is returned only when every page has been read.
+    """
+
+    def argv(self) -> list[str]:
+        """Arguments after the executable."""
+
+    def open(self) -> list[str]:
+        """Lines to write first, each without its newline."""
+
+    def read(self, line: str) -> list[str]:
+        """Take one stdout line, without its newline; return further lines to write."""
+
+    def result(self) -> list[CatalogModel] | None:
+        """The complete catalog once it has been read, else None."""
+
+    def failure(self, exit_code: int | None, stderr: str) -> str:
+        """Reason (``CATALOG_PROBE_REASONS``) when the output ended before a result."""
+
+
+class Runtime(Protocol):
+    """A runtime description.
+
+    Beyond the members below, a description may say which models it offers, in one
+    of two ways the catalog driver looks for by name:
+
+    - ``catalog_probe() -> CatalogProbe``: a fresh probe for the installed runtime;
+    - ``catalog: tuple[CatalogModel, ...]``: a fixed catalog declared outright, for
+      stand-in descriptions in tests. It is used as given, with no process.
+
+    A description with neither has no catalog (``unsupported``), and then no model
+    can be newly selected for it: nothing is guessed from ``efforts``.
+    """
+    name: str                  # the runtime name used over HTTP
+    executable: str            # resolved on PATH at each launch
+    efforts: tuple[str, ...]   # every documented value; a selection is checked per model, not against this
+
+    def launch(self, model: str, effort: str, native: dict, context: TurnContext) -> Launch:
+        """How to start one turn. The prompt arrives on stdin.
+
+        An empty ``native`` starts a session; otherwise the line resumes the saved
+        one and never starts a fresh session for an existing conversation.
+        """
+
+    def parse(self, line: str) -> list["Text | Thinking | Native | Final | ToolCall | ToolResult"]:
+        """Meaning of one stdout line, without its newline.
+
+        A task call of our tool server is given with its arguments, and its result as printed when it
+        is the tool's own. A tool record of an unknown shape is skipped, never raised.
+        """
+
+    def exit_error(self, exit_code: int, stderr: str) -> str:
+        """Error code for a turn that ended without one clean ``Final``."""
+
+
+@dataclass(frozen=True)
+class Thinking:
+    """A piece of the model's thinking, to show and save for the person only: never reply text or history.
+
+    A parser starts each of the provider's thinking items with a blank-line piece. ``calls_before`` is how
+    many shown calls precede it in a response whose calls are given only once it is complete.
+    """
+    text: str
+    calls_before: int = 0
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A structured call with its public correlation ID and task arguments."""
+    call_id: str
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """The full public result (None when a CLI did not print the tool's own) and its outcome: completed,
+    failed, cancelled or uncertain."""
+    call_id: str
+    result: object
+    outcome: str = "completed"
+
+
+def tool_outcome(result) -> str:
+    """How a call ended, by the result our tool server gave."""
+    if isinstance(result, dict) and result.get("status") in ("error", "rejected"):
+        return ("uncertain" if result.get("uncertain") else
+                "cancelled" if result.get("error") == "cancelled" else "failed")
+    return "completed"
+
+
+def shown_outcome(result) -> str:
+    """The outcome shown to the person for a task call: a success only when the result confirms it."""
+    if (not isinstance(result, dict) or result.get("uncertain")
+            or result.get("status") not in ("ok", "error", "rejected")):
+        return "uncertain"
+    return tool_outcome(result)
+
+
+def printed_result(content) -> tuple[dict | None, str]:
+    """A task call's result and outcome, by the content a CLI printed: a string, or a list of blocks.
+
+    Only our server's own JSON body counts. Anything else, such as the CLI's notice of a lost
+    connection or of an answer it cut, gives no result and leaves the outcome unknown.
+    """
+    try:
+        if isinstance(content, list):
+            content = "".join(block["text"] if block["type"] == "text" else None for block in content)
+        body = json.loads(content)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None, "uncertain"
+    ours = isinstance(body, dict) and body.get("status") in ("ok", "error", "rejected")
+    return body if ours else None, shown_outcome(body)
+
+
+def usable(value) -> bool:
+    """Whether a call ID or tool name a CLI printed is plain text that can be saved."""
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:-]+", value) is not None
