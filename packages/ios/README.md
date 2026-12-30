@@ -56,12 +56,18 @@ packages/ios/publish-test.sh --dry-run
 packages/ios/publish-test.sh
 ```
 
-The dry run builds the test app, prints the release command and the source list, and publishes
-nothing. The real run needs a clean checkout whose HEAD is the pushed head of a branch, and a
+Both need `jq`. The dry run builds the test app, prints the release command and the source list, and
+publishes nothing. The real run also needs a clean checkout whose HEAD is the pushed head of a branch, and a
 signed-in `gh`. It creates a pre-release in the repository of the checkout's `origin` remote, then
 puts the build first in `packages/ios/test-source.json` on the `test` branch. That branch starts from
-the first published commit, and afterwards only this file changes on it. If the run stops between the
-two steps, the pre-release is not listed; run it again for a new build.
+the first published commit, and afterwards only this file changes on it.
+
+If the run stops after creating the pre-release, for example because the push failed, check what is
+on GitHub: `gh release view ios-test-<build> --json assets,targetCommitish`, and whether the list on
+the `test` branch has that build. If it does not, finish listing it: add the build first in
+`versions`, with the size and SHA-256 of the release's file, and push that to `test`. If there is no
+`test` branch yet, start it from the release's commit, with the whole list as the dry run prints it.
+Running the script again does not finish that build; it makes and publishes another one.
 
 Add this address in Sidelight as the source. Sidelight must be able to read it without signing in,
 so the repository has to be public:
