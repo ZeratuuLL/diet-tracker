@@ -6,8 +6,11 @@
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <title>Diet Tracker</title>
+  <link rel="icon" href="ui/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="ui/app.css">
+  <link rel="stylesheet" href="ui/dashboard.css">
   <script src="ui/commonmark.min.js" defer></script>
+  <script src="ui/dashboard.js" defer></script>
   <script src="ui/app.js" defer></script>
 </head>
 <body>
@@ -16,6 +19,12 @@
       <header class="sidebar-head">
         <h1 class="brand">Diet Tracker</h1>
         <button type="button" class="button primary" id="new-chat" data-testid="new-chat">New chat</button>
+        <a class="dashboard-link" id="dashboard-link" href="#/dashboard" data-testid="dashboard-link">
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <path d="M4 16.5v-6M10 16.5v-13M16 16.5v-9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <span>Dashboard</span>
+        </a>
       </header>
       <ul class="session-list" id="session-list" data-testid="session-list" aria-label="Saved chats"></ul>
       <p class="session-empty" id="session-empty" hidden>No chats yet. Start one with New chat.</p>
@@ -102,6 +111,17 @@
         <button type="submit" class="button primary send" id="send" data-testid="send">Send</button>
       </form>
     </main>
+
+    <section class="main dashboard" id="dashboard" aria-labelledby="dashboard-title">
+      <header class="main-head">
+        <a class="back" href="#/">
+          <span aria-hidden="true">‹</span>
+          <span>Chats</span>
+        </a>
+        <div class="main-title"><h2 id="dashboard-title">Dashboard</h2></div>
+      </header>
+      <div class="dash" id="dashboard-view"></div>
+    </section>
   </div>
 </body>
 </html>
