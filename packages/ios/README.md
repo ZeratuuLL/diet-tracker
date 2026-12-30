@@ -1,8 +1,9 @@
 # Diet Tracker iPhone app
 
 A native SwiftUI client for the [Diet Tracker server](../agent/README.md): saved chats, streaming
-replies with their tool calls and thinking, and model and effort choices. It uses the same HTTP
-interface and rules as the [browser app](../app/README.md). iOS 17.4 or later, iPhone and iPad.
+replies with their tool calls and thinking, model and effort choices, and a dashboard of the saved
+records. It uses the same HTTP interface and rules as the [browser app](../app/README.md). iOS 17.4
+or later, iPhone and iPad.
 
 ## Build
 
@@ -17,7 +18,7 @@ The app declares no entitlements, so a free Apple account can sign it. The tool 
 adds the signature.
 
 `packages/ios/test.sh` checks event parsing, a live turn's state, decoding, addresses, model search,
-Markdown and a draft on the Mac. It does not run the app.
+Markdown, a draft and the dashboard's answers on the Mac. It does not run the app.
 
 `packages/ios/build-sim.sh [--test]` builds the same sources for the iPhone Simulator, with debug
 information, as `dist/sim/DietTracker.app` or, with `--test`, `dist/sim/DietTrackerTest.app`. Install
@@ -110,14 +111,28 @@ addresses here.
 - Thinking that a model shares appears in small grey cards. The light bulb above a chat hides or
   shows them, for all chats. It is not part of the answer, and Copy reply leaves it out.
 
+## Dashboard
+
+The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day, Week
+(the last 7 days), Month (the last 30) and Scans. It only reads; records are changed in a chat.
+
+- Every figure is shown as the server sends it. The app does not add, round or convert.
+- "≈" marks what rests on an estimate.
+- It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
+  There is no live update. If a read fails, the earlier figures stay below the reason.
+- "Today" is the day on the phone. Day goes back from there, not forward.
+- A scan's missing measures are left out, and a chart has no point for them.
+
 ## Layout
 
 - `Sources/API.swift`: requests, event stream parsing and error wording
+- `Sources/Dashboard.swift`: the dashboard's answers and how figures are written
+- `Sources/DashboardModel.swift`, `Sources/DashboardView.swift`: its reads and its four views
 - `Sources/Draft.swift`: the unsent text in a message box
 - `Sources/LiveTurn.swift`: a turn shown live, across the streams that carry it
 - `Sources/Markdown.swift`: a reply as blocks, from Foundation's Markdown parser
 - `Sources/Model.swift`: app and chat state, sending, joining and reading back
-- the other sources: screens, starting at `RootView.swift`
+- the other sources: screens, starting at `RootView.swift` and `Tabs.swift`
 - `Info.plist`, `Assets.xcassets`: bundle settings and icon
 - `bundle.sh`: the build steps that `build.sh` and `build-sim.sh` share
 - `test-copy.sh`: the test app's identity, for `build-test.sh` and `build-sim.sh --test`

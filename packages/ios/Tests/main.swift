@@ -1,5 +1,5 @@
 // Checks of the pieces that need no device: event parsing, a live turn, decoding, addresses, model
-// ranking, Markdown blocks and a draft. Run by test.sh as a plain macOS program.
+// ranking, Markdown blocks, a draft and the dashboard's answers. Run by test.sh as a plain macOS program.
 import Foundation
 
 var failures = 0
@@ -285,6 +285,73 @@ check(!draft.isBlank && draft.take() == "first" && draft.isBlank, "sending takes
 draft.text = "typed since"
 draft.giveBack("first")
 check(draft.text == "first\n\ntyped since", "an unsent message comes back in front of what was typed since")
+
+// The dashboard: the server's answers and how their figures are written.
+check([84, 82.4, -0.5, 0].map { figure($0) } == ["84", "82.4", "-0.5", "0"] && figure(470, estimated: true) == "≈470", "figures as the server gave them")
+check(figure(33.9, "g", estimated: true) == "≈33.9 g" && figure(27, "%") == "27%" && figure(1120, "kcal") == "1120 kcal", "with their units")
+
+let lateEvening = Date(server: "2026-12-31T23:30:00-08:00")!
+check(Day.today(lateEvening, in: TimeZone(identifier: "America/Los_Angeles")!).iso == "2026-12-31"
+      && Day.today(lateEvening, in: .gmt).iso == "2027-01-01", "today is the day on the device")
+check(Day("2027-01-01")?.adding(-1).iso == "2026-12-31" && Day("2026-03-07")?.adding(3).iso == "2026-03-10", "days over a year's end and a clock change")
+check(Day("soon") == nil && Day("2026-03") == nil, "not a day")
+
+let dayBody = """
+{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
+ "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
+            "estimated": {"eaten": true, "burned": false, "net": true}},
+ "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
+ "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
+           "carbs_g": 1.1, "fiber_g": 0, "estimated": true, "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
+ "exercise": [{"id": "e1", "kind": "exercise", "date": "2026-03-10", "time": "07:00", "name": "a run", "kcal": 410, "estimated": false,
+               "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
+ "weight": {"value": 82.4, "unit": "kg"}, "weights": [],
+ "summary": {"text": "A good day.", "totals": {"kcal_eaten": 470}, "confirmed_at": "2026-03-10T21:04:11Z"}}
+"""
+let eaten = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.utf8))
+check(eaten.totals.kcalNet == 60 && eaten.totals.proteinG == 33.9 && eaten.totals.estimated == Estimated(eaten: true, burned: false, net: true)
+      && eaten.split == .init(proteinPct: 27, fatPct: 33, carbsPct: 40), "a day's totals, marks and split")
+check(eaten.food[0].fatG == 10.6 && eaten.food[0].time == nil && eaten.food[0].estimated && eaten.exercise[0].kcal == 410 && !eaten.exercise[0].estimated, "its records")
+check(eaten.weight == .init(value: 82.4, unit: "kg") && eaten.summary?.text == "A good day.", "its weight and summary")
+
+let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
+func quietDay(_ weight: String) throws -> DayRecords {
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"has_records": false, "totals": {\#(nothing)}, "split": null, "food": [], "exercise": [], "weight": \#(weight), "summary": null}"#.utf8))
+}
+check(try quietDay("null").isEmpty && !quietDay(#"{"value": 180, "unit": "lb"}"#).isEmpty, "a day with only a weight is not empty")
+
+let week = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
+{"start": "2026-03-09", "end": "2026-03-10", "days": 2, "days_with_records": 1,
+ "per_day": [{"date": "2026-03-09", "weekday": "Monday", "has_records": false, \(nothing)},
+             {"date": "2026-03-10", "weekday": "Tuesday", "has_records": true, "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9,
+              "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1, "estimated": {"eaten": true, "burned": true, "net": true}}],
+ "sums": {}, "averages": {"kcal_eaten": 470, "kcal_burned": 410, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1},
+ "estimated": {"eaten": true, "burned": true, "net": true},
+ "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}], "change": -0.5}}
+""".utf8))
+check(week.perDay.map(\.date.iso) == ["2026-03-09", "2026-03-10"] && week.perDay.map(\.hasRecords) == [false, true]
+      && week.perDay[1].totals.fiberG == 8.1 && week.averages?.fatG == 18 && week.daysWithRecords == 1, "a period's days and averages")
+check(week.weight.points.map(\.value) == [82.9, 82.4] && week.weight.change == -0.5, "its weight trend")
+let emptyPeriod = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
+{"start": "2026-03-10", "end": "2026-03-10", "days": 1, "days_with_records": 0, "per_day": [{"date": "2026-03-10", "has_records": false, \(nothing)}],
+ "averages": null, "estimated": {"eaten": false, "burned": false, "net": false}, "weight": {"unit": null, "points": [], "change": null}}
+""".utf8))
+check(emptyPeriod.isEmpty && !week.isEmpty, "a period without records")
+
+let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""
+{"unit": "kg", "scans": [
+  {"id": "s1", "date": "2025-12-10", "method": null, "saved_unit": null, "total_mass": null, "body_fat_pct": 24.8, "fat_mass": null, "lean_mass": null,
+   "bone_mineral_content": null, "visceral_fat": null, "note": "at the gym"},
+  {"id": "s2", "date": "2026-03-07", "method": "DEXA", "saved_unit": "kg", "total_mass": 82.8, "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6,
+   "bone_mineral_content": 3.1, "visceral_fat": 0.7, "note": null}],
+ "change": {"from": "2025-12-10", "to": "2026-03-07", "total_mass": null, "body_fat_pct": -1.7, "fat_mass": null, "lean_mass": null,
+            "bone_mineral_content": null, "visceral_fat": null}}
+""".utf8))
+check(scans.points(\.bodyFatPct).map(\.value) == [24.8, 23.1] && scans.points(\.fatMass).map(\.date.iso) == ["2026-03-07"], "a scan without a measure has no point for it")
+check(scans.scans[0].measures.list("kg").map(\.text) == ["24.8%"] && scans.scans[1].measures.list("kg").map(\.text) == ["23.1%", "19.1 kg", "60.6 kg", "82.8 kg", "3.1 kg", "0.7 kg"], "a scan's measures")
+check(scans.change?.from.iso == "2025-12-10" && scans.change?.measures.list("kg").map(\.name) == ["Body fat"], "the change of what both scans measured")
+let unscanned = try AgentAPI.decoder.decode(ScanRecords.self, from: Data(#"{"unit": null, "scans": [], "change": null}"#.utf8))
+check(unscanned.scans.isEmpty && unscanned.change == nil, "no scans")
 
 print(failures == 0 ? "All checks passed." : "\(failures) failed.")
 exit(failures == 0 ? 0 : 1)
