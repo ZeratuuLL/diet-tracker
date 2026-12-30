@@ -1,0 +1,356 @@
+"""Server-owned conversation records: metadata and an append-only turn log.
+
+Layout under the storage root (``paths.home``): ``server.lock``,
+``conversations/<id>/meta.json`` and ``conversations/<id>/turns.jsonl``.
+Directories are 0700 and files 0600. Each turn record is one complete JSON line
+flushed before execution proceeds. Log readers and writers share an OS lock. An
+incomplete crash tail is archived privately in the conversation's
+incomplete-records/ directory before log repair; completed records and their
+schema stay unchanged. A runtime's own session data
+lives wherever that runtime keeps it and is never touched here. A conversation
+exists for readers once its ``meta.json`` does; a new one gets its turn log first,
+so a folder without ``meta.json`` is not a conversation and is never listed.
+
+Deleting a conversation (``delete``) moves its whole folder to ``trash/<id>`` under the
+same root, with the same permissions. Nothing here reads, restores or empties the trash,
+and the runtime's own session data stays where it is.
+
+A turn's records, in order: ``user`` (``text``, ``next_actor``), ``launch`` when a
+runtime was started, and ``end`` (``status``, ``next_actor``, the ``error_code`` and
+``reason`` of a turn that did not complete, the ``reply`` of one that did). Reply
+text is also saved as it arrives (``assistant_fragment``), each block of the model's thinking
+as ``thinking`` when it ends (``text``, ``at``, ``after``; see ``thinking``). ``tool_call`` and ``tool_result``
+records append between the text pieces as calls start and end, so an unfinished turn keeps
+them, each call with its arguments and its result with the full answer, or null when the CLI
+did not print the tool's own answer.
+
+``meta.json`` holds the conversation's runtime, its *current* model and effort
+(``set_settings``), the runtime's own session state (``native``) and, once a turn
+was dismissed, ``dismissed``: the numbers of turns the user chose to hide. What
+each turn actually ran with is its ``user``/``launch`` record (``turns``), so changing the
+current settings never rewrites history. Every metadata change rereads the file
+and replaces it whole under one guard, so concurrent changes do not undo each other.
+"""
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import re
+import threading
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..diet import tools
+from ..paths import private_dir, write_private
+from .model_catalog import family as stated_family
+
+PREVIEW_CHARS = 80
+# A word cut by the preview's end. Chinese and Japanese are written without spaces, so their
+# characters are not part of one and the preview may end between any two of them.
+_CUT_WORD = re.compile(r"(?:[^\W\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|['\u2019-])+$")
+# A turn that ended this way can be dismissed; a completed or running one cannot.
+DISMISSIBLE = ("failed", "cancelled", "interrupted")
+
+_ID = re.compile(r"[0-9a-f]{32}")
+
+
+class Missing(KeyError):
+    """There is no such conversation: a wrong id, or a deleted conversation."""
+
+
+def shorten(text: str, limit: int = PREVIEW_CHARS) -> str:
+    """``text`` on one line, ending in "…" at a word boundary when it is longer than ``limit``."""
+    line = " ".join(text.split())
+    if len(line) <= limit:
+        return line
+    cut, word = limit, _CUT_WORD.search(line[:limit])
+    # A word longer than half the preview, such as a web address, is cut rather than dropped.
+    if word and word.start() > limit // 2 and _CUT_WORD.match(line[limit]):
+        cut = word.start()
+    return line[:cut].rstrip(" ,;:\uff0c\u3001\uff1b\uff1a") + "\u2026"
+
+
+class Store:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.conversations = self.root / "conversations"
+        self.trash = self.root / "trash"
+        self.lock_path = self.root / "server.lock"
+        private_dir(self.root)
+        private_dir(self.conversations)
+        self._guard = threading.Lock()
+
+    def _dir(self, conversation_id: str) -> Path:
+        if not isinstance(conversation_id, str) or not _ID.fullmatch(conversation_id):
+            raise Missing(conversation_id)
+        return self.conversations / conversation_id
+
+    def create(self, runtime: str, model: str, effort: str, *,
+               model_family: str | None = None, model_identity: str | None = None) -> dict:
+        meta = {"id": uuid.uuid4().hex, "runtime": runtime, "model": model, "effort": effort,
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"), "native": {}}
+        if model_identity is not None:
+            meta.update(model_family=model_family, model_identity=model_identity)
+        folder = self._dir(meta["id"])
+        with self._guard:
+            private_dir(folder)
+            # ``meta.json`` is what makes a conversation visible (``all``, ``meta``), and it appears
+            # in one rename, so it is written last: whoever sees it finds the turn log as well.
+            os.close(os.open(folder / "turns.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
+            write_private(folder / "meta.json", json.dumps(meta))
+        return meta
+
+    def meta(self, conversation_id: str) -> dict:
+        """Saved metadata; ``Missing`` when there is no such conversation."""
+        try:
+            return json.loads((self._dir(conversation_id) / "meta.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise Missing(conversation_id) from None
+
+    def all(self) -> list[dict]:
+        found = []
+        for entry in self.conversations.iterdir():
+            try:
+                found.append(self.meta(entry.name))
+            except Missing:  # not a conversation, or deleted while listing
+                pass
+        return sorted(found, key=lambda meta: (meta["created_at"], meta["id"]))
+
+    def _change(self, conversation_id: str, change) -> dict:
+        """Apply ``change(meta)`` to the saved metadata and replace the file atomically."""
+        with self._guard:
+            meta = self.meta(conversation_id)
+            change(meta)
+            write_private(self._dir(conversation_id) / "meta.json", json.dumps(meta))
+        return meta
+
+    def set_native(self, conversation_id: str, native: dict) -> None:
+        self._change(conversation_id, lambda meta: meta.update(native=native))
+
+    def set_settings(self, conversation_id: str, model: str, effort: str, *,
+                     model_family: str | None = None, model_identity: str | None = None) -> dict:
+        """Save next-turn settings without rewriting earlier turns."""
+        def change(meta: dict) -> None:
+            family, identity = meta.get("model_family"), meta.get("model_identity")
+            if family is None and identity is not None:
+                family = stated_family(identity)  # saved before this model's family was known
+            if family is not None and model_family is not None and model_family != family:
+                raise ValueError("model_family_fixed")
+            if identity is None:
+                # Earlier metadata records the selection but lacks historical alias resolution.
+                if model != meta["model"]:
+                    raise ValueError("model_family_unknown")
+            else:
+                if model_identity is None or (model_identity != identity and
+                                              (family is None or model_family != family)):
+                    raise ValueError("model_family_unknown")
+                meta.update(model_identity=model_identity, model_family=family)
+            meta.update(model=model, effort=effort)
+        return self._change(conversation_id, change)
+
+    def dismiss(self, conversation_id: str, turn: int) -> dict:
+        """Mark a turn as dismissed; its records stay. Returns the metadata."""
+        def change(meta: dict) -> None:
+            if turn not in meta.setdefault("dismissed", []):
+                meta["dismissed"].append(turn)
+        return self._change(conversation_id, change)
+
+    def delete(self, conversation_id: str) -> None:
+        """Move an idle conversation's folder to the trash; ``Missing`` when there is none."""
+        with self._guard:
+            self.meta(conversation_id)
+            private_dir(self.trash)
+            os.rename(self._dir(conversation_id), self.trash / conversation_id)
+
+    def preview(self, conversation_id: str) -> str:
+        """The start of the first committed user message on one line; empty before any message."""
+        records = self.records(conversation_id)
+        return shorten(records[0]["text"]) if records else ""
+
+    @contextmanager
+    def _log(self, conversation_id: str):
+        """One read/repair/append boundary, shared by threads and Store processes.
+
+        Lock the existing log inode and never replace it. A killed writer releases
+        the OS lock; the next reader can then preserve and repair its final tail.
+        """
+        try:
+            log = (self._dir(conversation_id) / "turns.jsonl").open("r+b")
+        except FileNotFoundError:
+            raise Missing(conversation_id) from None
+        with log:
+            fcntl.flock(log.fileno(), fcntl.LOCK_EX)
+            try:
+                yield log, self._read_log(log)
+            finally:
+                fcntl.flock(log.fileno(), fcntl.LOCK_UN)
+
+    def _read_log(self, log) -> list[dict]:
+        raw = log.read()
+        boundary = raw.rfind(b"\n") + 1
+        # Corruption inside the committed prefix is not a crash-tail repair.
+        records = [json.loads(line) for line in raw[:boundary].split(b"\n") if line]
+        tail = raw[boundary:]
+        if not tail:
+            return records
+        try:
+            final = json.loads(tail)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # Preserve every byte and its origin durably BEFORE shortening the
+            # log. These private artifacts are never public history/model input.
+            folder = Path(log.name).parent
+            archive = folder / "incomplete-records"
+            private_dir(archive)
+            evidence = {
+                "version": 1,
+                "source": "turns.jsonl",
+                "offset": boundary,
+                "source_size": len(raw),
+                "prefix_sha256": hashlib.sha256(raw[:boundary]).hexdigest(),
+                "fragment_sha256": hashlib.sha256(tail).hexdigest(),
+                "fragment_base64": base64.b64encode(tail).decode("ascii"),
+            }
+            write_private(archive / (uuid.uuid4().hex + ".json"), json.dumps(evidence))
+            for directory in (archive, folder):
+                fd = os.open(directory, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            os.ftruncate(log.fileno(), boundary)
+            os.fsync(log.fileno())
+        else:
+            # Preserve complete facts even if a writer died before its delimiter.
+            log.seek(0, os.SEEK_END)
+            if os.write(log.fileno(), b"\n") != 1:
+                raise OSError("turn record delimiter write made no progress")
+            os.fsync(log.fileno())
+            records.append(final)
+        return records
+
+    def records(self, conversation_id: str) -> list[dict]:
+        """Read complete records, repairing only an archived incomplete final tail."""
+        with self._log(conversation_id) as (_, records):
+            return records
+
+    def append(self, conversation_id: str, turn: int, type_: str, **fields) -> dict:
+        """Append one durable record with the next sequence number."""
+        if type_ == "end" and fields.get("status") != "completed" and "reply" in fields:
+            raise ValueError("unsuccessful turns cannot save a reply")
+        if type_ == "user" and (identity := self.meta(conversation_id).get("model_identity")):
+            # What a name such as "opus" stands for now. The chat's own metadata changes later.
+            fields["model_identity"] = identity
+        with self._log(conversation_id) as (log, saved):
+            return self._append_log(log, saved, turn, type_, **fields)
+
+    def _append_log(self, log, saved: list[dict], turn: int, type_: str, **fields) -> dict:
+        """Append while the caller holds the existing complete-record boundary."""
+        sequence = saved[-1]["seq"] + 1 if saved else 1
+        record = {"seq": sequence, "turn": turn, "type": type_, **fields}
+        line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace")
+        log.seek(0, os.SEEK_END)
+        remaining = memoryview(line)
+        while remaining:
+            written = os.write(log.fileno(), remaining)
+            if not written:
+                raise OSError("turn record write made no progress")
+            remaining = remaining[written:]
+        os.fsync(log.fileno())
+        return record
+
+
+def open_turn(records: list[dict]) -> dict | None:
+    """``{turn, child}`` for a last turn that has no ``end`` record, else None."""
+    if not records:
+        return None
+    turn = records[-1]["turn"]
+    if any(record["turn"] == turn and record["type"] == "end" for record in records):
+        return None
+    child = next((r.get("child") for r in records if r["turn"] == turn and r["type"] == "launch"), None)
+    return {"turn": turn, "child": child}
+
+
+def next_actor(records: list[dict]) -> str:
+    """Who owns the next turn, as last saved; a new conversation starts with the user."""
+    return next((record["next_actor"] for record in reversed(records) if "next_actor" in record), "user")
+
+
+def messages(records: list[dict]) -> list[dict]:
+    """Ordered user and assistant messages.
+
+    A user message carries its turn's ``status`` (``running`` until the turn ends)
+    and, when the turn did not complete, its saved ``error_code`` and ``reason``.
+    An assistant message exists only for a completed turn.
+    """
+    result = []
+    for record in records:
+        if record["type"] == "user":
+            result.append({"turn": record["turn"], "role": "user", "text": record["text"], "status": "running"})
+        elif record["type"] == "end":  # ends the turn of the last user message
+            result[-1].update({key: record[key] for key in ("status", "error_code", "reason") if key in record})
+            if record["status"] == "completed":
+                result.append({"turn": record["turn"], "role": "assistant", "text": record["reply"]})
+    return result
+
+
+def turns(records: list[dict], dismissed=()) -> list[dict]:
+    """One ``{turn, runtime, model, effort, model_identity, dismissed}`` per turn, in order.
+
+    ``model_identity`` is the exact model, null when the turn recorded only a plain name.
+    """
+    return [{"turn": record["turn"], "dismissed": record["turn"] in dismissed,
+             **{key: record.get(key) for key in ("runtime", "model", "effort", "model_identity")}}
+            for record in records if record["type"] == "user"]
+
+
+def utf16_length(text: str) -> int:
+    """Length as JavaScript and Swift's ``utf16`` count it."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def tool_label(name: str) -> str:
+    return tools.label(name)
+
+
+def calls(records: list[dict]) -> dict[int, list[dict]]:
+    """Per turn, its tool calls in order as ``{tool, outcome, at}``.
+
+    ``outcome`` is None while a call's turn runs and ``uncertain`` when the turn ended without one.
+    ``at`` is how many UTF-16 code units of the turn's reply came before the call.
+    """
+    ended = {record["turn"] for record in records if record["type"] == "end"}
+    said: dict[int, int] = {}
+    found: dict[int, dict[str, dict]] = {}
+    for record in records:
+        turn, kind = record["turn"], record["type"]
+        if kind == "assistant_fragment":
+            said[turn] = said.get(turn, 0) + utf16_length(record["text"])
+        elif kind == "tool_call":
+            found.setdefault(turn, {})[record["call_id"]] = {
+                "tool": tool_label(record["name"]), "outcome": "uncertain" if turn in ended else None,
+                "at": said.get(turn, 0)}
+        elif kind == "tool_result" and record["call_id"] in found.get(turn, {}):
+            found[turn][record["call_id"]]["outcome"] = record["outcome"]
+    return {turn: list(by_id.values()) for turn, by_id in found.items()}
+
+
+def thinking(records: list[dict]) -> dict[int, list[dict]]:
+    """Per turn, its blocks of thinking in order as ``{text, at, after}``: ``at`` as in ``calls``, and
+    ``after`` is how many of the turn's ``calls`` came before the block."""
+    found: dict[int, list[dict]] = {}
+    for record in records:
+        if record["type"] == "thinking":
+            found.setdefault(record["turn"], []).append({key: record[key] for key in ("text", "at", "after")})
+    return found
+
+
+def status(records: list[dict], turn: int) -> str | None:
+    """How a turn ended, ``running`` while it has no ``end`` record, None when there is no such turn."""
+    found = None
+    for record in records:
+        if record["turn"] == turn:
+            found = record["status"] if record["type"] == "end" else found or "running"
+    return found

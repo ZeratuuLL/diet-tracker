@@ -1,18 +1,41 @@
-"""Command-line entry: ``bin/diet records``."""
+"""Command-line entry: ``bin/diet serve`` and ``bin/diet records``.
+
+``serve`` runs the one server for a storage folder. ``records`` hands its arguments to
+``packages.diet.records_cli``.
+"""
 import argparse
 import sys
+from urllib.parse import urlsplit
 
+from . import server
 from ..diet import records_cli
 
 
+def _host_name(value: str) -> str:
+    """A bare host name, lower-cased; a scheme, port, path or anything else is refused."""
+    name = value.strip().lower()
+    try:
+        bare = bool(name) and urlsplit("//" + name).hostname == name
+    except ValueError:
+        bare = False
+    if not bare:
+        raise argparse.ArgumentTypeError("give a bare host name, without a scheme, port or path")
+    return name
+
+
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="bin/diet", description="Diet Tracker.")
+    parser = argparse.ArgumentParser(prog="bin/diet", description="Diet Tracker: the server, and the saved records.")
     commands = parser.add_subparsers(dest="command", required=True)
+    serve = commands.add_parser("serve", help="Run the server on 127.0.0.1.", allow_abbrev=False)
+    serve.add_argument("--port", type=int, default=server.DEFAULT_PORT, help=f"default {server.DEFAULT_PORT}")
+    serve.add_argument("--allow-host", metavar="NAME", type=_host_name,
+                       help="also answer requests addressed to this host name on any port, for a private proxy "
+                            "on this desktop; the server still listens on 127.0.0.1 only")
     commands.add_parser("records", help="Print the saved records as JSON.", add_help=False)
     if argv[:1] == ["records"]:
         return records_cli.main(argv[1:])
-    parser.parse_args(argv)
-    return 0
+    args = parser.parse_args(argv)
+    return server.serve(args.port, args.allow_host)
 
 
 if __name__ == "__main__":

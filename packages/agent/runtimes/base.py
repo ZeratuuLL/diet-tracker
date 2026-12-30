@@ -75,7 +75,6 @@ class CatalogModel:
     resolved_id: str | None = None           # what an alias currently stands for, when the runtime says
     efforts: tuple[str, ...] | None = None
     default_effort: str | None = None        # one of ``efforts``, when the runtime names one
-    family: str | None = None               # family of the resolved ID, when independently known
 
 
 class CatalogFailed(Exception):
@@ -157,11 +156,9 @@ class Runtime(Protocol):
 class Thinking:
     """A piece of the model's thinking, to show and save for the person only: never reply text or history.
 
-    A parser starts each of the provider's thinking items with a blank-line piece. ``calls_before`` is how
-    many shown calls precede it in a response whose calls are given only once it is complete.
+    A parser starts each of the provider's thinking items with a blank-line piece.
     """
     text: str
-    calls_before: int = 0
 
 
 @dataclass(frozen=True)
