@@ -3,21 +3,29 @@
 A write takes ``records.lock``, reads the document, changes it and replaces the file
 whole, so several tool servers can write and a reader, which takes no lock, always sees
 a complete document. IDs are a kind letter and a counter and are never used twice.
+
+A day summary needs two chat turns: ``open_close`` when a recap is shown, then
+``save_summary`` in a later turn of the same chat, with the day's records unchanged.
+The store cannot know whether the person confirmed; the assistant judges that.
 """
+import hashlib
 import json
 import math
 import re
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from pathlib import Path
 
 from filelock import FileLock
 
+from . import calc
 from ..paths import private_dir, write_private
 
 KINDS = ("food", "exercise", "weight", "scan")
-WHOLE, TENTH = Decimal("1"), Decimal("0.1")
+MASSES = ("total_mass", "fat_mass", "lean_mass", "bone_mineral_content", "visceral_fat")
+MEASURES = ("total_mass", "body_fat_pct", *MASSES[1:])   # of a scan
+_MOST = 100_000   # no single amount comes near it; more is a slip
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
@@ -33,28 +41,44 @@ class Invalid(Exception):
         self.parameter, self.message, self.index = parameter, message, None
 
 
+class NotFound(Exception):
+    """No record has this ID."""
+
+
+class CloseRefused(Exception):
+    """A day summary that may not be saved, and why.
+
+    ``reason`` is ``no_recap`` (none was shown), ``same_turn`` (the person has not answered it),
+    ``other_chat`` (it was shown in another chat) or ``records_changed`` (it is out of date).
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 def empty() -> dict:
     return {"version": 1, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
             "day_summary": [], "closes": {}}
 
 
-def number(value: Decimal) -> int | float:
-    """``value`` as it is written in JSON: a whole number without a decimal point."""
-    return int(value) if value == value.to_integral_value() else float(value)
-
-
-def _amount(item: dict, field: str, step: Decimal) -> int | float:
+def _amount(item: dict, field: str, step: Decimal, most: int = _MOST) -> int | float:
     value = item.get(field)
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-        raise Invalid(field, f"{field} must be a number that is 0 or more.")
-    return number(Decimal(str(value)).quantize(step, ROUND_HALF_UP))
+    if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= most:
+        raise Invalid(field, f"{field} must be a number from 0 to {most}.")
+    return calc.rounded(value, step)
 
 
-def _name(item: dict) -> str:
-    value = item.get("name")
+def _text(value, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise Invalid("name", "name must be text that is not empty.")
+        raise Invalid(field, f"{field} must be text that is not empty.")
     return value.strip()
+
+
+def _unit(item: dict) -> str:
+    if item.get("unit") not in ("kg", "lb"):
+        raise Invalid("unit", "unit must be kg or lb.")
+    return item["unit"]
 
 
 def _estimated(item: dict) -> bool:
@@ -80,14 +104,62 @@ def _time(item: dict) -> str | None:
 
 
 def _food(item: dict) -> dict:
-    return {"date": valid_date(item.get("date")), "time": _time(item), "name": _name(item),
-            "kcal": _amount(item, "kcal", WHOLE),
-            **{field: _amount(item, field, TENTH) for field in ("protein_g", "fat_g", "carbs_g", "fiber_g")},
+    return {"date": valid_date(item.get("date")), "time": _time(item), "name": _text(item.get("name"), "name"),
+            "kcal": _amount(item, "kcal", calc.WHOLE),
+            **{field: _amount(item, field, calc.TENTH) for field in calc.NUTRIENTS},
             "estimated": _estimated(item)}
 
 
+def _exercise(item: dict) -> dict:
+    return {"date": valid_date(item.get("date")), "time": _time(item), "name": _text(item.get("name"), "name"),
+            "kcal": _amount(item, "kcal", calc.WHOLE), "estimated": _estimated(item)}
+
+
+def _weight(item: dict) -> dict:
+    value = _amount(item, "value", calc.HUNDREDTH)
+    if not value:
+        raise Invalid("value", "value must be more than 0.")
+    return {"date": valid_date(item.get("date")), "time": _time(item), "value": value, "unit": _unit(item)}
+
+
+def _scan(item: dict) -> dict:
+    """What was not given is null. Without a mass there is nothing in a unit, so the unit is null too."""
+    measures = {field: None if item.get(field) is None else
+                _amount(item, field, calc.HUNDREDTH, 100 if field == "body_fat_pct" else _MOST) for field in MEASURES}
+    if all(value is None for value in measures.values()):
+        raise Invalid("total_mass", f"A scan needs at least one of {', '.join(MEASURES)}.")
+    texts = {field: None if item.get(field) is None else _text(item[field], field) for field in ("method", "note")}
+    return {"date": valid_date(item.get("date")), "method": texts["method"],
+            "unit": _unit(item) if any(measures[field] is not None for field in MASSES) else None,
+            **measures, "note": texts["note"]}
+
+
 # Per kind, the function that checks a record's own fields and returns them as they are saved.
-_CHECKED = {"food": _food}
+_CHECKED = {"food": _food, "exercise": _exercise, "weight": _weight, "scan": _scan}
+_FIXED = ("id", "kind", "created_at", "updated_at")   # not a record's own fields
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _find(document: dict, record_id: str) -> tuple[list[dict], int]:
+    """The list that holds the record, and its place there."""
+    for kind in KINDS:
+        for index, record in enumerate(document[kind]):
+            if record["id"] == record_id:
+                return document[kind], index
+    raise NotFound(record_id)
+
+
+def on_day(document: dict, kind: str, day: str) -> list[dict]:
+    return [record for record in document[kind] if record["date"] == day]
+
+
+def _digest(document: dict, day: str) -> str:
+    """Changes whenever a record that the day's recap shows does."""
+    recapped = [on_day(document, kind, day) for kind in ("food", "exercise", "weight")]
+    return hashlib.sha256(json.dumps(recapped, sort_keys=True).encode()).hexdigest()
 
 
 class Records:
@@ -120,7 +192,7 @@ class Records:
             except Invalid as error:
                 error.index = index
                 raise
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = _now()
         with self._writing() as document:
             saved = []
             for fields in checked:
@@ -129,3 +201,53 @@ class Records:
                 document["next"][kind] += 1
             document[kind].extend(saved)
         return saved
+
+    def change(self, record_id: str, changes: dict) -> dict:
+        """Change some of a record's own fields; returns the record as it is now saved."""
+        with self._writing() as document:
+            records, index = _find(document, record_id)
+            record = records[index]
+            fields = [field for field in record if field not in _FIXED]
+            if not changes:
+                raise Invalid("changes", f"changes must name at least one of {', '.join(fields)}.")
+            for field in changes:
+                if field not in fields:
+                    raise Invalid(field, f"A {record['kind']} record has no {field}; it has {', '.join(fields)}.")
+            records[index] = {**record, **_CHECKED[record["kind"]]({**record, **changes}), "updated_at": _now()}
+            return records[index]
+
+    def delete(self, record_id: str) -> dict:
+        """Remove a record; returns it as it was."""
+        with self._writing() as document:
+            records, index = _find(document, record_id)
+            return records.pop(index)
+
+    def open_close(self, date: str, turn: str) -> None:
+        """Note that ``turn`` shows the recap of ``date`` as its records are now."""
+        day = valid_date(date)
+        with self._writing() as document:
+            document["closes"][day] = {"turn": turn, "digest": _digest(document, day)}
+
+    def close_open(self, date: str) -> bool:
+        """Whether a recap of ``date`` was shown and no summary saved since."""
+        return date in self.read()["closes"]
+
+    def save_summary(self, date: str, text: str, turn: str) -> dict:
+        """Save the day's summary with its totals, or raise ``CloseRefused``. It replaces an earlier one."""
+        day, text = valid_date(date), _text(text, "text")
+        with self._writing() as document:
+            shown = document["closes"].get(day)
+            if shown is None:
+                raise CloseRefused("no_recap")
+            if shown["turn"] == turn:
+                raise CloseRefused("same_turn")
+            if shown["turn"].rpartition(":")[0] != turn.rpartition(":")[0]:
+                raise CloseRefused("other_chat")
+            if shown["digest"] != _digest(document, day):
+                raise CloseRefused("records_changed")
+            summary = {"date": day, "text": text,
+                       "totals": calc.totals(on_day(document, "food", day), on_day(document, "exercise", day)),
+                       "confirmed_at": _now()}
+            document["day_summary"] = [s for s in document["day_summary"] if s["date"] != day] + [summary]
+            del document["closes"][day]
+            return summary
