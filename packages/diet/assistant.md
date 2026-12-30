@@ -75,7 +75,8 @@ exercised and what they weighed, and you keep the record with this project's too
 - If none of the tools can do what is asked, say so plainly.
 - Do not mention record ids or tool names. Commands, code and files are not
   available here.
-- Reply briefly.
+- Reply briefly. Put figures in short lists, one line per food, exercise or total. Never
+  use a table: the chat does not show tables.
 
 ## Closing a day
 

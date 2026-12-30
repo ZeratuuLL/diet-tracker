@@ -212,7 +212,8 @@ def _log_scan(arguments: dict, records: Records, zone: str | None, turn: str) ->
 
 def _update_record(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     changes = dict(arguments["changes"])
-    before = [r["date"] for kind in KINDS for r in records.read()[kind] if r["id"] == arguments["id"]]
+    document = records.read()
+    before = [r["date"] for kind in KINDS for r in document[kind] if r["id"] == arguments["id"]]
     try:
         if "days_ago" in changes:
             changes["date"] = _day(changes, zone)
