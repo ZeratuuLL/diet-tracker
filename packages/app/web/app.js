@@ -168,7 +168,8 @@ if (typeof document !== 'undefined') (() => {
 
   const $ = (id) => document.getElementById(id);
   const ui = {
-    app: $('app'), main: $('main'), sessionList: $('session-list'), sessionEmpty: $('session-empty'),
+    app: $('app'), main: $('main'), dashboard: $('dashboard-view'), dashboardLink: $('dashboard-link'),
+    sessionList: $('session-list'), sessionEmpty: $('session-empty'),
     newChat: $('new-chat'), title: $('main-title'), sub: $('main-sub'), thinking: $('thinking'), remove: $('delete'),
     setup: $('setup'), runtime: $('runtime-select'), model: $('model-input'), effort: $('effort-select'),
     modelBrowse: $('model-browse'), modelList: $('model-list'), setupNotes: $('setup-notes'),
@@ -1471,7 +1472,7 @@ if (typeof document !== 'undefined') (() => {
 
   function renderMain({ resetSettings = false, scroll = false } = {}) {
     const route = state.route.name;
-    const isNew = route === 'home' || route === 'new';
+    const isNew = route !== 'conv';  // under the dashboard too, where it is not on screen
     ui.setup.hidden = !isNew;
     ui.settings.hidden = isNew || !state.conv;
     ui.remove.hidden = isNew || !state.conv;
@@ -1860,7 +1861,7 @@ if (typeof document !== 'undefined') (() => {
 
   function parseRoute() {
     const hash = location.hash.replace(/^#\/?/, '');
-    if (hash === 'new') return { name: 'new' };
+    if (hash === 'new' || hash === 'dashboard') return { name: hash };
     const match = /^c\/([0-9a-f]+)$/.exec(hash);
     if (match && ID.test(match[1])) return { name: 'conv', id: match[1] };
     return { name: 'home' };
@@ -1874,6 +1875,13 @@ if (typeof document !== 'undefined') (() => {
     state.route = route;
     if (previous.name === 'conv' && previous.id !== route.id) leaveReply(previous.id);
     ui.app.dataset.route = route.name;
+    if (route.name === 'dashboard') {
+      ui.dashboardLink.setAttribute('aria-current', 'page');
+      window.Dashboard.show(ui.dashboard);
+    } else {
+      ui.dashboardLink.removeAttribute('aria-current');
+      window.Dashboard.hide();
+    }
     if (route.name === 'conv') {
       if (!state.conv || state.conv.id !== route.id) {
         state.conv = null;
@@ -1901,7 +1909,7 @@ if (typeof document !== 'undefined') (() => {
     renderList();
     if (!coarse.matches) {
       if (route.name === 'new' && !state.draft.model && !ui.model.disabled) ui.model.focus();
-      else if (route.name !== 'home') ui.composer.focus();
+      else if (route.name === 'new' || route.name === 'conv') ui.composer.focus();
     }
   }
 

@@ -1,11 +1,17 @@
 # Web app
 
-The browser side of Diet Tracker: chat history, model and effort selection and streaming
-replies. `web/` is one flat folder of static files without a build step, which the
-[chat service](../agent/README.md) serves; `__init__.py` says where it is (`WEB_DIR`).
-Start the server with `bin/diet serve` and open <http://127.0.0.1:8490/>.
+The browser side of Diet Tracker: chat history, model and effort selection, streaming
+replies and the dashboard. `web/` is one flat folder of static files without a build step,
+which the [chat service](../agent/README.md) serves; `__init__.py` says where it is
+(`WEB_DIR`). Start the server with `bin/diet serve` and open <http://127.0.0.1:8490/>.
 
-`commonmark.min.js` is a vendored Markdown parser with its license beside it.
+| File | Owns |
+| --- | --- |
+| `index.html`, `app.css` | The page, its colors in light and dark, and the controls |
+| `app.js` | The chat, and which part of the page an address shows |
+| `dashboard.js`, `dashboard.css` | Everything inside the dashboard |
+| `icon.svg` | The browser tab's icon, drawn after the iPhone app's |
+| `commonmark.min.js` | A vendored Markdown parser, with its license beside it |
 
 ## Rules the page keeps
 
@@ -38,3 +44,22 @@ list is read every 5 seconds while it, or an idle chat, is on screen.
 Delete, at the top of an open chat, asks first and then moves the chat's files to the
 server's `trash` folder. The page cannot restore a chat. The food and other records saved
 from that chat stay.
+
+## Dashboard
+
+"Dashboard", above the chat list, opens `#/dashboard`: Day, Week (the last 7 days), Month (the
+last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `app.js` calls
+`Dashboard.show(container)` and `Dashboard.hide()` and knows nothing else about it.
+
+- A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
+  "≈" stands before a figure whose estimate flag is set, never before a weight or a scan.
+- Calories, protein and fat come first and larger, then carbs and fiber.
+- Today is this device's date. Days, weights and scans are listed newest first; charts run from
+  old to new. A day in Week or Month opens it in Day.
+- A day without food or exercise is a blank row and counts in no average. Its weight and summary
+  still show.
+- The records are read when a view is opened, when the page is looked at again and on reload.
+  Nothing is updated while it is only on screen. When a read fails, the page says so: the figures
+  of the same view stay, marked as possibly out of date, and those of another view are cleared.
+- Charts are SVG built with attributes, because of the page policy above. Each value in a chart
+  is also in text below it.
