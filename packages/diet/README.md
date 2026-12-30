@@ -1,0 +1,151 @@
+# Diet records
+
+The saved records, every figure computed from them, and the dashboard API. The
+[chat service](../agent/README.md) hosts the API and starts the assistant's tools; the
+[web](../app/README.md) and [iPhone](../ios/README.md) dashboards show what it returns.
+
+| Module | Owns |
+| --- | --- |
+| `store.py` | The records file: what may be saved, change, delete, and the two steps of a day summary |
+| `calc.py` | All arithmetic: sums, split, averages, unit conversion, changes, rounding |
+| `views.py` | The answers for a day, a period and the scans, from the records and `calc.py` |
+| `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
+| `http.py` | The dashboard's requests |
+| `records_cli.py` | `bin/diet records` |
+| `tools.py`, `tool_server.py`, `assistant.md` | What the assistant can do and is told |
+
+Tests: `uv run --frozen python -m unittest discover -s packages/diet/tests`
+
+## Records
+
+One file, `<storage folder>/diet/records.json`, holds everything. It is the only history:
+no chat is read to answer a question about earlier days. Every write takes `records.lock`
+and replaces the file whole, so a reader needs no lock.
+
+```
+{"version": 1,
+ "next": {"food": 1, "exercise": 1, "weight": 1, "scan": 1},   the next ID number of each kind
+ "food": [], "exercise": [], "weight": [], "scan": [],         records, in the order created
+ "day_summary": [],
+ "closes": {}}                                                 recaps shown, summary not yet saved
+```
+
+| Kind | ID | Own fields |
+| --- | --- | --- |
+| `food` | `f1` | `date`, `time`, `name`, `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, `estimated` |
+| `exercise` | `e1` | `date`, `time`, `name`, `kcal` (burned), `estimated` |
+| `weight` | `w1` | `date`, `time`, `value`, `unit` |
+| `scan` | `s1` | `date`, `method`, `unit`, `total_mass`, `body_fat_pct`, `fat_mass`, `lean_mass`, `bone_mineral_content`, `visceral_fat`, `note` |
+
+- Every record also has `id`, `kind`, `created_at` and `updated_at` (UTC). An ID is never
+  used again, and a change keeps it. Delete removes the record.
+- `date` is `YYYY-MM-DD`, the day on the person's device. `time` is `HH:MM` or null when
+  unknown. Within a day, records are ordered by time, null last, then by creation.
+- `kcal` is saved whole and grams with one decimal. Weights, scan masses and the
+  body-fat percentage keep up to two decimals, in the unit stated, `kg` or `lb`.
+- `estimated` is false only when every number came from the person.
+- A scan has at least one measure. What was not given is null, and `unit` is null when the
+  scan has no mass. A figure that is not one of the measures goes in `note`.
+- A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
+  at the time of confirming and do not follow later corrections.
+
+### Saving a day summary
+
+`open_close(date, turn)` notes that a chat turn shows the day's recap. `save_summary(date,
+text, turn)` then saves only from a later turn of the same chat, and only while the day's
+food, exercise and weight records are the ones recapped. Otherwise it raises `CloseRefused`
+with `no_recap`, `same_turn`, `other_chat` or `records_changed`. The store cannot know
+whether the person agreed; judging that is the assistant's part.
+
+## Calculation
+
+Clients and the assistant show the figures as they are: they do not add, round or convert.
+The arithmetic is decimal and rounds halves up. Whole numbers are written without a decimal
+point.
+
+- **Net** is calories eaten minus calories burned.
+- **Split** is each nutrient's share of 4 × protein + 9 × fat + 4 × carbs, in whole percent,
+  so the three may add up to 99 or 101. Fiber is not part of it.
+- **Averages** divide by the days that have a food or exercise record, not by the length of
+  the period.
+- **Weight** is shown with one decimal in the unit of the most recent weight record. A day's
+  weight is the last of its records in the order above.
+- **Scans** are shown with one decimal, masses in the unit of the most recent scan that has
+  a mass.
+- **Changes** are the last shown value minus the first, so they agree with what is on screen.
+- **Estimates**: `eaten` is true when any food record counted is an estimate, and covers
+  calories eaten, the nutrients and the split; `burned` likewise for exercise; `net` when
+  either is.
+
+## Dashboard API
+
+`GET` only, under `/v1/dashboard`. A malformed date or day count is 400 `invalid_request`,
+any other path 404 `not_found`. The examples are abbreviated.
+
+`/day/{YYYY-MM-DD}`
+
+```json
+{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
+ "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
+            "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
+            "estimated": {"eaten": true, "burned": true, "net": true}},
+ "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
+ "food": ["the day's food records"], "exercise": ["its exercise records"],
+ "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
+ "summary": {"text": "…", "totals": {}, "confirmed_at": "2026-03-10T21:04:11Z"}}
+```
+
+`split`, `weight` and `summary` are null when there is nothing to show. `has_records` means
+a food or exercise record; a day without one can still have a weight or a summary.
+
+`/period/{last day YYYY-MM-DD}/{days, 1 to 30}`
+
+```json
+{"start": "2026-03-04", "end": "2026-03-10", "days": 7, "days_with_records": 2,
+ "per_day": [{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
+              "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
+              "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
+              "estimated": {"eaten": true, "burned": true, "net": true}}],
+ "sums": {"kcal_eaten": 1120, "kcal_burned": 550, "protein_g": 68.9, "fat_g": 38, "carbs_g": 130.1, "fiber_g": 12.1},
+ "averages": {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5, "fat_g": 19, "carbs_g": 65.1, "fiber_g": 6.1},
+ "estimated": {"eaten": true, "burned": true, "net": true},
+ "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}],
+            "change": -0.5}}
+```
+
+`per_day` has one entry for every day, oldest first, with zeros for a day without records.
+`averages` is null when no day has records. A period without weight records has a null
+`unit`, no points and a null `change`; `change` needs two points.
+
+`/scans`
+
+```json
+{"unit": "kg",
+ "scans": [{"id": "s2", "date": "2026-03-07", "method": "DEXA", "saved_unit": "kg", "total_mass": 82.8,
+            "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6, "bone_mineral_content": 3.1,
+            "visceral_fat": 0.7, "note": null}],
+ "change": {"from": "2025-12-10", "to": "2026-03-07", "total_mass": -1.2, "body_fat_pct": -1.7, "fat_mass": -1.7,
+            "lean_mass": 0.4, "bone_mineral_content": 0.1, "visceral_fat": -0.2}}
+```
+
+Oldest first. `unit`, `method`, `saved_unit`, `note` and each measure can be null. `change`
+compares the first and the last scan: null with fewer than two, and null for a measure that
+either of them lacks.
+
+## Commands
+
+```bash
+bin/diet records                      # every saved record, as JSON
+bin/diet records --date 2026-03-10    # one day's
+```
+
+It only reads, from the folder in `DIET_TRACKER_HOME` or the default one. The output is
+private health data: keep it out of the checkout.
+
+To see the dashboards with made-up records for today, yesterday and two scans, fill an
+empty folder and start the server on it:
+
+```bash
+uv run --frozen python -m packages.diet.tests.example <folder>
+DIET_TRACKER_HOME=<folder> bin/diet serve
+```
