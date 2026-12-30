@@ -143,6 +143,7 @@ private struct DayPage: View {
     }
 }
 
+/// Its lists run newest first; the chart runs left to right in time.
 private struct PeriodPage: View {
     let period: PeriodRecords
 
@@ -159,7 +160,7 @@ private struct PeriodPage: View {
             if !period.weight.points.isEmpty { weight }
             if period.averages != nil {
                 Card(title: "Each day", detail: "Calories in kcal, the rest in g") {
-                    Rows(items: period.perDay.map(Item.init)) { DayRow(entry: $0.entry) }
+                    Rows(items: period.perDay.reversed().map(Item.init)) { DayRow(entry: $0.entry) }
                 }
             }
             if period.estimated.eaten || period.estimated.burned { Legend() }
@@ -176,7 +177,7 @@ private struct PeriodPage: View {
         return Card(title: "Weight", detail: trend.change.map { "Change \(figure($0, unit))" }) {
             LineChart(points: trend.points, unit: unit)
             VStack(spacing: 6) {
-                ForEach(trend.points, id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
+                ForEach(trend.points.reversed(), id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
             }
             .font(.subheadline)
         }
