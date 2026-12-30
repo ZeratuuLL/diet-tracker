@@ -1,0 +1,70 @@
+// What the dashboard shows: one of its four views, and the server's latest answer for it.
+import SwiftUI
+
+@MainActor @Observable final class DashboardModel {
+    enum Page: String, CaseIterable { case day = "Day", week = "Week", month = "Month", scans = "Scans" }
+
+    enum Request: Hashable {
+        case day(Day)
+        case period(Day, days: Int)
+        case scans
+    }
+
+    enum Answer {
+        case day(DayRecords)
+        case period(PeriodRecords)
+        case scans(ScanRecords)
+    }
+
+    var page = Page.day
+    private(set) var today = Day.today()
+    private var chosen: Day?  // nil: today, also after midnight
+    private var answers: [Request: Answer] = [:]
+    private var problems: [Request: String] = [:]
+    @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var newest: [Request: Int] = [:]  // the latest started read that an answer shows
+    private let api: AgentAPI
+
+    init(api: AgentAPI) { self.api = api }
+
+    var day: Day { chosen ?? today }
+
+    var request: Request {
+        switch page {
+        case .day: .day(day)
+        case .week: .period(today, days: 7)
+        case .month: .period(today, days: 30)
+        case .scans: .scans
+        }
+    }
+
+    /// An earlier answer stays on screen while it is read again, and when that fails.
+    var answer: Answer? { answers[request] }
+    var problem: String? { problems[request] }
+
+    func move(_ days: Int) {
+        let next = day.adding(days)
+        chosen = next == today ? nil : next
+    }
+
+    func load() async {
+        if today != .today() { today = .today() }
+        let request = request
+        reads += 1
+        let number = reads
+        do {
+            let answer: Answer = switch request {
+            case .day(let day): .day(try await api.day(day))
+            case .period(let end, let days): .period(try await api.period(end, days: days))
+            case .scans: .scans(try await api.scans())
+            }
+            // Reads can overlap, and one that started earlier must not undo a later one.
+            guard number > newest[request] ?? 0 else { return }
+            newest[request] = number
+            answers[request] = answer
+            problems[request] = nil
+        } catch {
+            if !Task.isCancelled, number > newest[request] ?? 0 { problems[request] = (error as? APIError)?.message ?? error.localizedDescription }
+        }
+    }
+}
