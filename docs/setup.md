@@ -7,7 +7,7 @@ rest is optional.
 
 - **A Mac.** On another system the server starts, but it cannot run a chat turn yet.
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/)**, which provides Python 3.12
-  and the two Python packages.
+  and the Python packages.
 - **At least one chat command-line tool, installed and signed in.** No API key is used.
   - [Claude Code](https://code.claude.com/docs/en/setup) 2.1.257 or later: `claude auth login`
   - [Codex](https://developers.openai.com/codex/cli): `codex login`
@@ -53,8 +53,8 @@ creates it, and makes it readable by you only. The address is then `http://127.0
 
 ## 4. Log something
 
-1. Press **New chat**. Choose the backend (Claude Code or Codex), a model and an effort, or keep
-   what is selected.
+1. Press **New chat**. Choose the backend (Claude Code or Codex) and pick a model from its list; the
+   effort is then filled in and can be changed.
 2. Send, for example, `For breakfast I had two boiled eggs.` The reply gives the saved numbers,
    under a line that says "Tool Log food succeeded".
 3. Open **Dashboard**, beside the chat list. The eggs are in today's list and totals. "≈" marks an
@@ -206,8 +206,8 @@ interrupted. Records and chats stay. The iPhone app updates through Sidelight.
 
 | What you see | What to do |
 | --- | --- |
-| `Diet Tracker needs uv`, or a backend marked as not installed | Run `bin/setup-check`; add the tool's folder to `PATH` and restart the server |
-| `login required` in a chat | Sign in with `claude auth login` or `codex login`, then send the message again |
+| `Diet Tracker needs uv`, or a backend that is not installed | Run `bin/setup-check`; add the tool's folder to `PATH` and restart the server |
+| `login required`, or a backend that is not logged in | Sign in with `claude auth login` or `codex login`, then send the message again |
 | `Cannot listen on 127.0.0.1:…` | The port is in use. Choose another with `--port` |
 | `Another Diet Tracker server is already using …` | That folder's server is already running. Use it, or stop it first |
 | The phone cannot connect | Check that Tailscale is connected on both, that the server runs with `--allow-host` and that the address has the port of `tailscale serve status` |

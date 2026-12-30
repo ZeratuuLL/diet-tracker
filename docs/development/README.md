@@ -106,7 +106,7 @@ documentation of version 1.5.0, that this shape depends on:
 - From a GitHub page it takes the newest release and leaves pre-releases out unless **Use test
   versions** is on. A page with only pre-releases has it switched on. Until the first `ios-v` release
   exists, the repository's page therefore offers the test app.
-- A source list can be at any `https` address. A list whose app has only test versions offers those.
+- A source list can be at any `https` address.
 - It installs a version only when it is newer than the one on the phone.
 
 Apple's limits for a free account, 3 sideloaded apps on a phone and 7 days per signature, are not
