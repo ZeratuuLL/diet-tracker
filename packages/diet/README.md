@@ -1,8 +1,9 @@
 # Diet records
 
-The saved records, every figure computed from them, and the dashboard API. The
-[chat service](../agent/README.md) hosts the API and starts the assistant's tools; the
-[web](../app/README.md) and [iPhone](../ios/README.md) dashboards show what it returns.
+The saved records, every figure computed from them, the assistant's tools and instructions,
+and the dashboard API. The [chat service](../agent/README.md) hosts the API and starts the
+tools; the [web](../app/README.md) and [iPhone](../ios/README.md) dashboards show what the
+API returns.
 
 | Module | Owns |
 | --- | --- |
@@ -12,7 +13,9 @@ The saved records, every figure computed from them, and the dashboard API. The
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
 | `http.py` | The dashboard's requests |
 | `records_cli.py` | `bin/diet records` |
-| `tools.py`, `tool_server.py`, `assistant.md` | What the assistant can do and is told |
+| `tools.py` | The only registry of tools: their names, labels, descriptions, inputs and what each does |
+| `tool_server.py` | Offers the registry to a chat CLI (`bin/diet-tools`) |
+| `assistant.md` | The assistant's instructions, given to the CLI as written on every turn |
 
 Tests: `uv run --frozen python -m unittest discover -s packages/diet/tests`
 
@@ -49,13 +52,17 @@ and replaces the file whole, so a reader needs no lock.
 - A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
   at the time of confirming and do not follow later corrections.
 
-### Saving a day summary
+### Closing a day
 
 `open_close(date, turn)` notes that a chat turn shows the day's recap. `save_summary(date,
 text, turn)` then saves only from a later turn of the same chat, and only while the day's
 food, exercise and weight records are the ones recapped. Otherwise it raises `CloseRefused`
-with `no_recap`, `same_turn`, `other_chat` or `records_changed`. The store cannot know
-whether the person agreed; judging that is the assistant's part.
+with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a summary is never saved
+in the turn that showed the recap, nor with figures the person has not seen.
+
+The store cannot know whether the person said that the day is over, or agreed to the recap.
+Judging that is the assistant's part, and `assistant.md` says how: it closes a day only when
+told that the day is finished, and recaps again after every correction.
 
 ## Calculation
 
@@ -76,6 +83,29 @@ point.
 - **Estimates**: `eaten` is true when any food record counted is an estimate, and covers
   calories eaten, the nutrients and the split; `burned` likewise for exercise; `net` when
   either is.
+
+## The assistant's tools
+
+| Tool | Does |
+| --- | --- |
+| `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
+| `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below |
+| `get_latest_weight` | The most recent weight record, for an exercise estimate |
+| `recap_day`, `save_day_summary` | The two steps of closing a day |
+
+- A tool takes a day as `date` or as `days_ago`, and as today without either. The tool works
+  out "today" in the time zone of the device that sent the message, so the model does no
+  calendar arithmetic. A record for today without a stated time gets the current time.
+- Every answer is `{"status": "ok", "data"}`, `{"status": "rejected", "error":
+  "invalid_parameter", "parameter", "message"}` or `{"status": "error", "error",
+  "message"}`. The errors are `not_found` and `close_refused`, which also has `reason`.
+- `close_open` in the answer of a write means that a recap of that day was shown and no
+  longer matches the records. Scans are not in a recap, so writing one never sets it.
+
+A change to `tools.py` or `assistant.md` needs live chats on both CLIs besides the tests:
+only a real model shows whether it still logs without asking, repeats the tools' numbers
+unchanged, gives no advice and waits for the confirmation when closing a day.
 
 ## Dashboard API
 

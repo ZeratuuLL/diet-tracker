@@ -1,9 +1,10 @@
 """Diet records and what the app does with them.
 
-``store`` keeps the records, ``tools`` is the registry of what the assistant can do with
-them, ``tool_server`` offers those tools to a chat CLI, ``assistant.md`` is the assistant's
-instructions, ``http`` answers the dashboard's requests and ``records_cli`` prints the
-saved records.
+``store`` keeps the records, ``calc`` computes every figure from them, ``views`` shapes the
+figures for the dashboards and the reading tools and ``dates`` decides which day "today" is.
+``tools`` is the registry of what the assistant can do with the records, ``tool_server``
+offers those tools to a chat CLI and ``assistant.md`` is the assistant's instructions.
+``http`` answers the dashboard's requests and ``records_cli`` prints the saved records.
 """
 
 # What the chat service and the tool server it has a CLI start agree on.
