@@ -1,0 +1,124 @@
+# Diet Tracker iPhone app
+
+A native SwiftUI client for the [Diet Tracker server](../agent/README.md): saved chats, streaming
+replies with their tool calls and thinking, and model and effort choices. It uses the same HTTP
+interface and rules as the [browser app](../app/README.md). iOS 17.4 or later, iPhone and iPad.
+
+## Build
+
+```bash
+packages/ios/build.sh [version]
+```
+
+It writes an unsigned `packages/ios/dist/DietTracker.ipa` (ignored by Git) and prints its version
+and build number, which Settings in the app also shows. It needs Xcode's iOS SDK only. There is no
+Xcode project: the script compiles `Sources/` directly, so a new source file needs no registration.
+The app declares no entitlements, so a free Apple account can sign it. The tool that installs it
+adds the signature.
+
+`packages/ios/test.sh` checks event parsing, a live turn's state, decoding, addresses, model search,
+Markdown and a draft on the Mac. It does not run the app.
+
+`packages/ios/build-sim.sh [--test]` builds the same sources for the iPhone Simulator, with debug
+information, as `dist/sim/DietTracker.app` or, with `--test`, `dist/sim/DietTrackerTest.app`. Install
+one with `xcrun simctl install <device> <app>`.
+
+## Two apps
+
+| | Released app | Test app |
+| --- | --- | --- |
+| Name | Diet Tracker | Diet Tracker Test |
+| Bundle ID | `app.diettracker.ios` | `app.diettracker.ios.test` |
+| Icon | green | purple, marked TEST |
+| Built by | `build.sh` | `build-test.sh` |
+| Published as | release `ios-v<version>` | pre-release `ios-test-<build>` |
+
+They install beside each other, never replace each other, and keep separate settings, including the
+server address. Use the test app to try a change on a phone before it is merged:
+
+```bash
+packages/ios/build-test.sh
+```
+
+It writes `dist/DietTrackerTest.ipa` and prints the commit it was built from. Give the test app a
+server of its own, from the same checkout, with its own port and storage. Otherwise it reads and
+changes your real chats and records:
+
+```bash
+DIET_TRACKER_HOME=/path/to/test-storage bin/diet serve --port <test port> --allow-host my-mac.example.ts.net
+```
+
+## Publish a test build for Sidelight
+
+```bash
+packages/ios/publish-test.sh --dry-run
+packages/ios/publish-test.sh
+```
+
+The dry run builds the test app, prints the release command and the source list, and publishes
+nothing. The real run needs a clean checkout whose HEAD is the pushed head of a branch, and a
+signed-in `gh`. It creates a pre-release in the repository of the checkout's `origin` remote, then
+puts the build first in `packages/ios/test-source.json` on the `test` branch. That branch starts from
+the first published commit, and afterwards only this file changes on it. If the run stops between the
+two steps, the pre-release is not listed; run it again for a new build.
+
+Add this address in Sidelight as the source. Sidelight must be able to read it without signing in,
+so the repository has to be public:
+
+```text
+https://raw.githubusercontent.com/<owner>/<repo>/test/packages/ios/test-source.json
+```
+
+## Publish a release
+
+A version is chosen when it is released, not in the change that adds a feature. On `main`, build
+with a version above the latest release and publish the file under the tag `ios-v<version>`, not as a
+draft or pre-release:
+
+```bash
+packages/ios/build.sh <version>
+gh release create ios-v<version> packages/ios/dist/DietTracker.ipa --title "Diet Tracker <version>" --notes "What changed"
+```
+
+Tag and version always go up together. The build number comes from the UTC date and time, so every
+build is newer than the one before.
+
+## Connect
+
+Set up private access through Tailscale on the computer that runs the server, connect Tailscale on
+the phone, then enter the `https://` address, with its port, on first launch. Settings (the gear above
+the chat list) changes or rechecks it. The address stays on the device. iOS refuses plain `http://`
+addresses here.
+
+## Behavior to know
+
+- A reply keeps running on the server when the phone locks, the app closes or the connection drops.
+  It ends when it finishes, when someone taps Stop or when the server stops, which the app shows as
+  `Interrupted`.
+- An open chat joins its running reply again by itself: at once when the app returns to the
+  foreground, otherwise every 2 seconds. The app never sends a message again by itself.
+- The chat list refreshes every 5 seconds while the app is in front, and marks running chats,
+  whichever device started them.
+- Swipe a chat left and tap Delete. There is no confirmation: the server moves its files to its
+  `trash` folder. The app cannot restore it. If the server refuses or does not confirm, the chat comes
+  back with the reason.
+- The backend is fixed per chat. Model and effort changes apply to the next message. Switching away
+  from a model that is no longer offered asks first, because there is no way back.
+- Each message carries the phone's time zone, so that "today" means the day where the phone is.
+- A tool call shows where it happened in the reply. Neighbouring calls of one tool with the same
+  outcome share a bubble with their number.
+- Thinking that a model shares appears in small grey cards. The light bulb above a chat hides or
+  shows them, for all chats. It is not part of the answer, and Copy reply leaves it out.
+
+## Layout
+
+- `Sources/API.swift`: requests, event stream parsing and error wording
+- `Sources/Draft.swift`: the unsent text in a message box
+- `Sources/LiveTurn.swift`: a turn shown live, across the streams that carry it
+- `Sources/Markdown.swift`: a reply as blocks, from Foundation's Markdown parser
+- `Sources/Model.swift`: app and chat state, sending, joining and reading back
+- the other sources: screens, starting at `RootView.swift`
+- `Info.plist`, `Assets.xcassets`: bundle settings and icon
+- `bundle.sh`: the build steps that `build.sh` and `build-sim.sh` share
+- `test-copy.sh`: the test app's identity, for `build-test.sh` and `build-sim.sh --test`
+- `icons.swift`: draws both icons (`xcrun swift icons.swift`, then commit the results)
