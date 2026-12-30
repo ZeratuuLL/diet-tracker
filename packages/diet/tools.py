@@ -5,11 +5,10 @@
 "parameter", "message"}`` or ``{"status": "error", "error", "message"}``. The chat
 service counts only these as a tool's own answer.
 """
-from datetime import datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from .store import Invalid, Records, valid_date
+from . import dates
+from .store import Invalid, Records
 
 _DAY = {
     "date": {"type": "string", "description": "Calendar date, YYYY-MM-DD, when the person named one. Not together with days_ago."},
@@ -75,19 +74,10 @@ def _check(schema: dict, value, path: str = "") -> None:
 
 def _when(arguments: dict, zone: str | None) -> dict:
     """The ``date`` and ``time`` a record gets. Today is the date in ``zone``, else in this desktop's zone."""
-    now = datetime.now(ZoneInfo(zone)) if zone else datetime.now()
-    today = now.date()
-    if "date" in arguments:
-        if "days_ago" in arguments:
-            raise Invalid("days_ago", "Give date or days_ago, not both.")
-        day = valid_date(arguments["date"])
-    else:
-        days_ago = arguments.get("days_ago", 0)
-        if type(days_ago) is not int or not 0 <= days_ago < today.toordinal():
-            raise Invalid("days_ago", "days_ago must be a whole number that is 0 or more.")
-        day = (today - timedelta(days=days_ago)).isoformat()
+    now = dates.now(zone)
+    day = dates.resolve(arguments.get("date"), arguments.get("days_ago"), zone)
     time = arguments.get("time")
-    if time is None and day == today.isoformat():
+    if time is None and day == now.date().isoformat():
         time = now.strftime("%H:%M")
     return {"date": day, "time": time}
 

@@ -1,0 +1,61 @@
+"""The arithmetic: known amounts in, the exact figures out."""
+import unittest
+
+from packages.diet import calc
+
+
+def food(kcal, protein, fat, carbs, fiber, estimated=True):
+    return {"kcal": kcal, "protein_g": protein, "fat_g": fat, "carbs_g": carbs, "fiber_g": fiber,
+            "estimated": estimated}
+
+
+TODAY = [food(155, 12.6, 10.6, 1.1, 0), food(105, 1.3, 0.4, 27, 3.1), food(210, 20, 7, 22, 5)]
+YESTERDAY = [food(650, 35, 20, 80, 4)]
+RUN, YOGA = {"kcal": 410, "estimated": True}, {"kcal": 140, "estimated": True}
+
+
+class Calc(unittest.TestCase):
+    def test_day_totals_and_split(self):
+        totals = calc.totals(TODAY, [RUN])
+        self.assertEqual(totals, {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9,
+                                  "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
+                                  "estimated": {"eaten": True, "burned": True, "net": True}})
+        self.assertEqual(str(totals["fat_g"]), "18")
+        self.assertEqual(calc.split(totals), {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40})
+
+    def test_averages_round_halves_up(self):
+        sums = calc.totals(TODAY + YESTERDAY, [RUN, YOGA])
+        self.assertEqual({key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},
+                         {"kcal_eaten": 1120, "kcal_burned": 550, "protein_g": 68.9, "fat_g": 38, "carbs_g": 130.1,
+                          "fiber_g": 12.1})
+        self.assertEqual(calc.averages(sums, 2), {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5,
+                                                  "fat_g": 19, "carbs_g": 65.1, "fiber_g": 6.1})
+        self.assertEqual(calc.averages({**sums, "kcal_eaten": 2469}, 2)["kcal_eaten"], 1235)
+
+    def test_nothing_recorded(self):
+        totals = calc.totals([], [])
+        self.assertEqual(totals["estimated"], {"eaten": False, "burned": False, "net": False})
+        self.assertIsNone(calc.split(totals))
+        self.assertIsNone(calc.averages(totals, 0))
+
+    def test_estimate_flags(self):
+        stated = food(210, 20, 7, 22, 5, estimated=False)
+        cases = [([stated], [], (False, False, False)), ([stated, TODAY[0]], [], (True, False, True)),
+                 ([stated], [RUN], (False, True, True))]
+        for eaten, burned, flags in cases:
+            with self.subTest(flags=flags):
+                self.assertEqual(tuple(calc.totals(eaten, burned)["estimated"].values()), flags)
+
+    def test_masses_convert_between_units(self):
+        self.assertEqual(calc.mass(180, "lb", "kg"), 81.6)
+        self.assertEqual(str(calc.mass(82.1, "kg", "lb")), "181")
+        self.assertEqual(calc.mass(82.45, "kg", "kg"), 82.5)
+
+    def test_change(self):
+        self.assertEqual(calc.change(82.9, 82.4), -0.5)
+        self.assertEqual(str(calc.change(82.4, 82.4)), "0")
+        self.assertIsNone(calc.change(None, 82.4))
+
+
+if __name__ == "__main__":
+    unittest.main()

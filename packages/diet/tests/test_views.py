@@ -1,0 +1,172 @@
+"""The dashboard's answers for the example records and for none, whole."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import unittest
+from datetime import date
+from unittest import mock
+
+from packages.diet import http, records_cli, views
+from packages.diet.store import MEASURES, Records
+from packages.diet.tests import example
+from packages.paths import HOME_SETTING
+from packages.testing import scratch
+
+NOT_ESTIMATED = {"eaten": False, "burned": False, "net": False}
+ESTIMATED = {"eaten": True, "burned": True, "net": True}
+NOTHING = {"kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0,
+           "estimated": NOT_ESTIMATED}
+TENTH = {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1,
+         "fiber_g": 8.1, "estimated": ESTIMATED}
+NINTH = {"kcal_eaten": 650, "kcal_burned": 140, "kcal_net": 510, "protein_g": 35, "fat_g": 20, "carbs_g": 80,
+         "fiber_g": 4, "estimated": ESTIMATED}
+
+
+class Views(unittest.TestCase):
+    def setUp(self):
+        self.maxDiff = None
+        self.home = scratch()
+        self.addCleanup(shutil.rmtree, self.home)
+        self.records = Records(self.home)
+
+    def get(self, path):
+        status, body = http.handle(path.split("/"), self.home)
+        self.assertEqual(status, 200, body)
+        return body
+
+    def example(self):
+        example.write(self.records, date(2026, 3, 10))
+
+
+class Example(Views):
+    def setUp(self):
+        super().setUp()
+        self.example()
+
+    def test_day(self):
+        saved = self.records.read()
+        self.assertEqual(self.get("day/2026-03-10"), {
+            "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
+            "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
+            "food": saved["food"][:3], "exercise": saved["exercise"][:1],
+            "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None})
+        self.assertEqual([r["name"] for r in saved["food"][:3]], ["two boiled eggs", "a banana", "a protein bar"])
+
+    def test_periods(self):
+        for days, start in ((7, "2026-03-04"), (30, "2026-02-09")):
+            with self.subTest(days=days):
+                body = self.get(f"period/2026-03-10/{days}")
+                per_day = body.pop("per_day")
+                self.assertEqual(body, {
+                    "start": start, "end": "2026-03-10", "days": days, "days_with_records": 2,
+                    "sums": {"kcal_eaten": 1120, "kcal_burned": 550, "protein_g": 68.9, "fat_g": 38,
+                             "carbs_g": 130.1, "fiber_g": 12.1},
+                    "averages": {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5, "fat_g": 19,
+                                 "carbs_g": 65.1, "fiber_g": 6.1},
+                    "estimated": ESTIMATED,
+                    "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9},
+                                                        {"date": "2026-03-10", "value": 82.4}], "change": -0.5}})
+                self.assertEqual(len(per_day), days)
+                self.assertEqual([entry["date"] for entry in per_day], sorted({entry["date"] for entry in per_day}))
+                self.assertEqual(per_day[0]["date"], start)
+                self.assertEqual(per_day[-3:], [
+                    {"date": "2026-03-08", "weekday": "Sunday", "has_records": False, **NOTHING},
+                    {"date": "2026-03-09", "weekday": "Monday", "has_records": True, **NINTH},
+                    {"date": "2026-03-10", "weekday": "Tuesday", "has_records": True, **TENTH}])
+
+    def test_scans(self):
+        self.assertEqual(self.get("scans"), {
+            "unit": "kg",
+            "scans": [{"id": "s1", "date": "2025-12-10", "method": "DEXA", "saved_unit": "kg", "total_mass": 84,
+                       "body_fat_pct": 24.8, "fat_mass": 20.8, "lean_mass": 60.2, "bone_mineral_content": 3,
+                       "visceral_fat": 0.9, "note": None},
+                      {"id": "s2", "date": "2026-03-07", "method": "DEXA", "saved_unit": "kg", "total_mass": 82.8,
+                       "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6, "bone_mineral_content": 3.1,
+                       "visceral_fat": 0.7, "note": None}],
+            "change": {"from": "2025-12-10", "to": "2026-03-07", "total_mass": -1.2, "body_fat_pct": -1.7,
+                       "fat_mass": -1.7, "lean_mass": 0.4, "bone_mineral_content": 0.1, "visceral_fat": -0.2}})
+        later = views.scans(self.records.read(), from_date="2025-12-11")
+        self.assertEqual(([scan["id"] for scan in later["scans"]], later["change"]), (["s2"], None))
+
+    def test_whole_numbers_have_no_decimal_point(self):
+        for path in ("day/2026-03-10", "period/2026-03-10/30", "scans"):
+            self.assertNotRegex(json.dumps(self.get(path)), r"\d\.0\b")
+
+    def test_saved_summary_is_shown(self):
+        self.records.open_close("2026-03-10", "chat:1")
+        summary = self.records.save_summary("2026-03-10", "Eggs, a banana, a bar and a run.", "chat:2")
+        self.assertEqual(self.get("day/2026-03-10")["summary"],
+                         {"text": "Eggs, a banana, a bar and a run.", "totals": TENTH,
+                          "confirmed_at": summary["confirmed_at"]})
+
+    def test_records_command(self):
+        saved = self.records.read()
+        kinds = ("food", "exercise", "weight", "scan", "day_summary")
+        with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
+            for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
+                with contextlib.redirect_stdout(io.StringIO()) as printed:
+                    self.assertEqual(records_cli.main(argv), 0)
+                self.assertEqual(json.loads(printed.getvalue()),
+                                 {kind: [r for r in saved[kind] if day in (None, r["date"])] for kind in kinds})
+
+
+class Edges(Views):
+    def test_empty_folder(self):
+        self.assertEqual(self.get("day/2026-03-10"), {
+            "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING, "split": None,
+            "food": [], "exercise": [], "weight": None, "weights": [], "summary": None})
+        body = self.get("period/2026-03-10/7")
+        self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
+                                              **NOTHING})
+        self.assertEqual((body["days_with_records"], body["averages"], body["estimated"], body["weight"]),
+                         (0, None, NOT_ESTIMATED, {"unit": None, "points": [], "change": None}))
+        self.assertEqual(self.get("scans"), {"unit": None, "scans": [], "change": None})
+        self.assertIsNone(views.latest_weight(self.records.read()))
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_bad_requests(self):
+        for path, status in (("day/2026-02-30", 400), ("day/today", 400), ("period/2026-3-10/7", 400),
+                             ("period/2026-03-10/0", 400), ("period/2026-03-10/31", 400),
+                             ("period/2026-03-10/week", 400), ("period/0001-01-05/30", 400),
+                             ("day", 404), ("scans/1", 404), ("goals", 404)):
+            with self.subTest(path=path):
+                got, body = http.handle(path.split("/"), self.home)
+                self.assertEqual((got, body["error"]["code"]), (status, "invalid_request" if status == 400 else "not_found"))
+
+    def test_weights_show_in_the_unit_of_the_latest_record(self):
+        self.records.add_many("weight", [
+            {"date": "2026-03-10", "time": "21:00", "value": 180, "unit": "lb"},
+            {"date": "2026-03-10", "time": "07:00", "value": 82.1, "unit": "kg"},
+            {"date": "2026-03-09", "time": None, "value": 82.1, "unit": "kg"}])
+        document = self.records.read()
+        self.assertEqual(views.latest_weight(document)["id"], "w1")
+        day = self.get("day/2026-03-10")
+        self.assertEqual((day["weight"], day["has_records"]), ({"value": 180, "unit": "lb"}, False))
+        self.assertEqual([(r["id"], r["unit"]) for r in day["weights"]], [("w2", "kg"), ("w1", "lb")])
+        self.assertEqual(self.get("period/2026-03-10/7")["weight"],
+                         {"unit": "lb", "points": [{"date": "2026-03-09", "value": 181},
+                                                   {"date": "2026-03-10", "value": 180}], "change": -1})
+        self.records.add_many("weight", [{"date": "2026-03-11", "time": None, "value": 82, "unit": "kg"}])
+        self.assertEqual(self.get("day/2026-03-10")["weight"], {"value": 81.6, "unit": "kg"})
+
+    def test_day_order_is_time_then_creation(self):
+        run = {"date": "2026-03-10", "kcal": 100, "estimated": False}
+        self.records.add_many("exercise", [{**run, "name": name, "time": time} for name, time in
+                                           (("a", None), ("b", "18:00"), ("c", "07:00"), ("d", "18:00"), ("e", None))])
+        self.assertEqual([r["name"] for r in self.get("day/2026-03-10")["exercise"]], ["c", "b", "d", "a", "e"])
+
+    def test_scans_with_missing_measures(self):
+        self.records.add_many("scan", [{"date": "2026-03-01", "unit": "lb", "total_mass": 180, "body_fat_pct": 24},
+                                       {"date": "2026-01-01", "unit": "kg", "total_mass": 82.1, "fat_mass": 20},
+                                       {"date": "2026-03-05", "body_fat_pct": 23.5}])
+        body = self.get("scans")
+        self.assertEqual((body["unit"], [(s["id"], s["saved_unit"], s["total_mass"]) for s in body["scans"]]),
+                         ("lb", [("s2", "kg", 181), ("s1", "lb", 180), ("s3", None, None)]))
+        self.assertEqual(body["change"], {"from": "2026-01-01", "to": "2026-03-05", **dict.fromkeys(MEASURES)})
+        self.assertIsNone(views.scans(self.records.read(), from_date="2026-04-01")["unit"])
+
+
+if __name__ == "__main__":
+    unittest.main()

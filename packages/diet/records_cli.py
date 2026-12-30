@@ -3,11 +3,21 @@ import argparse
 import json
 
 from ..paths import home
-from .store import KINDS, Records
+from .store import KINDS, Invalid, Records, valid_date
+
+
+def _date(value: str) -> str:
+    try:
+        return valid_date(value)
+    except Invalid as error:
+        raise argparse.ArgumentTypeError(error.message) from None
 
 
 def main(argv: list[str]) -> int:
-    argparse.ArgumentParser(prog="bin/diet records", description="Print the saved records as JSON.").parse_args(argv)
+    parser = argparse.ArgumentParser(prog="bin/diet records", description="Print the saved records as JSON.")
+    parser.add_argument("--date", metavar="YYYY-MM-DD", type=_date, help="only this day's records")
+    day = parser.parse_args(argv).date
     document = Records(home()).read()
-    print(json.dumps({key: document[key] for key in (*KINDS, "day_summary")}, ensure_ascii=False, indent=2))
+    print(json.dumps({key: [entry for entry in document[key] if day in (None, entry["date"])]
+                      for key in (*KINDS, "day_summary")}, ensure_ascii=False, indent=2))
     return 0

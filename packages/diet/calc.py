@@ -1,0 +1,66 @@
+"""Every figure this app computes from the records.
+
+The arithmetic is decimal and rounds halves up, so 68.9 / 2 is 34.5 and not the 34.4 of
+binary floats. Results are plain JSON numbers; a whole one has no decimal point.
+"""
+from decimal import ROUND_HALF_UP, Decimal
+
+WHOLE, TENTH, HUNDREDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01")
+NUTRIENTS = ("protein_g", "fat_g", "carbs_g", "fiber_g")
+KG_PER_LB = Decimal("0.45359237")
+# Calories per gram, for the split. Fiber is reported in grams only.
+_KCAL_PER_GRAM = {"protein": 4, "fat": 9, "carbs": 4}
+
+
+def number(value: Decimal) -> int | float:
+    """``value`` as it is written in JSON: a whole number without a decimal point."""
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def rounded(value: int | float | Decimal, step: Decimal) -> int | float:
+    return number(_exact(value).quantize(step, ROUND_HALF_UP))
+
+
+def _exact(value: int | float | Decimal) -> Decimal:
+    return Decimal(str(value))
+
+
+def _sum(records: list[dict], field: str) -> Decimal:
+    return sum((_exact(record[field]) for record in records), Decimal(0))
+
+
+def totals(food: list[dict], exercise: list[dict]) -> dict:
+    """The sums over these records, and which of them include an estimate."""
+    eaten, burned = _sum(food, "kcal"), _sum(exercise, "kcal")
+    estimated = {"eaten": any(r["estimated"] for r in food), "burned": any(r["estimated"] for r in exercise)}
+    return {"kcal_eaten": number(eaten), "kcal_burned": number(burned), "kcal_net": number(eaten - burned),
+            **{field: number(_sum(food, field)) for field in NUTRIENTS},
+            "estimated": {**estimated, "net": any(estimated.values())}}
+
+
+def split(sums: dict) -> dict | None:
+    """Each nutrient's whole percent of the calories in protein, fat and carbs; None without any."""
+    kcal = {name: factor * _exact(sums[f"{name}_g"]) for name, factor in _KCAL_PER_GRAM.items()}
+    whole = sum(kcal.values())
+    return {f"{name}_pct": rounded(100 * part / whole, WHOLE) for name, part in kcal.items()} if whole else None
+
+
+def averages(sums: dict, days: int) -> dict | None:
+    """``sums`` per day over ``days`` days; None over no days."""
+    if not days:
+        return None
+    return {**{field: rounded(_exact(sums[field]) / days, WHOLE) for field in ("kcal_eaten", "kcal_burned")},
+            **{field: rounded(_exact(sums[field]) / days, TENTH) for field in NUTRIENTS}}
+
+
+def mass(value: int | float, unit: str, shown: str) -> int | float:
+    """A mass saved in ``unit`` as it is shown in ``shown``, to one decimal."""
+    exact = _exact(value)
+    if unit != shown:
+        exact = exact * KG_PER_LB if shown == "kg" else exact / KG_PER_LB
+    return rounded(exact, TENTH)
+
+
+def change(first: int | float | None, last: int | float | None) -> int | float | None:
+    """From ``first`` to ``last``, two shown values; None when either is missing."""
+    return None if first is None or last is None else rounded(_exact(last) - _exact(first), TENTH)

@@ -1,0 +1,104 @@
+"""What the dashboards and the reading tools show, built from the records document.
+
+``calc`` does the arithmetic. Every number here is final: nothing that receives a view
+adds, rounds or converts. ``README.md`` describes the shapes.
+"""
+from datetime import date, timedelta
+
+from . import calc
+from .store import MASSES, MEASURES, Invalid, on_day, valid_date
+
+MOST_DAYS = 30
+
+
+def _clock(record: dict) -> tuple:
+    """Order by day, then time with none last. Records are kept, and sorted, in the order they were created."""
+    return record["date"], record["time"] is None, record["time"] or ""
+
+
+def _on(document: dict, kind: str, day: str) -> list[dict]:
+    return sorted(on_day(document, kind, day), key=_clock)
+
+
+def _weekday(day: date) -> str:
+    return day.strftime("%A")
+
+
+def latest_weight(document: dict) -> dict | None:
+    """The most recent weight record, as saved."""
+    return max(reversed(document["weight"]), key=_clock, default=None)
+
+
+def _shown_weight(document: dict, day: str) -> dict | None:
+    """The day's latest weigh-in, in the unit of the most recent weight record."""
+    weights = _on(document, "weight", day)
+    if not weights:
+        return None
+    unit = latest_weight(document)["unit"]
+    return {"value": calc.mass(weights[-1]["value"], weights[-1]["unit"], unit), "unit": unit}
+
+
+def day(document: dict, date_: str) -> dict:
+    shown = date.fromisoformat(valid_date(date_))
+    food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
+    totals = calc.totals(food, exercise)
+    summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
+    return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
+            "totals": totals, "split": calc.split(totals), "food": food, "exercise": exercise,
+            "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
+            "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
+
+
+def period(document: dict, end: str, days: int) -> dict:
+    """The ``days`` days up to and including ``end``."""
+    last = date.fromisoformat(valid_date(end, "end_date"))
+    if type(days) is not int or not 1 <= days <= MOST_DAYS:
+        raise Invalid("days", f"days must be a whole number from 1 to {MOST_DAYS}.")
+    if last.toordinal() < days:
+        raise Invalid("end_date", "end_date is too early for this many days.")
+    per_day, all_food, all_exercise, points, unit = [], [], [], [], None
+    for back in reversed(range(days)):
+        shown = last - timedelta(days=back)
+        date_ = shown.isoformat()
+        food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
+        all_food += food
+        all_exercise += exercise
+        per_day.append({"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
+                        **calc.totals(food, exercise)})
+        weight = _shown_weight(document, date_)
+        if weight:
+            unit = weight["unit"]
+            points.append({"date": date_, "value": weight["value"]})
+    sums = calc.totals(all_food, all_exercise)
+    counted = sum(entry["has_records"] for entry in per_day)
+    return {"start": per_day[0]["date"], "end": end, "days": days, "days_with_records": counted, "per_day": per_day,
+            "sums": {key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},
+            "averages": calc.averages(sums, counted), "estimated": sums["estimated"],
+            "weight": {"unit": unit, "points": points,
+                       "change": calc.change(points[0]["value"], points[-1]["value"]) if len(points) > 1 else None}}
+
+
+def scans(document: dict, from_date: str | None = None, to_date: str | None = None) -> dict:
+    """The scans, oldest first, all or from ``from_date`` to ``to_date`` including both."""
+    first = from_date and valid_date(from_date, "from_date")
+    last = to_date and valid_date(to_date, "to_date")
+    ordered = sorted(document["scan"], key=lambda scan: scan["date"])
+    unit = next((scan["unit"] for scan in reversed(ordered) if scan["unit"]), None)
+    rows = []
+    for scan in ordered:
+        if (first and scan["date"] < first) or (last and scan["date"] > last):
+            continue
+        rows.append({"id": scan["id"], "date": scan["date"], "method": scan["method"], "saved_unit": scan["unit"],
+                     **{field: _measure(scan, field, unit) for field in MEASURES}, "note": scan["note"]})
+    change = None
+    if len(rows) > 1:
+        change = {"from": rows[0]["date"], "to": rows[-1]["date"],
+                  **{field: calc.change(rows[0][field], rows[-1][field]) for field in MEASURES}}
+    return {"unit": unit if rows else None, "scans": rows, "change": change}
+
+
+def _measure(scan: dict, field: str, unit: str | None) -> int | float | None:
+    value = scan[field]
+    if value is None:
+        return None
+    return calc.mass(value, scan["unit"], unit) if field in MASSES else calc.rounded(value, calc.TENTH)
