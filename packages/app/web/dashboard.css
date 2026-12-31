@@ -5,12 +5,16 @@
   --protein: var(--accent);
   --fat: #f47230;
   --carbs: #00b894;
+  --target: #c3c6d0;
+  --target-line: #7b7e8a;
 }
 
 @media (prefers-color-scheme: dark) {
   .dashboard {
     --fat: #e76624;
     --carbs: #00a888;
+    --target: #51535f;
+    --target-line: #8d909d;
   }
 }
 
@@ -315,6 +319,66 @@
 .swatch.fat { background: var(--fat); }
 .swatch.carbs { background: var(--carbs); }
 
+/* ---------- daily targets ---------- */
+
+/* The rows share the columns, so the percentages stand under each other. */
+.targets {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 18px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.target {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: 5px;
+  align-items: baseline;
+}
+
+.target-name { font-weight: 650; }
+
+.target-amount strong { font-size: 18px; font-weight: 650; }
+
+.target-pct {
+  font-size: 20px;
+  font-weight: 650;
+  text-align: right;
+}
+
+.target-rest { text-align: right; }
+
+.target-bar {
+  display: block;
+  grid-column: 1 / -1;
+  overflow: visible;
+}
+
+.target-reference { fill: var(--target); }
+
+.target-extra { stroke: var(--target-line); stroke-width: 1px; }
+
+.target-hatch { stroke: var(--target-line); stroke-width: 2.5px; }
+
+.target-eaten { fill: var(--accent); }
+
+.target-mark { stroke: var(--text); stroke-width: 2px; }
+
+/* Keeps the mark clear of the color it stands on. */
+.target-edge { stroke: var(--surface); stroke-width: 5px; }
+
+.target-note {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 /* ---------- food and exercise ---------- */
 
 .entries, .points { margin: 0; padding: 0; list-style: none; }
@@ -366,6 +430,17 @@
   .figure.carbs, .figure.fiber { grid-column: span 6; }
 
   .figure.burned dd, .figure.net dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
+
+  /* Name and amount, then the percentage and what is left. */
+  .targets { grid-template-columns: minmax(0, 1fr) auto; }
+
+  .target { row-gap: 2px; }
+
+  .target-amount { text-align: right; }
+
+  .target-pct { text-align: left; }
+
+  .target-bar { margin-top: 3px; }
 }
 
 /* ---------- line charts ---------- */

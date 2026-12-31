@@ -119,6 +119,44 @@ window.Dashboard = (() => {
           el('dd', {}, amount(split[`${name}_kcal`], 'kcal'), ' ', amount(split[`${name}_pct`], '%'))))));
   }
 
+  // ---------- daily targets ----------
+
+  // The gray target from the left edge, after it a hatched piece for the calories burned, and
+  // over both, thinner, what was eaten. `scale` is the amount at the full width, so nothing is
+  // cut off, and the mark shows where the target ends even under the color.
+  function targetBar({ target, extra, budget, eaten, scale }) {
+    const at = (value) => `${100 * value / scale}%`;
+    const mark = (style) => svg('line', { class: style, x1: at(target), x2: at(target), y1: 0, y2: 24 });
+    return svg('svg', { class: 'target-bar', width: '100%', height: 24, 'aria-hidden': 'true' },
+      svg('rect', { class: 'target-reference', width: at(target), y: 3, height: 18 }),
+      extra > 0 && [hatch(), svg('rect', { class: 'target-extra', fill: 'url(#target-hatch)',
+        x: at(target), width: at(budget - target), y: 3.5, height: 17 })],
+      eaten > 0 && svg('rect', { class: 'target-eaten', width: at(eaten), y: 7, height: 10 }),
+      mark('target-edge'), mark('target-mark'));
+  }
+
+  const hatch = () => svg('pattern', { id: 'target-hatch', width: 5, height: 5, patternUnits: 'userSpaceOnUse',
+    patternTransform: 'rotate(45)' }, svg('line', { class: 'target-hatch', y2: 5 }));
+
+  // The same look under and over a target: the figures say which, without a verdict.
+  function targetRow(row) {
+    const { name, unit, target, extra, eaten, pct, left, over } = row;
+    const label = name === 'kcal' ? 'Calories' : NUTRIENTS.find(({ key }) => key === name).label;
+    return el('li', { class: 'target', testid: `dash-target-${name}` },
+      el('span', { class: 'target-name' }, label), ' ',
+      el('span', { class: 'target-amount' }, el('strong', {}, String(eaten)), ' of ', amount(target, unit)), ' ',
+      el('span', { class: 'target-pct' }, amount(pct, '%')), ' ',
+      el('span', { class: 'target-rest' }, amount(over > 0 ? over : left, unit), over > 0 ? ' over' : ' left'), ' ',
+      targetBar(row),
+      extra > 0 && el('span', { class: 'target-note' },
+        svg('svg', { width: 18, height: 12, 'aria-hidden': 'true' },
+          svg('rect', { class: 'target-extra', fill: 'url(#target-hatch)', x: 0.5, y: 0.5, width: 17, height: 11 })),
+        el('span', {}, 'Extra from exercise: ', amount(extra, unit))));
+  }
+
+  const targetCard = (rows) => card('Daily target', { testid: 'dash-targets' },
+    el('ul', { class: 'targets' }, rows.map(targetRow)));
+
   // ---------- line chart ----------
 
   // Round steps of at least a tenth, the precision of the figures.
@@ -258,15 +296,17 @@ window.Dashboard = (() => {
   }
 
   function drawDay(day) {
-    if (!day.has_records && !day.weight && !day.summary) return [none()];
+    const targets = day.targets?.length ? targetCard(day.targets) : null;
+    if (!day.has_records && !day.weight && !day.summary) return [targets, none()];
     const weight = card('Weight', { testid: 'dash-weight' },
       day.weight ? el('div', { class: 'weight' },
         el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)) : none());
     const summary = day.summary && summaryCard(day.summary);
-    if (!day.has_records) return [card('Food and exercise', {}, none()), weight, summary];
-    const split = splitCard(day.split);
+    if (!day.has_records) return [targets, card('Food and exercise', {}, none()), weight, summary];
+    const split = targets ? null : splitCard(day.split);
     return [
       card('Totals', {}, figures(day.totals)),
+      targets,
       split ? el('div', { class: 'pair' }, split, weight) : weight,
       entries('Food', 'dash-food', day.food, nutrients),
       entries('Exercise', 'dash-exercise', day.exercise),

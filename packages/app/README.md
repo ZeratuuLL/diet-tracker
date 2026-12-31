@@ -56,6 +56,10 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   level mark, and the size without its sign, in one color for both directions. The day compared
   with shows on hover, tap or focus. Calories by nutrient always gives both the calories and their
   share. Food and exercise are listed in the order of their times, without the times.
+- On a day with a target, the Daily target card takes the place of Calories by nutrient. A row's bar
+  is drawn from the row's figures over its `scale`: the target in gray with a mark at its end, a
+  hatched piece after it for the calories burned, and what was eaten over both in one color, the
+  same under and over the target. Every figure is also in the row's text.
 - Calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.
