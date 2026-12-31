@@ -376,18 +376,34 @@ window.Dashboard = (() => {
 
   // ---------- the four views ----------
 
-  function entry(record, details) {
-    return el('li', { class: 'entry', 'data-id': record.id },
-      el('span', { class: 'entry-name' }, record.name),
-      amount(record.kcal, 'kcal'),
-      details);
+  // `describe` gives what stands in a row beside its calories, and under them.
+  const entries = (title, testid, records, describe) => card(title, { testid },
+    records.length ? el('ul', { class: 'entries' }, records.map((record) => {
+      const [what, under] = describe(record);
+      return el('li', { class: 'entry', 'data-id': record.id }, what, amount(record.kcal, 'kcal'), under);
+    })) : none());
+
+  const foodRow = (food) => [
+    el('span', { class: 'entry-name' }, food.name),
+    el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
+      el('span', { class: name }, `${label} `, amount(food[key], unit)))),
+  ];
+
+  // The icon of the type with the distance and minutes; type and own words show on hover, focus or
+  // tap. For "other", and without a type that this page knows, the own words stand beside the icon.
+  function exerciseRow({ type, name, minutes, distance, distance_unit: unit }) {
+    const known = type !== 'other' && Object.hasOwn(EXERCISE_ICONS, type ?? '');
+    const icon = svg('svg', { class: 'exercise-icon', viewBox: '0 -960 960 960',
+      role: 'img', 'aria-label': 'Other' },
+      svg('path', { d: EXERCISE_ICONS[known ? type : 'other'] }));
+    if (!known) return [el('span', { class: 'exercise' }, icon, el('span', { class: 'entry-name' }, name))];
+    const label = type[0].toUpperCase() + type.slice(1);
+    const amounts = [distance && amount(distance, unit), minutes && amount(minutes, 'min')].filter(Boolean);
+    return [el('button', { type: 'button', class: 'exercise', 'data-type': type, 'aria-label': `${label}, ${name}`,
+      onclick: (event) => event.currentTarget.classList.toggle('open') },
+      icon, el('span', {}, amounts[0], amounts.length > 1 && ' \u00b7 ', amounts[1]),
+      el('span', { class: 'exercise-detail' }, `${label} \u00b7 ${name}`))];
   }
-
-  const entries = (title, testid, records, details = () => null) => card(title, { testid },
-    records.length ? el('ul', { class: 'entries' }, records.map((record) => entry(record, details(record)))) : none());
-
-  const nutrients = (food) => el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
-    el('span', { class: name }, `${label} `, amount(food[key], unit))));
 
   function summaryCard(summary) {
     const at = new Date(summary.confirmed_at);
@@ -423,8 +439,8 @@ window.Dashboard = (() => {
       targetsCard(targets),
       ...(day.has_records ? [
         totalsCard(day, targets),
-        entries('Food', 'dash-food', day.food, nutrients),
-        entries('Exercise', 'dash-exercise', day.exercise),
+        entries('Food', 'dash-food', day.food, foodRow),
+        entries('Exercise', 'dash-exercise', day.exercise, exerciseRow),
       ] : [card('Food and exercise', {}, none())]),
       day.summary && summaryCard(day.summary),
     ];
@@ -569,7 +585,10 @@ window.Dashboard = (() => {
   const step = (days) => go({ date: moved(view.date || today(), days) });
 
   // On the way down: Safari on iPhone sends no click for what cannot be clicked.
-  const letGo = (event) => { if (!event.target.closest('[data-slice]')) unpick?.(); };
+  const letGo = ({ target }) => {
+    if (!target.closest('[data-slice]')) unpick?.();
+    for (const row of page.content.querySelectorAll('.exercise.open')) if (!row.contains(target)) row.classList.remove('open');
+  };
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 

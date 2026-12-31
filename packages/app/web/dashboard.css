@@ -532,6 +532,59 @@
 
 .entry-details .protein, .entry-details .fat { color: var(--text); }
 
+/* One color for every type: the shape says which it is. */
+.exercise {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Text of no width, for the calories to stand on one line with, whether an amount follows or not. */
+.exercise::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
+
+.exercise-icon { flex: none; width: 1.75em; height: 1.75em; margin: -0.125em; fill: currentColor; }
+
+/* The height of the whole row, for a finger. */
+button.exercise {
+  margin: -10px 0;
+  padding: 10px 0;
+  font-size: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: help;
+}
+
+.entry:has(> .exercise) { position: relative; }
+
+/* In the place of the row above, so that a finger does not hide it and nothing moves. */
+.exercise-detail {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 5px);
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 14px;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.exercise.open .exercise-detail, .exercise:focus-visible .exercise-detail { visibility: visible; }
+
+/* Not on a touch screen, where a tapped row would stay hovered after it is closed. */
+@media (hover: hover) {
+  .exercise:hover .exercise-detail { visibility: visible; }
+}
+
 .summary-text {
   margin-bottom: 6px;
   white-space: pre-wrap;
@@ -614,6 +667,10 @@
   .targets-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   .targets-compact li:only-child { grid-column: 1 / -1; }
+
+  .entry:has(> .exercise) { grid-template-columns: minmax(0, 1fr); }
+
+  .exercise + .amount { justify-self: end; }
 }
 
 /* ---------- line charts ---------- */
