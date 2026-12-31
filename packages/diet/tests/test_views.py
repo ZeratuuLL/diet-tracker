@@ -269,6 +269,15 @@ class Edges(Views):
                                            (("a", None), ("b", "18:00"), ("c", "07:00"), ("d", "18:00"), ("e", None))])
         self.assertEqual([r["name"] for r in self.get("day/2026-03-10")["exercise"]], ["c", "b", "d", "a", "e"])
 
+    def test_an_exercise_from_before_types_reads_as_null(self):
+        run = {"date": "2026-03-10", "time": None, "name": "5 km run", "kcal": 400, "estimated": True}
+        saved = self.records.add_many("exercise", [run])[0]
+        document = self.records.read()
+        for field in ("type", "minutes", "distance", "distance_unit"):
+            del document["exercise"][0][field]
+        self.assertEqual(views.day(document, "2026-03-10")["exercise"], [saved])
+        self.assertNotIn("type", document["exercise"][0])
+
     def test_scans_with_missing_measures(self):
         self.records.add_many("scan", [{"date": "2026-03-01", "unit": "lb", "total_mass": 180, "body_fat_pct": 24},
                                        {"date": "2026-01-01", "unit": "kg", "total_mass": 82.1, "fat_mass": 20},

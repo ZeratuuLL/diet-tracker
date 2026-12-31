@@ -11,6 +11,7 @@ which the [chat service](../agent/README.md) serves; `__init__.py` says where it
 | `app.js` | The chat, and which part of the page an address shows |
 | `dashboard.js`, `dashboard.css` | Everything inside the dashboard |
 | `icon.svg` | The browser tab's icon, drawn after the iPhone app's |
+| `exercise-icons.js` | The icon of each exercise type, from Material Symbols, with its license beside it |
 | `commonmark.min.js` | A vendored Markdown parser, with its license beside it |
 
 ## Rules the page keeps
@@ -56,6 +57,10 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   level mark, and the size without its sign, in one color for both directions. The day compared
   with shows on hover, tap or focus. Food and exercise are listed in the order of their times,
   without the times.
+- An exercise is an icon for its `type`, then its distance and minutes. Hovering, focusing or
+  tapping shows the type and the person's own words over the row above. For `other`, no type or a
+  type without an icon, the own words stand beside the icon of `other` instead. All icons have the
+  color of text.
 - Beside the weight, a ring shows the `calories` of the day: what came from protein, fat, carbs and
   anything else, and in gray what is left of the budget. Without a budget, or past it, the whole
   ring is what was eaten. Its middle says what was eaten and the budget. Hovering over a part or

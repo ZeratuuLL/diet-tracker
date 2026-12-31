@@ -8,7 +8,7 @@ service counts only these as a tool's own answer.
 from pathlib import Path
 
 from . import dates, views
-from .store import KINDS, MASSES, TARGETS, CloseRefused, Invalid, NotFound, Records
+from .store import EXERCISE_TYPES, KINDS, MASSES, TARGETS, CloseRefused, Invalid, NotFound, Records
 
 _DAY = {
     "date": {"type": "string", "description": "Calendar date, YYYY-MM-DD, when the person named one. Not together with days_ago."},
@@ -34,11 +34,21 @@ _FOOD = {
     "fiber_g": _grams("Fiber"),
     "estimated": {"type": "boolean", "description": "False only when every number came from the person, else true."},
 }
+_LENGTH = {   # of an exercise
+    "minutes": {"type": "integer", "minimum": 1,
+                "description": "How long it took, in whole minutes, only when the person said so."},
+    "distance": {"type": "number", "description": "How far, with at most one decimal, exactly as stated and only "
+                                                  "when stated in km or miles. Together with distance_unit."},
+    "distance_unit": {"type": "string", "enum": ["km", "mi"], "description": "The unit the person used for distance."},
+}
 _EXERCISE = {
     "name": {"type": "string", "description": "The exercise in the person's own words and language, with the "
                                               "distance and duration they gave."},
     "kcal": {"type": "number", "minimum": 0, "description": "Calories (kcal) burned by the whole exercise."},
     "estimated": {"type": "boolean", "description": "False only when the person stated the calories, else true."},
+    "type": {"type": "string", "enum": list(EXERCISE_TYPES),
+             "description": "What kind of exercise it is. " + "; ".join(
+                 f"{name}: {what}" for name, what in EXERCISE_TYPES.items() if what) + "."},
 }
 _WEIGHT = {"value": {"type": "number", "description": "The body weight, exactly as stated."}, "unit": _UNIT}
 _SCAN = {
@@ -51,7 +61,8 @@ _SCAN = {
 
 
 def _nullable(schema: dict) -> dict:
-    return {**schema, "type": [schema["type"], "null"]}
+    options = {"enum": [*schema["enum"], None]} if "enum" in schema else {}
+    return {**schema, **options, "type": [schema["type"], "null"]}
 
 
 # Any field of any kind; the store refuses one that the record's kind does not have.
@@ -60,10 +71,12 @@ _CHANGES = _object({
     "name": {"type": "string", "description": "Food or exercise: the corrected name, with its quantity."},
     "kcal": {"type": "number", "minimum": 0, "description": "Food or exercise: calories eaten or burned."},
     **{field: _FOOD[field] for field in ("protein_g", "fat_g", "carbs_g", "fiber_g", "estimated")},
+    "type": _EXERCISE["type"], **{field: _nullable(schema) for field, schema in _LENGTH.items()},
     **_WEIGHT, **{field: _nullable(schema) for field, schema in _SCAN.items() if field != "unit"},
 }, [])
 _CHANGES["description"] = ("Only the fields to change, with their new values. When the quantity changes, give the new "
-                           "name and every number that follows from it. Null clears a scan's measure, method or note.")
+                           "name and every number that follows from it. Null clears an exercise's minutes or its "
+                           "distance with the unit, and a scan's measure, method or note.")
 
 _TARGET_NAMES = {"kcal": "calories (kcal)", "protein_g": "protein in grams", "fat_g": "fat in grams",
                  "carbs_g": "carbohydrates in grams", "fiber_g": "fiber in grams"}
@@ -92,7 +105,7 @@ DEFINITIONS: list[dict] = [
           "Save one exercise with the calories it burned. An estimate that depends on body weight uses "
           "get_latest_weight; when that has none, ask the person for their weight before calling this. "
           f"Returns the saved record. {_CLOSE_OPEN}",
-          {**_EXERCISE, **_DAY, "time": _TIME}, tuple(_EXERCISE)),
+          {**_EXERCISE, **_LENGTH, **_DAY, "time": _TIME}, tuple(_EXERCISE)),
     _tool("log_weight", "Log weight",
           f"Save one weigh-in, as stated. Returns the saved record. {_CLOSE_OPEN}",
           {**_WEIGHT, **_DAY, "time": _TIME}, tuple(_WEIGHT)),

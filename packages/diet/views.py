@@ -6,7 +6,7 @@ adds, rounds or converts. ``README.md`` describes the shapes.
 from datetime import date, timedelta
 
 from . import calc
-from .store import MASSES, MEASURES, TARGETS, Invalid, in_force, on_day, valid_date
+from .store import MASSES, MEASURES, TARGETS, Invalid, completed, in_force, on_day, valid_date
 
 MOST_DAYS = 30
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
@@ -18,7 +18,7 @@ def _clock(record: dict) -> tuple:
 
 
 def _on(document: dict, kind: str, day: str) -> list[dict]:
-    return sorted(on_day(document, kind, day), key=_clock)
+    return sorted((completed(kind, record) for record in on_day(document, kind, day)), key=_clock)
 
 
 def _weekday(day: date) -> str:

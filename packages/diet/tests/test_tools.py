@@ -15,7 +15,7 @@ EGGS = {"name": "two boiled eggs", "kcal": 154.5, "protein_g": 12.55, "fat_g": 1
         "fiber_g": 0, "estimated": True}
 BANANA = {"name": "一根香蕉", "kcal": 105, "protein_g": 1.3, "fat_g": 0.4, "carbs_g": 27.0, "fiber_g": 3.1,
           "estimated": True}
-RUN = {"name": "5 km run", "kcal": 410, "estimated": True}
+RUN = {"name": "5 km run", "kcal": 410, "estimated": True, "type": "running", "distance": 5, "distance_unit": "km"}
 
 
 def for_chat(day):
@@ -87,6 +87,7 @@ class Logging(Tools):
         run = self.data("log_exercise", **RUN, date=DAY)["saved"][0]
         weight = self.data("log_weight", value=82.4, unit="kg", date=DAY, time="07:30")["saved"][0]
         scan = self.data("log_scan", date=DAY, method="DEXA", unit="kg", total_mass=84.0, body_fat_pct=24.8)["saved"][0]
+        self.assertEqual([run[field] for field in ("type", "minutes", "distance", "distance_unit")], ["running", None, 5, "km"])
         self.assertEqual((run["kcal"], run["time"], weight["value"], weight["time"]), (410, None, 82.4, "07:30"))
         self.assertEqual((scan["date"], scan["total_mass"], scan["lean_mass"]), (DAY, 84, None))
         document = self.document()
@@ -106,7 +107,9 @@ class Logging(Tools):
             ({"items": [EGGS], "date": DAY, "days_ago": 1}, "days_ago"),
             ({"items": [EGGS], "days_ago": -1}, "days_ago"),
             ({"items": [EGGS], "time": "8:10"}, "time")])
-        self.rejected("log_exercise", [({"name": "run", "kcal": 400}, "estimated")])
+        self.rejected("log_exercise", [({"name": "run", "kcal": 400}, "estimated"),
+                                       ({"name": "run", "kcal": 400, "estimated": True}, "type"),
+                                       ({**RUN, "type": "jogging"}, "type"), ({**RUN, "distance_unit": "m"}, "distance_unit")])
         self.rejected("log_weight", [({"value": 82.4}, "unit"), ({"value": 82.4, "unit": "stone"}, "unit")])
         self.rejected("log_scan", [({"date": DAY, "total_mass": 84}, "unit"), ({"date": DAY}, "total_mass"),
                                    ({"body_fat_pct": 20, "time": "08:00"}, "time")])

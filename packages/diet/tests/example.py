@@ -27,8 +27,10 @@ def write(records: Records, today: date) -> None:
                               _food(day(0), "15:30", "a protein bar", 210, 20, 7, 22, 5, estimated=False),
                               _food(day(1), None, "a bowl of beef noodles", 650, 35, 20, 80, 4)])
     records.add_many("exercise", [
-        {"date": day(0), "time": "07:00", "name": "5 km run in 30 minutes", "kcal": 410, "estimated": True},
-        {"date": day(1), "time": None, "name": "40 minutes of yoga", "kcal": 140, "estimated": True}])
+        {"date": day(0), "time": "07:00", "name": "5 km run in 30 minutes", "kcal": 410, "estimated": True,
+         "type": "running", "minutes": 30, "distance": 5, "distance_unit": "km"},
+        {"date": day(1), "time": None, "name": "40 minutes of yoga", "kcal": 140, "estimated": True,
+         "type": "yoga", "minutes": 40}])
     records.add_many("weight", [{"date": day(0), "time": "07:30", "value": 82.4, "unit": "kg"},
                                 {"date": day(1), "time": "07:30", "value": 82.9, "unit": "kg"}])
     records.add_many("scan", [
