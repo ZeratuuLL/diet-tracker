@@ -18,8 +18,11 @@ BANANA = {"name": "一根香蕉", "kcal": 105, "protein_g": 1.3, "fat_g": 0.4, "
 RUN = {"name": "5 km run", "kcal": 410, "estimated": True}
 
 
-def without_split(day):
-    return {key: value for key, value in day.items() if key != "split"}
+def for_chat(day):
+    """The dashboard's day without what only older apps read."""
+    totals = {key: value for key, value in day["totals"].items() if key != "kcal_net"}
+    totals["estimated"] = {key: value for key, value in totals["estimated"].items() if key != "net"}
+    return {**{key: value for key, value in day.items() if key != "split"}, "totals": totals}
 
 
 class Tools(unittest.TestCase):
@@ -52,7 +55,8 @@ class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
                                          "delete_record", "get_day", "get_period", "get_scans", "get_latest_weight",
-                                         "set_targets", "recap_day", "save_day_summary"])
+                                         "set_targets", "set_resting_burn", "delete_resting_burn", "recap_day",
+                                         "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
                          ["get_day", "get_period", "get_scans", "get_latest_weight"])
@@ -152,8 +156,10 @@ class Reading(Tools):
         weight = self.data("log_weight", value=82.4, unit="kg", date=DAY)["saved"][0]
         self.data("log_scan", date=DAY, body_fat_pct=24.8)
         document = self.document()
-        self.assertEqual(self.data("get_day", date=DAY), without_split(views.day(document, DAY)))
-        self.assertEqual(self.data("get_period", days=7, end_date=DAY), views.period(document, DAY, 7))
+        self.assertEqual(self.data("get_day", date=DAY), for_chat(views.day(document, DAY)))
+        week, shown = self.data("get_period", days=7, end_date=DAY), views.period(document, DAY, 7)
+        self.assertEqual({**week, "per_day": None, "estimated": None}, {**shown, "per_day": None, "estimated": None})
+        self.assertEqual(week["per_day"][-1]["kcal_eaten"], 260)
         self.assertEqual(self.data("get_scans"), views.scans(document))
         self.assertEqual(self.data("get_scans", from_date="2026-03-11")["scans"], [])
         self.assertEqual(self.data("get_latest_weight"), {"weight": weight})
@@ -195,6 +201,38 @@ class Targets(Tools):
         self.assertEqual(self.data("recap_day", date=DAY)["targets"], rows)
 
 
+class Resting(Tools):
+    def test_set_and_delete_return_every_entry(self):
+        before = datetime.now(ZoneInfo(ZONE)).date().isoformat()
+        now = self.data("set_resting_burn", kcal=1700)["resting"]
+        self.assertIn(now, [[{"date": day, "kcal": 1700}] for day in (before, datetime.now(ZoneInfo(ZONE)).date().isoformat())])
+        backdated = self.data("set_resting_burn", kcal=1740, date=DAY)["resting"]
+        self.assertEqual(backdated, [{"date": DAY, "kcal": 1740}, *now])
+        self.assertEqual(self.data("delete_resting_burn", date=DAY)["resting"], now)
+        self.assertEqual(self.data("set_resting_burn", kcal=None, date=now[0]["date"])["resting"], [{**now[0], "kcal": None}])
+
+    def test_rejected_input(self):
+        self.rejected("set_resting_burn", [({}, "kcal"), ({"kcal": 0}, "kcal"), ({"kcal": "1700"}, "kcal"),
+                                           ({"kcal": 1700, "date": "2026-02-30"}, "date")])
+        self.data("set_resting_burn", kcal=1740, date=DAY)
+        self.rejected("delete_resting_burn", [({"date": "2026-03-11"}, "date")])
+        self.assertIn(DAY, self.answer("delete_resting_burn", date="2026-03-11")["message"])
+
+    def test_no_answer_has_the_old_net(self):
+        self.data("log_food", items=[EGGS], date=DAY)
+        self.data("log_exercise", **RUN, date=DAY)
+        self.data("set_resting_burn", kcal=1740, date=DAY)
+        recap = self.data("recap_day", "chat:1", date=DAY)
+        saved = self.data("save_day_summary", "chat:2", text="Eggs and a run.", date=DAY)
+        day, week = self.data("get_day", date=DAY), self.data("get_period", days=7, end_date=DAY)
+        self.assertEqual(day["energy"], {"resting": 1740, "resting_since": DAY, "exercise": 410, "burned": 2150, "net": -1995})
+        self.assertEqual((recap["energy"], week["per_day"][-1]["energy"]), (day["energy"], day["energy"]))
+        self.assertEqual(self.document()["day_summary"][0]["totals"]["kcal_net"], -255)   # its format is kept
+        for answer in (recap, saved, day, week):
+            self.assertNotIn("kcal_net", str(answer))
+            self.assertNotIn("'net': True", str(answer))
+
+
 class Closing(Tools):
     def setUp(self):
         super().setUp()
@@ -208,7 +246,7 @@ class Closing(Tools):
     def test_close(self):
         self.refused("no_recap", "chat:1")
         recap = self.data("recap_day", "chat:1", date=DAY)
-        self.assertEqual(recap, {**without_split(views.day(self.document(), DAY)), "close": "open"})
+        self.assertEqual(recap, {**for_chat(views.day(self.document(), DAY)), "close": "open"})
         self.refused("same_turn", "chat:1")
         self.refused("other_chat", "other:2")
         self.data("log_exercise", "chat:2", **RUN, date=DAY)
@@ -216,7 +254,7 @@ class Closing(Tools):
         totals = self.data("recap_day", "chat:3", date=DAY)["totals"]
         summary = self.data("save_day_summary", "chat:4", text="Two boiled eggs and a run.", date=DAY)["summary"]
         self.assertEqual((summary["text"], summary["totals"]), ("Two boiled eggs and a run.", totals))
-        self.assertEqual(self.document()["day_summary"], [summary])
+        self.assertEqual([s["text"] for s in self.document()["day_summary"]], [summary["text"]])
 
     def test_writes_say_when_a_shown_recap_is_out_of_date(self):
         self.data("log_exercise", **RUN, date="2026-03-09")

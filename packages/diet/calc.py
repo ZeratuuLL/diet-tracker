@@ -39,6 +39,20 @@ def totals(food: list[dict], exercise: list[dict]) -> dict:
             "estimated": {**estimated, "net": any(estimated.values())}}
 
 
+def energy(sums: dict, resting: int | None, ate: bool) -> dict:
+    """What the day burned in all and, when food was logged, its net: calories eaten minus all of
+    that. Without a ``resting`` burn there is neither."""
+    burned = None if resting is None else resting + sums["kcal_burned"]
+    return {"exercise": sums["kcal_burned"], "burned": burned,
+            "net": sums["kcal_eaten"] - burned if ate and burned is not None else None}
+
+
+def net_average(nets: list[int | None]) -> dict:
+    """The average over the days that have a net, and how many they are."""
+    known = [net for net in nets if net is not None]
+    return {"net_average": rounded(_exact(sum(known)) / len(known), WHOLE) if known else None, "net_days": len(known)}
+
+
 def split(sums: dict) -> dict | None:
     """Each nutrient's whole percent of the calories in protein, fat and carbs, and its part of
     the calories eaten; None without any. The parts are whole and add up to ``kcal_eaten``."""

@@ -24,6 +24,10 @@ NINTH = {"kcal_eaten": 650, "kcal_burned": 140, "kcal_net": 510, "protein_g": 35
          "fiber_g": 4, "estimated": ESTIMATED}
 
 
+def energy(resting, since, exercise, burned, net):
+    return {"resting": resting, "resting_since": since, "exercise": exercise, "burned": burned, "net": net}
+
+
 class Views(unittest.TestCase):
     def setUp(self):
         self.maxDiff = None
@@ -49,6 +53,7 @@ class Example(Views):
         saved = self.records.read()
         self.assertEqual(self.get("day/2026-03-10"), {
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
+            "energy": energy(None, None, 410, None, None),
             "calories": {"whole": "eaten", "total": 470, "slices": [
                 {"name": "protein", "kcal": 128, "pct": 27}, {"name": "fat", "kcal": 153, "pct": 33},
                 {"name": "carbs", "kcal": 189, "pct": 40}]},
@@ -71,16 +76,19 @@ class Example(Views):
                              "carbs_g": 130.1, "fiber_g": 12.1},
                     "averages": {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5, "fat_g": 19,
                                  "carbs_g": 65.1, "fiber_g": 6.1},
-                    "estimated": ESTIMATED,
+                    "estimated": ESTIMATED, "energy": {"net_average": None, "net_days": 0},
                     "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9},
                                                         {"date": "2026-03-10", "value": 82.4}], "change": -0.5}})
                 self.assertEqual(len(per_day), days)
                 self.assertEqual([entry["date"] for entry in per_day], sorted({entry["date"] for entry in per_day}))
                 self.assertEqual(per_day[0]["date"], start)
                 self.assertEqual(per_day[-3:], [
-                    {"date": "2026-03-08", "weekday": "Sunday", "has_records": False, **NOTHING},
-                    {"date": "2026-03-09", "weekday": "Monday", "has_records": True, **NINTH},
-                    {"date": "2026-03-10", "weekday": "Tuesday", "has_records": True, **TENTH}])
+                    {"date": "2026-03-08", "weekday": "Sunday", "has_records": False, **NOTHING,
+                     "energy": energy(None, None, 0, None, None)},
+                    {"date": "2026-03-09", "weekday": "Monday", "has_records": True, **NINTH,
+                     "energy": energy(None, None, 140, None, None)},
+                    {"date": "2026-03-10", "weekday": "Tuesday", "has_records": True, **TENTH,
+                     "energy": energy(None, None, 410, None, None)}])
 
     def test_scans(self):
         self.assertEqual(self.get("scans"), {
@@ -133,10 +141,37 @@ class Example(Views):
                          [("kcal", "limit"), ("protein_g", "reach"), ("fat_g", "limit"), ("carbs_g", "limit"),
                           ("fiber_g", "reach")])
 
+    def test_resting_burn(self):
+        before = self.get("day/2026-03-10")
+        self.records.set_resting("2026-03-10", 1730)
+        self.assertEqual(self.get("day/2026-03-10"), {**before, "energy": energy(1730, "2026-03-10", 410, 2140, -1670)})
+        self.assertEqual(self.get("day/2026-03-09")["energy"], energy(None, None, 140, None, None))
+        self.records.set_resting("2026-03-08", 500)   # backdated: the past days follow, the later entry stays
+        self.assertEqual(self.get("day/2026-03-08")["energy"], energy(500, "2026-03-08", 0, 500, None))
+        for days in (7, 30):
+            with self.subTest(days=days):
+                body = self.get(f"period/2026-03-10/{days}")
+                self.assertEqual([entry["energy"] for entry in body["per_day"][-4:]], [
+                    energy(None, None, 0, None, None), energy(500, "2026-03-08", 0, 500, None),
+                    energy(500, "2026-03-08", 140, 640, 10), energy(1730, "2026-03-10", 410, 2140, -1670)])
+                self.assertEqual(body["energy"], {"net_average": -830, "net_days": 2})
+        self.records.set_resting("2026-03-10", None)
+        self.assertEqual(self.get("day/2026-03-10")["energy"], energy(None, None, 410, None, None))
+        self.records.delete_resting("2026-03-10")
+        self.assertEqual(self.get("day/2026-03-10")["energy"], energy(500, "2026-03-08", 410, 910, -440))
+
+    def test_resting_burn_does_not_enlarge_the_budget(self):
+        self.records.set_targets("2026-03-10", {"kcal": 1800})
+        before = self.get("day/2026-03-10")
+        self.records.set_resting("2026-03-10", 1730)
+        after = self.get("day/2026-03-10")
+        self.assertEqual((after["targets"], after["calories"]), (before["targets"], before["calories"]))
+
     def test_records_command(self):
         self.records.set_targets("2026-03-09", {"kcal": 2000})
+        self.records.set_resting("2026-03-09", 1730)
         saved = self.records.read()
-        kinds = ("food", "exercise", "weight", "scan", "day_summary", "targets")
+        kinds = ("food", "exercise", "weight", "scan", "day_summary", "targets", "resting")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -149,12 +184,13 @@ class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
+            "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
             "weight_change": None})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
-                                              **NOTHING})
+                                              **NOTHING, "energy": energy(None, None, 0, None, None)})
         self.assertEqual((body["days_with_records"], body["averages"], body["estimated"], body["weight"]),
                          (0, None, NOT_ESTIMATED, {"unit": None, "points": [], "change": None}))
         self.assertEqual(self.get("scans"), {"unit": None, "scans": [], "change": None})

@@ -19,5 +19,5 @@ def main(argv: list[str]) -> int:
     day = parser.parse_args(argv).date
     document = Records(home()).read()
     print(json.dumps({key: [entry for entry in document.get(key, []) if day in (None, entry["date"])]
-                      for key in (*KINDS, "day_summary", "targets")}, ensure_ascii=False, indent=2))
+                      for key in (*KINDS, "day_summary", "targets", "resting")}, ensure_ascii=False, indent=2))
     return 0
