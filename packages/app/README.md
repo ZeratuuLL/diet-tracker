@@ -64,7 +64,11 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   others so that it can be seen.
 - Daily targets has one bar for each nutrient with a target. It is folded to names, percentages and
   bars until it is opened. The device remembers that (`diet-tracker.targets` in local storage).
-- Totals has only what is not shown above it: burned, net and the nutrients without a target.
+- Totals has the day's `energy`: resting burn, exercise, both together and Net, each only when
+  there is one, and then the nutrients without a target. Net always has its sign, and the same
+  color above and below zero.
+- Net is always `energy.net`, in the table of Week and Month too. The `kcal_net` that the API still
+  has is an older figure without the resting burn: do not show it.
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
   `--other`, `--left`). They are told apart with color blindness too, so check a changed one
   against the others. The iPhone app uses the same values.

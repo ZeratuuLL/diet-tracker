@@ -15,14 +15,14 @@ window.Dashboard = (() => {
   // In the order they are read.
   const FIGURES = [
     { key: 'kcal_eaten', name: 'eaten', label: 'Eaten', unit: 'kcal' },
-    { key: 'kcal_burned', name: 'burned', label: 'Burned', unit: 'kcal' },
-    { key: 'kcal_net', name: 'net', label: 'Net', unit: 'kcal' },
+    { key: 'kcal_burned', name: 'exercise', label: 'Exercise', unit: 'kcal' },
     { key: 'protein_g', name: 'protein', label: 'Protein', unit: 'g' },
     { key: 'fat_g', name: 'fat', label: 'Fat', unit: 'g' },
     { key: 'carbs_g', name: 'carbs', label: 'Carbs', unit: 'g' },
     { key: 'fiber_g', name: 'fiber', label: 'Fiber', unit: 'g' },
   ];
   const NUTRIENTS = FIGURES.filter((figure) => figure.unit === 'g');
+  const ENERGY = [['resting', 'Resting'], ['exercise', 'Exercise'], ['burned', 'Total burned'], ['net', 'Net']];
   const SLICES = { protein: 'Protein', fat: 'Fat', carbs: 'Carbs', other: 'Other', left: 'Left' };
   // The color of an amount by how much of its budget or target is used: green is good, red is bad.
   const LEVELS = {
@@ -99,19 +99,27 @@ window.Dashboard = (() => {
 
   // ---------- figures ----------
 
+  // Net is above or below zero, which its sign says.
+  const signed = (net) => amount(net > 0 ? `+${net}` : String(net).replace('-', '\u2212'), 'kcal');
+
   // Calories, protein and fat large; carbs and fiber after them, smaller.
   function figures(values) {
     return el('dl', { class: 'figures' }, FIGURES.filter(({ key }) => key in values).map(({ key, name, label, unit }) =>
-      el('div', { class: `figure ${name}`, testid: `dash-${name}` },
+      el('div', { class: `figure ${name}`, testid: `dash-average-${name}` },
         el('dt', {}, label), el('dd', {}, amount(values[key], unit)))));
   }
 
-  // Of a day, what the cards above do not show already.
-  function totalsCard(totals, targets) {
-    const above = new Set(['kcal_eaten', ...targets.map(({ name }) => name)]);
+  // Of a day, what it burned and its net, as far as they are known, and what the cards above do
+  // not show already.
+  function totalsCard({ energy, totals }, targets) {
+    const total = (kind, name, label, value) =>
+      el('div', { class: `total ${kind}`, testid: `dash-total-${name}` }, el('dt', {}, label), el('dd', {}, value));
+    const above = new Set(targets.map(({ name }) => name));
     return card('Totals', { testid: 'dash-totals' }, el('dl', { class: 'totals' },
-      FIGURES.filter(({ key }) => !above.has(key)).map(({ key, name, label, unit }) =>
-        el('div', { testid: `dash-${name}` }, el('dt', {}, label), el('dd', {}, amount(totals[key], unit))))));
+      ENERGY.filter(([key]) => energy[key] !== null).map(([key, label]) => total(key, key, label,
+        key === 'net' ? signed(energy.net) : amount(energy[key], 'kcal'))),
+      NUTRIENTS.filter(({ key }) => !above.has(key)).map(({ key, name, label, unit }) =>
+        total('nutrient', name, label, amount(totals[key], unit)))));
   }
 
   // ---------- calorie budget and daily targets ----------
@@ -414,7 +422,7 @@ window.Dashboard = (() => {
       el('div', { class: 'top' }, caloriesCard(day, budget), weight),
       targetsCard(targets),
       ...(day.has_records ? [
-        totalsCard(day.totals, targets),
+        totalsCard(day, targets),
         entries('Food', 'dash-food', day.food, nutrients),
         entries('Exercise', 'dash-exercise', day.exercise),
       ] : [card('Food and exercise', {}, none())]),
@@ -435,6 +443,10 @@ window.Dashboard = (() => {
   function drawPeriod(period) {
     const { averages, days_with_records: counted, per_day: days } = period;
     if (!counted && !period.weight.points.length) return [none()];
+    // The columns are the figures with Net after the calories it is made of.
+    const columns = FIGURES.toSpliced(2, 0, { name: 'net', label: 'Net', unit: 'kcal' });
+    const cell = (day, { key, unit }) => (key ? amount(day[key], unit)
+      : day.energy.net === null ? '-' : signed(day.energy.net));
     const open = (date) => el('button', { type: 'button', class: 'day-link', onclick: () => go({ tab: 'day', date }) }, dayName(date));
     return [
       card('Average', { testid: 'dash-averages' }, averages ? [
@@ -443,13 +455,13 @@ window.Dashboard = (() => {
       ] : none()),
       weightTrend(period),
       counted > 0 && card('Days', { testid: 'dash-days' }, table('Day',
-        FIGURES.map(({ label, name, unit }) => ({
+        columns.map(({ label, name, unit }) => ({
           label, style: name === 'carbs' || name === 'fiber' ? 'quarter minor' : unit === 'g' && 'quarter',
         })),
         days.toReversed().map((day) => ({
           head: open(day.date),
           blank: !day.has_records,
-          cells: FIGURES.map(({ key, unit }) => day.has_records && amount(day[key], unit)),
+          cells: columns.map((column) => day.has_records && cell(day, column)),
         })))),
     ];
   }
