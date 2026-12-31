@@ -287,8 +287,8 @@ draft.giveBack("first")
 check(draft.text == "first\n\ntyped since", "an unsent message comes back in front of what was typed since")
 
 // The dashboard: the server's answers and how their figures are written.
-check([84, 82.4, -0.5, 0].map { figure($0) } == ["84", "82.4", "-0.5", "0"] && figure(470, estimated: true) == "≈470", "figures as the server gave them")
-check(figure(33.9, "g", estimated: true) == "≈33.9 g" && figure(27, "%") == "27%" && figure(1120, "kcal") == "1120 kcal", "with their units")
+check([84, 82.4, -0.5, 0].map { figure($0) } == ["84", "82.4", "-0.5", "0"], "figures as the server gave them")
+check(figure(33.9, "g") == "33.9 g" && figure(27, "%") == "27%" && figure(1120, "kcal") == "1120 kcal", "with their units")
 
 let lateEvening = Date(server: "2026-12-31T23:30:00-08:00")!
 check(Day.today(lateEvening, in: TimeZone(identifier: "America/Los_Angeles")!).iso == "2026-12-31"
@@ -309,16 +309,24 @@ let dayBody = """
  "summary": {"text": "A good day.", "totals": {"kcal_eaten": 470}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 """
 let eaten = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.utf8))
-check(eaten.totals.kcalNet == 60 && eaten.totals.proteinG == 33.9 && eaten.totals.estimated == Estimated(eaten: true, burned: false, net: true)
-      && eaten.split == .init(proteinPct: 27, fatPct: 33, carbsPct: 40), "a day's totals, marks and split")
-check(eaten.food[0].fatG == 10.6 && eaten.food[0].time == nil && eaten.food[0].estimated && eaten.exercise[0].kcal == 410 && !eaten.exercise[0].estimated, "its records")
+check(eaten.totals.kcalNet == 60 && eaten.totals.proteinG == 33.9
+      && eaten.split == .init(proteinPct: 27, fatPct: 33, carbsPct: 40), "a day's totals and split")
+check(eaten.food[0].fatG == 10.6 && eaten.exercise[0].kcal == 410, "its records")
 check(eaten.weight == .init(value: 82.4, unit: "kg") && eaten.summary?.text == "A good day.", "its weight and summary")
 
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
-func quietDay(_ weight: String) throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"has_records": false, "totals": {\#(nothing)}, "split": null, "food": [], "exercise": [], "weight": \#(weight), "summary": null}"#.utf8))
+func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
 }
 check(try quietDay("null").isEmpty && !quietDay(#"{"value": 180, "unit": "lb"}"#).isEmpty, "a day with only a weight is not empty")
+func change(_ value: String, _ since: String) throws -> String? {
+    try quietDay(#"{"value": 82.4, "unit": "kg"}"#, change: #"{"value": \#(value), "since": "\#(since)"}"#).weightChangeText
+}
+check(try change("-0.5", "2026-03-09") == "-0.5 kg since yesterday" && change("0", "2026-03-09") == "0 kg since yesterday"
+      && change("0.4", "2026-02-27") == "+0.4 kg since \(Day("2026-02-27")!.text(weekday: false))", "a weight change since the day before or a date")
+check(try change("1", "2025-12-30") == "+1 kg since \(Day("2025-12-30")!.text(weekday: false))"
+      && change("1", "2025-03-10") == "+1 kg since \(Day("2025-03-10")!.text(year: true))", "with a year only from a year back")
+check(eaten.weightChangeText == nil, "no weight change, also from a server that sends none")
 
 let week = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
 {"start": "2026-03-09", "end": "2026-03-10", "days": 2, "days_with_records": 1,

@@ -103,21 +103,21 @@ private struct DayPage: View {
         if day.isEmpty { NoRecords() } else {
             if day.hasRecords { figures } else { NoFoodOrExercise() }
             if let weight = day.weight {
-                Card { Row(name: "Weight", value: figure(weight.value, weight.unit)).font(.body.weight(.medium)) }
+                WeightCard(weight: figure(weight.value, weight.unit), change: day.weightChangeText)
             }
             if !day.food.isEmpty {
                 Card(title: "Food") {
                     Rows(items: day.food) { item in
-                        RecordRow(name: item.name, time: item.time, kcal: figure(item.kcal, "kcal", estimated: item.estimated), detail:
+                        RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail:
                             [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
-                                .map { "\($0) \(figure($1, "g", estimated: item.estimated))".replacingOccurrences(of: " ", with: "\u{A0}") })
+                                .map { "\($0) \(figure($1, "g"))".replacingOccurrences(of: " ", with: "\u{A0}") })
                     }
                 }
             }
             if !day.exercise.isEmpty {
                 Card(title: "Exercise") {
                     Rows(items: day.exercise) { item in
-                        RecordRow(name: item.name, time: item.time, kcal: figure(item.kcal, "kcal", estimated: item.estimated), detail: [])
+                        RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail: [])
                     }
                 }
             }
@@ -129,17 +129,15 @@ private struct DayPage: View {
                     }
                 }
             }
-            let marks = day.totals.estimated
-            if marks.eaten || marks.burned { Legend() }
         }
     }
 
     @ViewBuilder private var figures: some View {
-        let totals = day.totals, marks = totals.estimated
-        Calories(caption: "Calories eaten", eaten: figure(totals.kcalEaten, estimated: marks.eaten),
-                 others: [("Burned", figure(totals.kcalBurned, "kcal", estimated: marks.burned)), ("Net", figure(totals.kcalNet, "kcal", estimated: marks.net))])
-        Nutrients(protein: totals.proteinG, fat: totals.fatG, carbs: totals.carbsG, fiber: totals.fiberG, estimated: marks.eaten)
-        if let split = day.split { SplitCard(split: split, estimated: marks.eaten) }
+        let totals = day.totals
+        Calories(caption: "Calories eaten", eaten: figure(totals.kcalEaten),
+                 others: [("Burned", figure(totals.kcalBurned, "kcal")), ("Net", figure(totals.kcalNet, "kcal"))])
+        Nutrients(protein: totals.proteinG, fat: totals.fatG, carbs: totals.carbsG, fiber: totals.fiberG)
+        if let split = day.split { SplitCard(split: split) }
     }
 }
 
@@ -150,12 +148,11 @@ private struct PeriodPage: View {
     var body: some View {
         if period.isEmpty { NoRecords() } else {
             if let averages = period.averages {
-                let marks = period.estimated
                 Text("Average per day over \(period.daysWithRecords) \(period.daysWithRecords == 1 ? "day" : "days") with records")
                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                Calories(caption: "Calories eaten", eaten: figure(averages.kcalEaten, estimated: marks.eaten),
-                         others: [("Burned", figure(averages.kcalBurned, "kcal", estimated: marks.burned))])
-                Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG, estimated: marks.eaten)
+                Calories(caption: "Calories eaten", eaten: figure(averages.kcalEaten),
+                         others: [("Burned", figure(averages.kcalBurned, "kcal"))])
+                Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG)
             } else { NoFoodOrExercise() }
             if !period.weight.points.isEmpty { weight }
             if period.averages != nil {
@@ -163,7 +160,6 @@ private struct PeriodPage: View {
                     Rows(items: period.perDay.reversed().map(Item.init)) { DayRow(entry: $0.entry) }
                 }
             }
-            if period.estimated.eaten || period.estimated.burned { Legend() }
         }
     }
 
@@ -314,7 +310,6 @@ private struct Calories: View {
 
 private struct Nutrients: View {
     let protein, fat, carbs, fiber: Double
-    let estimated: Bool
 
     var body: some View {
         HStack(spacing: 14) {
@@ -330,18 +325,17 @@ private struct Nutrients: View {
     }
 
     private func large(_ name: String, _ value: Double) -> some View {
-        Card { Tile(name: name, value: figure(value, "g", estimated: estimated), font: .system(.title, design: .rounded).weight(.bold)) }
+        Card { Tile(name: name, value: figure(value, "g"), font: .system(.title, design: .rounded).weight(.bold)) }
     }
 
     private func small(_ name: String, _ value: Double) -> some View {
-        Tile(name: name, value: figure(value, "g", estimated: estimated), font: .system(.body, design: .rounded).weight(.medium))
+        Tile(name: name, value: figure(value, "g"), font: .system(.body, design: .rounded).weight(.medium))
     }
 }
 
 /// How much of the calories comes from each nutrient.
 private struct SplitCard: View {
     let split: DayRecords.Split
-    let estimated: Bool
 
     var body: some View {
         let parts = [("Protein", split.proteinPct, Color.protein), ("Fat", split.fatPct, Color.fat), ("Carbs", split.carbsPct, Color.carbs)]
@@ -359,9 +353,10 @@ private struct SplitCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Circle().fill(color).frame(width: 9, height: 9)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(figure(share, "%", estimated: estimated)).font(.system(.body, design: .rounded).weight(.semibold))
+                            Text(figure(share, "%")).font(.system(.body, design: .rounded).weight(.semibold))
                             Text(name).font(.footnote).foregroundStyle(.secondary)
                         }
+                        .lineLimit(1).minimumScaleFactor(0.5)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
@@ -371,9 +366,30 @@ private struct SplitCard: View {
     }
 }
 
+private struct WeightCard: View {
+    let weight: String
+    let change: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let stacked = textSize.isAccessibilitySize
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        Card {
+            row {
+                Text("Weight").fontWeight(.medium).foregroundStyle(.secondary)
+                if !stacked { Spacer(minLength: 12) }
+                VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
+                    Text(weight).fontWeight(.medium).monospacedDigit()
+                    if let change { Text(change).font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 private struct RecordRow: View {
     let name: String
-    let time: String?
     let kcal: String
     let detail: [String]
 
@@ -384,7 +400,6 @@ private struct RecordRow: View {
                 Spacer(minLength: 12)
                 Text(kcal).fontWeight(.semibold).monospacedDigit().layoutPriority(1)
             }
-            if let time { Text(time).font(.footnote).foregroundStyle(.secondary) }
             if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
@@ -396,17 +411,17 @@ private struct DayRow: View {
 
     var body: some View {
         if entry.hasRecords {
-            let totals = entry.totals, marks = totals.estimated
+            let totals = entry.totals
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.date.text()).font(.subheadline.weight(.semibold))
                 HStack(alignment: .top, spacing: 6) {
-                    cell("Eaten", totals.kcalEaten, marks.eaten)
-                    cell("Burned", totals.kcalBurned, marks.burned)
-                    cell("Net", totals.kcalNet, marks.net)
-                    cell("Protein", totals.proteinG, marks.eaten)
-                    cell("Fat", totals.fatG, marks.eaten)
+                    cell("Eaten", totals.kcalEaten)
+                    cell("Burned", totals.kcalBurned)
+                    cell("Net", totals.kcalNet)
+                    cell("Protein", totals.proteinG)
+                    cell("Fat", totals.fatG)
                 }
-                Text("Carbs \(figure(totals.carbsG, estimated: marks.eaten)) · Fiber \(figure(totals.fiberG, estimated: marks.eaten))")
+                Text("Carbs \(figure(totals.carbsG)) · Fiber \(figure(totals.fiberG))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
@@ -421,9 +436,9 @@ private struct DayRow: View {
         }
     }
 
-    private func cell(_ name: String, _ value: Double, _ estimated: Bool) -> some View {
+    private func cell(_ name: String, _ value: Double) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(figure(value, estimated: estimated)).font(.system(.callout, design: .rounded).weight(.semibold))
+            Text(figure(value)).font(.system(.callout, design: .rounded).weight(.semibold))
             Text(name).font(.caption2).foregroundStyle(.secondary)
         }
         .lineLimit(1).minimumScaleFactor(0.6)
@@ -476,12 +491,6 @@ private struct LineChart: View {
             CGPoint(x: edge + (span > 0 ? point.date.noon.timeIntervalSince(first) / span * (size.width - 2 * edge) : 0),
                     y: high > low ? edge + (high - point.value) / (high - low) * (size.height - 2 * edge) : size.height / 2)
         }
-    }
-}
-
-private struct Legend: View {
-    var body: some View {
-        Text("≈ estimate").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
 }
 

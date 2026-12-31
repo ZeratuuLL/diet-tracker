@@ -5,22 +5,22 @@
 //   Dashboard.hide()            empty it and stop
 //
 // Every number is printed as the server sent it: nothing here adds, rounds or converts.
-// "≈" goes in front of a figure the server says is estimated. All text is written as text
-// nodes. The page's policy refuses inline styles, so charts are SVG elements with attributes.
+// All text is written as text nodes. The page's policy refuses inline styles, so charts are
+// SVG elements with attributes.
 'use strict';
 
 window.Dashboard = (() => {
   const TABS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['scans', 'Scans']];
   const PERIODS = { week: 7, month: 30 };
-  // In the order they are read. `flag` names the estimate mark that covers the figure.
+  // In the order they are read.
   const FIGURES = [
-    { key: 'kcal_eaten', name: 'eaten', label: 'Eaten', unit: 'kcal', flag: 'eaten' },
-    { key: 'kcal_burned', name: 'burned', label: 'Burned', unit: 'kcal', flag: 'burned' },
-    { key: 'kcal_net', name: 'net', label: 'Net', unit: 'kcal', flag: 'net' },
-    { key: 'protein_g', name: 'protein', label: 'Protein', unit: 'g', flag: 'eaten' },
-    { key: 'fat_g', name: 'fat', label: 'Fat', unit: 'g', flag: 'eaten' },
-    { key: 'carbs_g', name: 'carbs', label: 'Carbs', unit: 'g', flag: 'eaten' },
-    { key: 'fiber_g', name: 'fiber', label: 'Fiber', unit: 'g', flag: 'eaten' },
+    { key: 'kcal_eaten', name: 'eaten', label: 'Eaten', unit: 'kcal' },
+    { key: 'kcal_burned', name: 'burned', label: 'Burned', unit: 'kcal' },
+    { key: 'kcal_net', name: 'net', label: 'Net', unit: 'kcal' },
+    { key: 'protein_g', name: 'protein', label: 'Protein', unit: 'g' },
+    { key: 'fat_g', name: 'fat', label: 'Fat', unit: 'g' },
+    { key: 'carbs_g', name: 'carbs', label: 'Carbs', unit: 'g' },
+    { key: 'fiber_g', name: 'fiber', label: 'Fiber', unit: 'g' },
   ];
   const NUTRIENTS = FIGURES.filter((figure) => figure.unit === 'g');
   const SPLIT = [['protein', 'Protein'], ['fat', 'Fat'], ['carbs', 'Carbs']];
@@ -52,8 +52,8 @@ window.Dashboard = (() => {
   const el = (tag, props, ...children) => make(document.createElement(tag), props, children);
   const svg = (tag, props, ...children) => make(document.createElementNS('http://www.w3.org/2000/svg', tag), props, children);
 
-  function amount(value, unit, estimated = false) {
-    return el('span', { class: 'amount' }, `${estimated ? '≈' : ''}${value}`,
+  function amount(value, unit) {
+    return el('span', { class: 'amount' }, String(value),
       unit === '%' ? '%' : unit && [' ', el('span', { class: 'unit' }, unit)]);
   }
 
@@ -62,7 +62,6 @@ window.Dashboard = (() => {
   }
 
   const none = () => el('p', { class: 'none' }, 'No records');
-  const mark = () => el('p', { class: 'mark' }, '≈ estimate');
 
   // ---------- dates ----------
 
@@ -94,13 +93,13 @@ window.Dashboard = (() => {
   // ---------- figures ----------
 
   // Calories, protein and fat large; carbs and fiber after them, smaller.
-  function figures(values, estimated) {
-    return el('dl', { class: 'figures' }, FIGURES.filter(({ key }) => key in values).map(({ key, name, label, unit, flag }) =>
+  function figures(values) {
+    return el('dl', { class: 'figures' }, FIGURES.filter(({ key }) => key in values).map(({ key, name, label, unit }) =>
       el('div', { class: `figure ${name}`, testid: `dash-${name}` },
-        el('dt', {}, label), el('dd', {}, amount(values[key], unit, estimated[flag])))));
+        el('dt', {}, label), el('dd', {}, amount(values[key], unit)))));
   }
 
-  function splitCard(split, estimated) {
+  function splitCard(split) {
     if (!split) return null;
     const bar = svg('svg', { class: 'split-bar', width: '100%', height: 10, 'aria-hidden': 'true' });
     const total = SPLIT.reduce((sum, [name]) => sum + split[`${name}_pct`], 0);  // 99 to 101, only to fill the bar
@@ -117,7 +116,7 @@ window.Dashboard = (() => {
     return card('Calories by nutrient', { testid: 'dash-split' }, bar,
       el('dl', { class: 'split-legend' }, SPLIT.map(([name, label]) =>
         el('div', {}, el('dt', {}, el('span', { class: `swatch ${name}` }), label),
-          el('dd', {}, amount(split[`${name}_pct`], '%', estimated))))));
+          el('dd', {}, amount(split[`${name}_pct`], '%'))))));
   }
 
   // ---------- line chart ----------
@@ -225,9 +224,8 @@ window.Dashboard = (() => {
 
   function entry(record, details) {
     return el('li', { class: 'entry', 'data-id': record.id },
-      el('span', { class: 'entry-time' }, record.time || ''),
       el('span', { class: 'entry-name' }, record.name),
-      amount(record.kcal, 'kcal', record.estimated),
+      amount(record.kcal, 'kcal'),
       details);
   }
 
@@ -235,7 +233,7 @@ window.Dashboard = (() => {
     records.length ? el('ul', { class: 'entries' }, records.map((record) => entry(record, details(record)))) : none());
 
   const nutrients = (food) => el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
-    el('span', { class: name }, `${label} `, amount(food[key], unit, food.estimated))));
+    el('span', { class: name }, `${label} `, amount(food[key], unit))));
 
   function summaryCard(summary) {
     const at = new Date(summary.confirmed_at);
@@ -243,21 +241,28 @@ window.Dashboard = (() => {
       el('p', { class: 'aside' }, `Confirmed ${format(at, { ...FULL, hour: 'numeric', minute: '2-digit' })}`));
   }
 
+  // "-0.5 kg since yesterday", or since a date, with its year when the same date came again in between.
+  function weightChange({ date, weight, weight_change: change }) {
+    if (!change) return null;
+    const { value, since } = change;
+    const from = since === moved(date, -1) ? 'yesterday' : (since <= moved(date, -365) ? fullDate : shortDate)(since);
+    return el('p', { class: 'aside', testid: 'dash-weight-change' },
+      amount(`${value > 0 ? '+' : ''}${value}`, weight.unit), ` since ${from}`);
+  }
+
   function drawDay(day) {
     if (!day.has_records && !day.weight && !day.summary) return [none()];
-    const { estimated } = day.totals;
     const weight = card('Weight', { testid: 'dash-weight' },
-      day.weight ? el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)) : none());
+      day.weight ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)] : none());
     const summary = day.summary && summaryCard(day.summary);
     if (!day.has_records) return [card('Food and exercise', {}, none()), weight, summary];
-    const split = splitCard(day.split, estimated.eaten);
+    const split = splitCard(day.split);
     return [
-      card('Totals', {}, figures(day.totals, estimated)),
+      card('Totals', {}, figures(day.totals)),
       split ? el('div', { class: 'pair' }, split, weight) : weight,
       entries('Food', 'dash-food', day.food, nutrients),
       entries('Exercise', 'dash-exercise', day.exercise),
       summary,
-      estimated.net && mark(),
     ];
   }
 
@@ -272,13 +277,13 @@ window.Dashboard = (() => {
   }
 
   function drawPeriod(period) {
-    const { averages, days_with_records: counted, estimated, per_day: days } = period;
+    const { averages, days_with_records: counted, per_day: days } = period;
     if (!counted && !period.weight.points.length) return [none()];
     const open = (date) => el('button', { type: 'button', class: 'day-link', onclick: () => go({ tab: 'day', date }) }, dayName(date));
     return [
       card('Average', { testid: 'dash-averages' }, averages ? [
         el('p', { class: 'aside' }, `Per day over ${counted} ${counted === 1 ? 'day' : 'days'} with records`),
-        figures(averages, estimated),
+        figures(averages),
       ] : none()),
       weightTrend(period),
       counted > 0 && card('Days', { testid: 'dash-days' }, table('Day',
@@ -288,9 +293,8 @@ window.Dashboard = (() => {
         days.toReversed().map((day) => ({
           head: open(day.date),
           blank: !day.has_records,
-          cells: FIGURES.map(({ key, unit, flag }) => day.has_records && amount(day[key], unit, day.estimated[flag])),
+          cells: FIGURES.map(({ key, unit }) => day.has_records && amount(day[key], unit)),
         })))),
-      estimated.net && mark(),
     ];
   }
 

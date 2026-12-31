@@ -57,8 +57,7 @@ creates it, and makes it readable by you only. The address is then `http://127.0
    effort is then filled in and can be changed.
 2. Send, for example, `For breakfast I had two boiled eggs.` The reply gives the saved numbers,
    under a line that says "Tool Log food succeeded".
-3. Open **Dashboard**, beside the chat list. The eggs are in today's list and totals. "≈" marks an
-   estimate.
+3. Open **Dashboard**, beside the chat list. The eggs are in today's list and totals.
 
 Correct or delete a record by saying so in any chat. To print the saved records, in another
 terminal and with the same folder as the server:

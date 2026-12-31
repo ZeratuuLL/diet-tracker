@@ -52,7 +52,8 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 `Dashboard.show(container)` and `Dashboard.hide()` and knows nothing else about it.
 
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
-  "≈" stands before a figure whose estimate flag is set, never before a weight or a scan.
+- Day shows how the weight changed since the last earlier day with one. Its food and exercise are
+  listed in the order of their times, without the times.
 - Calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.

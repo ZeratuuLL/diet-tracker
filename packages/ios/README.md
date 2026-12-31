@@ -123,7 +123,8 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 (the last 7 days), Month (the last 30) and Scans. It only reads; records are changed in a chat.
 
 - Every figure is shown as the server sends it. The app does not add, round or convert.
-- "≈" marks what rests on an estimate.
+- Day shows how the weight changed since the last earlier day with one. Its food and exercise are
+  listed in the order of their times, without the times.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
 - "Today" is the day on the phone. Day goes back from there, not forward.

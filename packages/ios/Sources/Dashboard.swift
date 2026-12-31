@@ -46,58 +46,58 @@ struct Day: Decodable, Hashable {
 
     func adding(_ days: Int) -> Day { Day(noon: Self.calendar.date(byAdding: .day, value: days, to: noon)!) }
 
-    /// "Wed, Dec 30", or with a year instead of the weekday.
-    func text(year: Bool = false) -> String {
+    /// "Wed, Dec 30", or "Dec 30" without the weekday, or "Dec 30, 2026" with the year.
+    func text(year: Bool = false, weekday: Bool = true) -> String {
         let style = Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).month(.abbreviated).day()
-        return noon.formatted(year ? style.year() : style.weekday(.abbreviated))
+        return noon.formatted(year ? style.year() : weekday ? style.weekday(.abbreviated) : style)
     }
 }
 
-/// A figure exactly as the server gave it, marked when it rests on an estimate.
-func figure(_ value: Double, _ unit: String = "", estimated: Bool = false) -> String {
+/// A figure exactly as the server gave it.
+func figure(_ value: Double, _ unit: String = "") -> String {
     let number = value == value.rounded() ? String(Int(value)) : "\(value)"
-    return (estimated ? "≈" : "") + number + (unit.isEmpty || unit == "%" ? unit : " " + unit)
-}
-
-struct Estimated: Decodable, Equatable {
-    let eaten: Bool  // also the nutrients and the split
-    let burned: Bool
-    let net: Bool
+    return number + (unit.isEmpty || unit == "%" ? unit : " " + unit)
 }
 
 struct Totals: Decodable, Equatable {
     let kcalEaten, kcalBurned, kcalNet, proteinG, fatG, carbsG, fiberG: Double
-    let estimated: Estimated
 }
 
 struct DayRecords: Decodable, Equatable {
     struct Split: Decodable, Equatable { let proteinPct, fatPct, carbsPct: Double }
     struct Food: Decodable, Equatable, Identifiable {
         let id: String
-        let time: String?
         let name: String
         let kcal, proteinG, fatG, carbsG, fiberG: Double
-        let estimated: Bool
     }
     struct Exercise: Decodable, Equatable, Identifiable {
         let id: String
-        let time: String?
         let name: String
         let kcal: Double
-        let estimated: Bool
     }
     struct Weight: Decodable, Equatable { let value: Double; let unit: String }
+    struct WeightChange: Decodable, Equatable { let value: Double; let since: Day }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
-    let hasRecords: Bool  // food or exercise; a day without them can still have the last two
+    let date: Day
+    let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
     let split: Split?
     let food: [Food]
     let exercise: [Exercise]
     let weight: Weight?
+    let weightChange: WeightChange?
     let summary: Summary?
 
     var isEmpty: Bool { !hasRecords && weight == nil && summary == nil }
+
+    /// "-0.5 kg since yesterday", or since a date, with its year when the same date came again in between.
+    var weightChangeText: String? {
+        guard let weight, let change = weightChange else { return nil }
+        let since = change.since == date.adding(-1) ? "yesterday"
+            : change.since.text(year: change.since.noon <= date.adding(-365).noon, weekday: false)
+        return "\(change.value > 0 ? "+" : "")\(figure(change.value, weight.unit)) since \(since)"
+    }
 }
 
 struct Point: Decodable, Equatable {
@@ -126,7 +126,6 @@ struct PeriodRecords: Decodable, Equatable {
     let daysWithRecords: Int
     let perDay: [Entry]  // every day, oldest first
     let averages: Averages?
-    let estimated: Estimated
     let weight: Trend
 
     var isEmpty: Bool { averages == nil && weight.points.isEmpty }

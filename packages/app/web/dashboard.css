@@ -118,7 +118,9 @@
 
 .dash-body > .notice p { flex: 1 1 220px; }
 
+/* The figures are laid out for the width this has beside the sidebar, not for the window's. */
 .dash-content {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -145,7 +147,7 @@
   font-weight: 650;
 }
 
-.aside, .none, .mark {
+.aside, .none {
   font-size: 14px;
   color: var(--muted);
 }
@@ -157,8 +159,6 @@
   font-size: 16px;
   text-align: center;
 }
-
-.mark { padding: 0 20px; }
 
 .amount { white-space: nowrap; }
 
@@ -262,7 +262,7 @@
 
 .entry {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 12px;
   align-items: baseline;
   padding: 10px 0;
@@ -272,19 +272,13 @@
 .entry:first-child { padding-top: 0; border-top: 0; }
 .entry:last-child { padding-bottom: 0; }
 
-.entry-time {
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
 .entry-name { overflow-wrap: anywhere; }
 
 .entry > .amount { font-weight: 650; }
 
 .entry-details {
   display: flex;
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   flex-wrap: wrap;
   gap: 0 16px;
   font-size: 14px;
@@ -297,6 +291,22 @@
   margin-bottom: 6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+@container (max-width: 639.98px) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+
+  .figures { gap: 14px 12px; }
+
+  .figure { grid-column: span 6; }
+
+  .figure.eaten { grid-column: 1 / -1; }
+
+  .figure.protein { grid-column: 1 / span 6; }
+
+  .figure.carbs, .figure.fiber { grid-column: span 6; }
+
+  .figure.burned dd, .figure.net dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
 }
 
 /* ---------- line charts ---------- */
@@ -416,21 +426,9 @@
 
   .card { padding: 14px 16px 16px; }
 
-  .mark { padding: 0 16px; }
+  .pair, .trio { gap: 12px; }
 
-  .pair, .trio { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-
-  .figures { gap: 14px 12px; }
-
-  .figure { grid-column: span 6; }
-
-  .figure.eaten { grid-column: 1 / -1; }
-
-  .figure.protein { grid-column: 1 / span 6; }
-
-  .figure.carbs, .figure.fiber { grid-column: span 6; }
-
-  .figure.burned dd, .figure.net dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
+  .trio { grid-template-columns: minmax(0, 1fr); }
 
   /* Each row becomes a block: its name, then the figures under their labels. */
   .grid-table thead { display: none; }
