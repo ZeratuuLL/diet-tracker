@@ -72,6 +72,9 @@ _TARGETS = {name: {"type": ["number", "null"],
                                   "person stated it. Null removes it; leave it out to keep it as it is."}
             for name in TARGETS}
 
+_RESTING_DAY = {name: {**schema, "description": f"The entry's start day. {schema['description']}"}
+                for name, schema in _DAY.items()}
+
 _CLOSE_OPEN = "If the result has close_open, a recap shown for that day is out of date."
 
 
@@ -106,15 +109,17 @@ DEFINITIONS: list[dict] = [
           f"Delete a saved record of any kind. Its id comes from a reading tool. Returns what was deleted. {_CLOSE_OPEN}",
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
     _tool("get_day", "Day records",
-          "One day's food, exercise and weight records with their ids, the day's totals (kcal_net is eaten minus "
-          "burned), calories: what the calorie budget, or without one or past it the calories eaten, is made up of "
-          "(other is what the grams of protein, fat and carbs do not explain, left is unused), the saved day summary "
+          "One day's food, exercise and weight records with their ids, the day's totals (kcal_burned is exercise "
+          "only), energy: the resting burn in force and since when, exercise, burned (both together) and net "
+          "(calories eaten minus burned), calories: what the calorie budget, or without one or past it the "
+          "calories eaten, is made up of (other is what the grams of protein, fat and carbs do not explain, left is unused), the saved day summary "
           "if there is one and, in targets, what was eaten of that day's calorie budget and of each target, with the percentage and what "
           "is left or over.",
           _DAY, read_only=True),
     _tool("get_period", "Period totals",
-          f"Totals for each of the last 1 to {views.MOST_DAYS} days up to a last day, their sums, the averages per day "
-          "that has a food or exercise record, and the weight on each day with its change from the first to the last.",
+          f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
+          "sums, the averages per day that has a food or exercise record (kcal_burned is exercise only), the average "
+          "net over the days that have one, and the weight on each day with its change from the first to the last.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
                     "description": "How many days, counting the last one: 7 for the last week."},
            "end_date": {"type": "string", "description": "The last day as a calendar date, YYYY-MM-DD. Not together "
@@ -132,6 +137,16 @@ DEFINITIONS: list[dict] = [
           "Set, change or remove the person's own daily calorie budget and daily targets for protein, fat, carbs and "
           "fiber, only as they asked. It counts from today; earlier days keep what they had. Returns all five from "
           "today, null where none is set.", _TARGETS),
+    _tool("set_resting_burn", "Set resting burn",
+          "Set the calories the person's body burns per day at rest, without exercise, from a start day on, only as "
+          "they stated it. The day can be in the past: it holds until the next later entry, and an entry of the same "
+          "day is replaced. Returns every entry, by date.",
+          {"kcal": {"type": ["number", "null"], "description": "Calories (kcal) per day, exactly as stated. Null when "
+                                                               "the person wants none from that day on."},
+           **_RESTING_DAY}, ("kcal",)),
+    _tool("delete_resting_burn", "Delete resting burn",
+          "Delete a resting burn entry that was a mistake, by the day it starts; the entry before it then holds for "
+          "its days too. Returns the entries left, by date.", _RESTING_DAY),
     _tool("recap_day", "Day recap",
           "Start closing a day after the person has said they are finished with it. Returns the day's records and "
           "totals, to show the person for checking. Call it again after any correction.", _DAY),
@@ -148,8 +163,8 @@ _REFUSED = {
     "no_recap": "No recap of this day is open. Call recap_day, show it, and save after the person confirms it.",
     "same_turn": "The person has not answered the recap yet. Ask them to confirm it, and save after their next message.",
     "other_chat": "The recap was shown in another chat. Call recap_day here, show it, and save after the person confirms it.",
-    "records_changed": "The day's records changed after the recap. Call recap_day again, show it, and save after the "
-                       "person confirms it.",
+    "records_changed": "The day's records or its resting burn changed after the recap. Call recap_day again, "
+                       "show it, and save after the person confirms it.",
 }
 
 
@@ -246,9 +261,21 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
     return _written(records, {"deleted": deleted}, *([] if deleted["kind"] == "scan" else [deleted["date"]]))
 
 
+def _without_old_net(value):
+    """``value`` without calories eaten minus exercise, which only older apps read: net is in ``energy``."""
+    if isinstance(value, list):
+        return [_without_old_net(inner) for inner in value]
+    if not isinstance(value, dict):
+        return value
+    kept = {key: _without_old_net(inner) for key, inner in value.items() if key != "kcal_net"}
+    if isinstance(kept.get("estimated"), dict):
+        kept["estimated"].pop("net", None)
+    return kept
+
+
 def _day_view(records: Records, day: str) -> dict:
-    """The dashboard's day without ``split``, which only older apps read: ``calories`` says it."""
-    return {key: value for key, value in views.day(records.read(), day).items() if key != "split"}
+    """The dashboard's day without what only older apps read: ``calories`` says what ``split`` does."""
+    return _without_old_net({key: value for key, value in views.day(records.read(), day).items() if key != "split"})
 
 
 def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -260,7 +287,7 @@ def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) 
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
     except Invalid as error:
         raise Invalid(f"end_{error.parameter}", f"end_{error.parameter} is not usable: {error.message}") from None
-    return views.period(records.read(), end, arguments["days"])
+    return _without_old_net(views.period(records.read(), end, arguments["days"]))
 
 
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -275,6 +302,14 @@ def _set_targets(arguments: dict, records: Records, zone: str | None, turn: str)
     return {"targets": records.set_targets(_day({}, zone), arguments)}
 
 
+def _set_resting_burn(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    return {"resting": records.set_resting(_day(arguments, zone), arguments["kcal"])}
+
+
+def _delete_resting_burn(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    return {"resting": records.delete_resting(_day(arguments, zone))}
+
+
 def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     day = _day(arguments, zone)
     records.open_close(day, turn)
@@ -282,13 +317,14 @@ def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -
 
 
 def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)}
+    return _without_old_net({"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)})
 
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
         "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
         "get_period": _get_period, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
-        "set_targets": _set_targets, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
+        "set_targets": _set_targets, "set_resting_burn": _set_resting_burn,
+        "delete_resting_burn": _delete_resting_burn, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
 
 
 def call(name: str, arguments: dict, *, home: Path, zone: str | None, turn: str) -> dict:

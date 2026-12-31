@@ -6,7 +6,7 @@ adds, rounds or converts. ``README.md`` describes the shapes.
 from datetime import date, timedelta
 
 from . import calc
-from .store import MASSES, MEASURES, TARGETS, Invalid, on_day, targets_on, valid_date
+from .store import MASSES, MEASURES, TARGETS, Invalid, in_force, on_day, valid_date
 
 MOST_DAYS = 30
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
@@ -50,7 +50,7 @@ def weight_change(document: dict, day: str) -> dict | None:
 
 def _targets(document: dict, day: str, totals: dict) -> list[dict]:
     """The day against its calorie budget and targets. Calories burned add to the budget only."""
-    entry, rows = targets_on(document, day) or {}, []
+    entry, rows = in_force(document, "targets", day) or {}, []
     for name in TARGETS:
         if entry.get(name) is None:
             continue
@@ -62,6 +62,14 @@ def _targets(document: dict, day: str, totals: dict) -> list[dict]:
     return rows
 
 
+def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
+    """The day's resting burn and since when it holds, exercise, both together, and net."""
+    entry = in_force(document, "resting", day)
+    resting = entry and entry["kcal"]
+    return {"resting": resting, "resting_since": entry["date"] if resting else None,
+            **calc.energy(totals, resting, bool(food))}
+
+
 def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
@@ -70,8 +78,9 @@ def day(document: dict, date_: str) -> dict:
     budget = next((row["budget"] for row in targets if row["name"] == "kcal"), None)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
     return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
-            "totals": totals, "calories": calc.calories(totals, budget), "split": calc.split(totals),
-            "targets": targets, "food": food, "exercise": exercise,
+            "totals": totals, "energy": _energy(document, date_, food, totals),
+            "calories": calc.calories(totals, budget), "split": calc.split(totals), "targets": targets,
+            "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 
@@ -90,8 +99,9 @@ def period(document: dict, end: str, days: int) -> dict:
         food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
         all_food += food
         all_exercise += exercise
-        per_day.append({"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
-                        **calc.totals(food, exercise)})
+        totals = calc.totals(food, exercise)
+        per_day.append({"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise), **totals,
+                        "energy": _energy(document, date_, food, totals)})
         weight = _shown_weight(document, date_)
         if weight:
             unit = weight["unit"]
@@ -101,6 +111,7 @@ def period(document: dict, end: str, days: int) -> dict:
     return {"start": per_day[0]["date"], "end": end, "days": days, "days_with_records": counted, "per_day": per_day,
             "sums": {key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},
             "averages": calc.averages(sums, counted), "estimated": sums["estimated"],
+            "energy": calc.net_average([entry["energy"]["net"] for entry in per_day]),
             "weight": {"unit": unit, "points": points,
                        "change": calc.change(points[0]["value"], points[-1]["value"]) if len(points) > 1 else None}}
 

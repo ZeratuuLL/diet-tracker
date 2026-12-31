@@ -8,8 +8,9 @@ A day summary needs two chat turns: ``open_close`` when a recap is shown, then
 ``save_summary`` in a later turn of the same chat, with the day's records unchanged.
 The store cannot know whether the person confirmed; the assistant judges that.
 
-The calorie budget and the daily targets are entries by date in ``targets``. Each holds from
-its day until the next entry, so a change never alters how an earlier day looks.
+The calorie budget and the daily targets are entries by date in ``targets``, the resting burn
+is one in ``resting``. Each holds from its day until the next entry, so a change never alters
+how an earlier day looks. Only a resting burn can also start on an earlier day.
 """
 import hashlib
 import json
@@ -63,7 +64,7 @@ class CloseRefused(Exception):
 
 def empty() -> dict:
     return {"version": 1, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
-            "day_summary": [], "targets": [], "closes": {}}
+            "day_summary": [], "targets": [], "resting": [], "closes": {}}
 
 
 def _amount(item: dict, field: str, step: Decimal, most: int = _MOST) -> int | float:
@@ -160,13 +161,19 @@ def on_day(document: dict, kind: str, day: str) -> list[dict]:
     return [record for record in document[kind] if record["date"] == day]
 
 
-def targets_on(document: dict, day: str) -> dict | None:
-    """The entry in force on ``day``: the last one dated on or before it."""
-    entries = [entry for entry in document.get("targets", []) if entry["date"] <= day]   # in date order
+def in_force(document: dict, series: str, day: str) -> dict | None:
+    """The entry of ``targets`` or ``resting`` that holds on ``day``: the last one dated on or before it."""
+    entries = [entry for entry in document.get(series, []) if entry["date"] <= day]   # in date order
     return entries[-1] if entries else None
 
 
-def _target(changes: dict, name: str) -> int | float | None:
+def _put(document: dict, series: str, entry: dict) -> None:
+    """Save ``entry`` in its place by date, instead of one of the same date."""
+    others = [other for other in document.get(series, []) if other["date"] != entry["date"]]
+    document[series] = sorted([*others, entry], key=lambda other: other["date"])
+
+
+def _set_or_removed(changes: dict, name: str) -> int | float | None:
     if changes[name] is None:
         return None
     value = _amount(changes, name, calc.WHOLE if name == "kcal" else calc.TENTH)
@@ -176,8 +183,9 @@ def _target(changes: dict, name: str) -> int | float | None:
 
 
 def _digest(document: dict, day: str) -> str:
-    """Changes whenever a record that the day's recap shows does."""
+    """Changes whenever a record that the day's recap shows does, or the resting burn it counts."""
     recapped = [on_day(document, kind, day) for kind in ("food", "exercise", "weight")]
+    recapped.append((in_force(document, "resting", day) or {}).get("kcal"))
     return hashlib.sha256(json.dumps(recapped, sort_keys=True).encode()).hexdigest()
 
 
@@ -277,12 +285,33 @@ class Records:
         One not in ``changes`` keeps the value in force that day. The entry replaces one of the same date.
         """
         day = valid_date(date)
-        checked = {name: _target(changes, name) for name in TARGETS if name in changes}
+        checked = {name: _set_or_removed(changes, name) for name in TARGETS if name in changes}
         if not checked:
             raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)}.")
         with self._writing() as document:
-            before = targets_on(document, day) or {}
+            before = in_force(document, "targets", day) or {}
             entry = {"date": day, **{name: checked[name] if name in checked else before.get(name) for name in TARGETS}}
-            others = [other for other in document.get("targets", []) if other["date"] != day]
-            document["targets"] = sorted([*others, entry], key=lambda other: other["date"])
+            _put(document, "targets", entry)
             return entry
+
+    def set_resting(self, date: str, kcal: int | float | None) -> list[dict]:
+        """Set the calories burned at rest per day from ``date`` on, None for none; returns every entry.
+
+        It holds until the next later entry and replaces one of the same date.
+        """
+        entry = {"date": valid_date(date), "kcal": _set_or_removed({"kcal": kcal}, "kcal")}
+        with self._writing() as document:
+            _put(document, "resting", entry)
+            return document["resting"]
+
+    def delete_resting(self, date: str) -> list[dict]:
+        """Remove the entry of ``date``, so that the one before it holds on; returns the entries left."""
+        day = valid_date(date)
+        with self._writing() as document:
+            entries = document.get("resting", [])
+            left = [entry for entry in entries if entry["date"] != day]
+            if len(left) == len(entries):
+                starts = ", ".join(entry["date"] for entry in entries) or "none"
+                raise Invalid("date", f"No resting burn entry starts on {day}. Start dates: {starts}.")
+            document["resting"] = left
+            return left

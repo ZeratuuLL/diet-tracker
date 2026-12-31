@@ -58,6 +58,25 @@ class Calc(unittest.TestCase):
                 self.assertEqual([tuple(part.values()) for part in answer["slices"]], expected)
                 self.assertEqual(sum(part["kcal"] for part in answer["slices"]), total)
 
+    def test_energy(self):
+        for name, sums, resting, ate, burned, net in (
+                ("negative", (1306, 399), 1730, True, 2129, -823),
+                ("positive", (2500, 0), 1730, True, 1730, 770),
+                ("zero", (2129, 399), 1730, True, 2129, 0),
+                ("food without exercise", (470, 0), 1700, True, 1700, -1230),
+                ("exercise without food", (0, 399), 1730, False, 2129, None),
+                ("water", (0, 0), 1730, True, 1730, -1730),
+                ("no resting burn", (1306, 399), None, True, None, None)):
+            with self.subTest(name):
+                self.assertEqual(calc.energy({"kcal_eaten": sums[0], "kcal_burned": sums[1]}, resting, ate),
+                                 {"exercise": sums[1], "burned": burned, "net": net})
+
+    def test_net_average_counts_only_days_with_a_net(self):
+        for nets, average, days in (([-823, None, 120, None], -352, 2), ([100, 101], 101, 2), ([0], 0, 1), ([None], None, 0),
+                                    ([], None, 0)):
+            with self.subTest(nets=nets):
+                self.assertEqual(calc.net_average(nets), {"net_average": average, "net_days": days})
+
     def test_averages_round_halves_up(self):
         sums = calc.totals(TODAY + YESTERDAY, [RUN, YOGA])
         self.assertEqual({key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},
