@@ -365,8 +365,10 @@ let measured = try against("""
   {"name": "protein_g", "unit": "g", "kind": "reach", "target": 120, "extra": 0, "budget": 120, "eaten": 60, "pct": 50, "left": 60, "over": 0, "estimated": true},
   {"name": "fat_g", "unit": "g", "kind": "limit", "target": 60, "extra": 0, "budget": 60, "eaten": 63.9, "pct": 107, "left": 0, "over": 3.9, "estimated": true}
 """)
-check(measured.budget?.spoken == "Calorie budget: 1306 of 2199 kcal, 59%, 893 kcal left."
-      && measured.nutrientTargets.map(\.spoken) == ["Protein: 60 of 120 g, 50%, 60 g left.", "Fat: 63.9 of 60 g, 107%, 3.9 g over."], "a day against its budget and targets")
+check(measured.budget?.spoken == "Calorie budget: 1306 kcal eaten, 59% of 2199 kcal, 893 kcal left, 1800 plus 399 from exercise"
+      && measured.budget?.sum == "1800 + 399 exercise" && measured.nutrientTargets.allSatisfy { $0.sum == nil }
+      && measured.nutrientTargets.map(\.spoken) == ["Protein: 60 g eaten, 50% of 120 g, 60 g left", "Fat: 63.9 g eaten, 107% of 60 g, 3.9 g over"]
+      && measured.nutrientTargets[0].spokenShare == "Protein, 50% of 120 g, 60 g left", "a day against its budget and targets")
 check(measured.nutrientTargets.map(\.fraction) == [0.5, 1], "a bar is never more than full")
 check(measured.otherNutrients.map(\.name) == ["Carbs", "Fiber"], "the totals leave out what has a target")
 check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients.map(\.text) == ["33.9 g", "18 g", "50.1 g", "8.1 g"], "a day without targets")

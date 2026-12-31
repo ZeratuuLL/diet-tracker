@@ -374,6 +374,7 @@ private let ringSize = 164.0
 private struct CaloriesCard: View {
     let day: DayRecords
     @Binding var selected: String?
+    @State private var showsSum = false
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .largeTitle) private var dot = 8
 
@@ -404,7 +405,7 @@ private struct CaloriesCard: View {
                     .padding(.horizontal, day.calories.whole == "eaten" ? 10 : 0)  // two lines reach where the ring is narrower
             } else {
                 Text(figure(day.totals.kcalEaten)).font(.system(.title, design: .rounded).weight(.bold))
-                Text(day.budget?.ofBudget ?? "kcal").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Text("kcal").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
             }
         }
         .lineLimit(1).minimumScaleFactor(0.4).multilineTextAlignment(.center)
@@ -413,22 +414,34 @@ private struct CaloriesCard: View {
     }
 
     private func status(_ budget: TargetRow) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { share(budget); left(budget) }
-            VStack(spacing: 2) { share(budget); left(budget) }
+        VStack(spacing: 2) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) { share(budget); whole(budget) }
+                VStack(spacing: 2) { share(budget); whole(budget) }
+            }
+            Text(budget.rest).font(.subheadline).foregroundStyle(.secondary).minimumScaleFactor(0.5)
         }
-        .font(.subheadline)
+        .lineLimit(1)
     }
 
     private func share(_ budget: TargetRow) -> some View {
         HStack(spacing: 6) {
             Circle().fill(Color.status(budget)).frame(width: dot + 1, height: dot + 1)
-            Text(figure(budget.pct, "%")).font(.system(.subheadline, design: .rounded).weight(.bold)).lineLimit(1)
+            Text(figure(budget.pct, "%")).font(.system(.subheadline, design: .rounded).weight(.bold))
         }
     }
 
-    private func left(_ budget: TargetRow) -> some View {
-        Text(budget.rest).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
+    /// The budget; if exercise added to it, dots below it say that a tap shows how much.
+    private func whole(_ budget: TargetRow) -> some View {
+        Text("of \(Text(figure(budget.budget, budget.unit)).underline(budget.sum != nil, pattern: .dot))")
+            .font(.footnote).foregroundStyle(.secondary).minimumScaleFactor(0.5)
+            .overlay {
+                if let sum = budget.sum {
+                    Color.clear.contentShape(Rectangle().inset(by: -12))
+                        .onTapGesture { selected = nil; showsSum = true }
+                        .popover(isPresented: $showsSum) { Bubble(text: sum) }
+                }
+            }
     }
 
     private var legend: some View {
@@ -575,7 +588,7 @@ private struct TargetsCard: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Daily targets")
-            .accessibilityValue(open ? "Expanded" : "Collapsed. " + rows.map { "\($0.title) \(figure($0.pct, "%"))" }.joined(separator: ", "))
+            .accessibilityValue(open ? "Expanded" : "Collapsed. " + rows.map(\.spokenShare).joined(separator: ". "))
             .accessibilityAddTraits([.isButton, .isHeader])
             if open { unfolded.padding(.top, 4) }
         }
@@ -585,7 +598,7 @@ private struct TargetsCard: View {
         if rows.count == 1, !textSize.isAccessibilitySize {
             HStack(spacing: 8) {
                 name(rows[0])
-                percentage(rows[0])
+                share(rows[0], beside: true)
                 TargetBar(row: rows[0], height: 8).padding(.leading, 6)
             }
         } else {
@@ -596,7 +609,7 @@ private struct TargetsCard: View {
                         ForEach(rows[first..<min(first + columns, rows.count)]) { row in
                             VStack(alignment: .leading, spacing: 3) {
                                 name(row)
-                                percentage(row)
+                                share(row, beside: min(columns, rows.count) == 2 && !textSize.isAccessibilitySize)
                                 TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -611,8 +624,26 @@ private struct TargetsCard: View {
         Text(row.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
     }
 
-    private func percentage(_ row: TargetRow) -> some View {
-        Text(figure(row.pct, "%")).font(.system(.body, design: .rounded).weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+    @ViewBuilder private func share(_ row: TargetRow, beside: Bool) -> some View {
+        if beside {
+            phrase(row, .body, .caption)
+        } else {
+            VStack(alignment: .leading, spacing: 0) { percentage(row, .body); target(row, .caption) }
+                .lineLimit(1).minimumScaleFactor(0.5)
+        }
+    }
+
+    /// "50% of 130 g", as one text, which shrinks evenly.
+    private func phrase(_ row: TargetRow, _ large: Font.TextStyle, _ small: Font) -> some View {
+        Text("\(percentage(row, large)) \(target(row, small))").lineLimit(1).minimumScaleFactor(0.5)
+    }
+
+    private func percentage(_ row: TargetRow, _ style: Font.TextStyle) -> Text {
+        Text(figure(row.pct, "%")).font(.system(style, design: .rounded).weight(.bold))
+    }
+
+    private func target(_ row: TargetRow, _ font: Font) -> Text {
+        Text(row.ofBudget).font(font).foregroundStyle(.secondary)
     }
 
     private var unfolded: some View {
@@ -623,18 +654,15 @@ private struct TargetsCard: View {
                     LineOrStack {
                         Text(row.title).fontWeight(.medium)
                     } value: {
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(figure(row.eaten)).font(.system(.title3, design: .rounded).weight(.bold))
-                            Text(row.ofBudget).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        .lineLimit(1).minimumScaleFactor(0.5)
+                        phrase(row, .title3, .subheadline)
                     }
                     TargetBar(row: row, height: large ? 18 : 12)
                     LineOrStack {
-                        Text(figure(row.pct, "%")).font(.system(.subheadline, design: .rounded).weight(.bold))
+                        Text("\(figure(row.eaten, row.unit)) eaten")
                     } value: {
-                        Text(row.rest).font(.subheadline).foregroundStyle(.secondary)
+                        Text(row.rest)
                     }
+                    .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.spoken)
@@ -775,6 +803,18 @@ private struct AtMost: Layout {
     }
 }
 
+/// A short detail over the page, which stays as it is; a tap anywhere closes it.
+private struct Bubble: View {
+    let text: String
+
+    var body: some View {
+        AtMost(width: 300) { Text(text).font(.subheadline) }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .dynamicTypeSize(...(.accessibility2))
+            .presentationCompactAdaptation(.popover)
+    }
+}
+
 /// An icon for the type with how far or how long; a tap shows the type and the person's own words.
 private struct ExerciseRow: View {
     let item: DayRecords.Exercise
@@ -785,12 +825,7 @@ private struct ExerciseRow: View {
         LineOrStack {
             HStack(spacing: 10) {
                 Image(systemName: item.symbol).font(.title3.weight(.medium)).frame(width: icon * 1.15, height: icon)
-                    .popover(isPresented: $showsDetails) {
-                        AtMost(width: 300) { Text(item.details ?? "").font(.subheadline) }
-                            .padding(.horizontal, 16).padding(.vertical, 12)
-                            .dynamicTypeSize(...(.accessibility2))
-                            .presentationCompactAdaptation(.popover)
-                    }
+                    .popover(isPresented: $showsDetails) { Bubble(text: item.details ?? "") }
                 Text(item.shown.isEmpty ? " " : item.shown)  // a line in any case, for the calories to stand on
             }
         } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }

@@ -79,7 +79,7 @@ struct Energy: Decodable, Equatable {
 struct TargetRow: Decodable, Equatable, Identifiable {
     let name, unit: String
     let kind: String  // "limit", not to be passed, or "reach"
-    let budget, eaten, pct, left, over: Double
+    let target, extra, budget, eaten, pct, left, over: Double  // the budget is the target and what exercise adds
 
     var id: String { name }
     var title: String {
@@ -87,8 +87,14 @@ struct TargetRow: Decodable, Equatable, Identifiable {
     }
     var ofBudget: String { "of \(figure(budget, unit))" }
     var rest: String { over > 0 ? "\(figure(over, unit)) over" : "\(figure(left, unit)) left" }
-    /// The row as VoiceOver reads it.
-    var spoken: String { "\(title): \(figure(eaten)) \(ofBudget), \(figure(pct, "%")), \(rest)." }
+    /// What the budget consists of, if exercise added to it.
+    var sum: String? { extra > 0 ? "\(figure(target)) + \(figure(extra)) exercise" : nil }
+    /// The row as VoiceOver reads it: in short, and with what was eaten.
+    var spokenShare: String { "\(title), \(figure(pct, "%")) \(ofBudget), \(rest)" }
+    var spoken: String {
+        "\(title): \(figure(eaten, unit)) eaten, \(figure(pct, "%")) \(ofBudget), \(rest)"
+            + (extra > 0 ? ", \(figure(target)) plus \(figure(extra)) from exercise" : "")
+    }
     /// How much of the bar is filled.
     var fraction: Double { min(eaten / budget, 1) }
 }
