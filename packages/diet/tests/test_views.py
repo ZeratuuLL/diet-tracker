@@ -156,9 +156,26 @@ class Example(Views):
                     energy(500, "2026-03-08", 140, 640, 10), energy(1730, "2026-03-10", 410, 2140, -1670)])
                 self.assertEqual(body["energy"], {"net_average": -830, "net_days": 2})
         self.records.set_resting("2026-03-10", None)
-        self.assertEqual(self.get("day/2026-03-10")["energy"], energy(None, None, 410, None, None))
+        self.assertEqual(self.get("day/2026-03-10")["energy"], energy(None, "2026-03-10", 410, None, None))
         self.records.delete_resting("2026-03-10")
         self.assertEqual(self.get("day/2026-03-10")["energy"], energy(500, "2026-03-08", 410, 910, -440))
+
+    def test_a_confirmed_summary_stays_when_the_resting_burn_changes_afterwards(self):
+        self.records.set_resting("2026-03-10", 1730)
+        self.records.open_close("2026-03-10", "chat:1")
+        self.records.save_summary("2026-03-10", "Eggs, a banana, a bar and a run.", "chat:2")
+        before = self.get("day/2026-03-10")
+        self.records.set_resting("2026-03-01", 1690)
+        self.records.delete_resting("2026-03-10")
+        after = self.get("day/2026-03-10")
+        self.assertEqual((before["energy"]["net"], after["energy"]["net"]), (-1670, -1630))
+        self.assertEqual(after, {**before, "energy": after["energy"]})
+
+    def test_days_with_a_net_and_days_with_records_are_counted_apart(self):
+        self.records.set_resting("2026-03-01", 1700)
+        self.records.delete("f4")   # the only food of 2026-03-09, which keeps its exercise
+        body = self.get("period/2026-03-10/7")
+        self.assertEqual((body["days_with_records"], body["energy"]), (2, {"net_average": -1640, "net_days": 1}))
 
     def test_resting_burn_does_not_enlarge_the_budget(self):
         self.records.set_targets("2026-03-10", {"kcal": 1800})
@@ -170,7 +187,11 @@ class Example(Views):
     def test_records_command(self):
         self.records.set_targets("2026-03-09", {"kcal": 2000})
         self.records.set_resting("2026-03-09", 1730)
+        self.records.open_close("2026-03-09", "chat:1")
+        self.records.save_summary("2026-03-09", "Noodles and yoga.", "chat:2")
         saved = self.records.read()
+        self.assertEqual(saved["day_summary"][0]["totals"].pop("kcal_net"), 510)   # saved, but not printed
+        del saved["day_summary"][0]["totals"]["estimated"]["net"]
         kinds = ("food", "exercise", "weight", "scan", "day_summary", "targets", "resting")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):

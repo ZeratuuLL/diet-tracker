@@ -63,11 +63,10 @@ def _targets(document: dict, day: str, totals: dict) -> list[dict]:
 
 
 def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
-    """The day's resting burn and since when it holds, exercise, both together, and net."""
-    entry = in_force(document, "resting", day)
-    resting = entry and entry["kcal"]
-    return {"resting": resting, "resting_since": entry["date"] if resting else None,
-            **calc.energy(totals, resting, bool(food))}
+    """The day's resting burn and since when it, or none, holds, exercise, both together, and net."""
+    entry = in_force(document, "resting", day) or {"kcal": None, "date": None}
+    return {"resting": entry["kcal"], "resting_since": entry["date"],
+            **calc.energy(totals, entry["kcal"], bool(food))}
 
 
 def day(document: dict, date_: str) -> dict:
@@ -83,6 +82,18 @@ def day(document: dict, date_: str) -> dict:
             "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
+
+
+def without_old_net(value):
+    """``value`` without calories eaten minus exercise, which only older apps read: net is in ``energy``."""
+    if isinstance(value, list):
+        return [without_old_net(inner) for inner in value]
+    if not isinstance(value, dict):
+        return value
+    kept = {key: without_old_net(inner) for key, inner in value.items() if key != "kcal_net"}
+    if isinstance(kept.get("estimated"), dict):
+        kept["estimated"].pop("net", None)
+    return kept
 
 
 def period(document: dict, end: str, days: int) -> dict:

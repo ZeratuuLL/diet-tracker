@@ -110,15 +110,15 @@ DEFINITIONS: list[dict] = [
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_burned is exercise "
-          "only), energy: the resting burn in force and since when, exercise, burned (both together) and net "
-          "(calories eaten minus burned), calories: what the calorie budget, or without one or past it the "
+          "alone), energy: the resting burn in force and since when, exercise, burned (the total of both) and net "
+          "(calories eaten minus that total), calories: what the calorie budget, or without one or past it the "
           "calories eaten, is made up of (other is what the grams of protein, fat and carbs do not explain, left is unused), the saved day summary "
-          "if there is one and, in targets, what was eaten of that day's calorie budget and of each target, with the percentage and what "
-          "is left or over.",
+          "if there is one and, in targets, what was eaten of that day's calorie budget, which exercise adds to, "
+          "and of each target, with the percentage and what is left or over.",
           _DAY, read_only=True),
     _tool("get_period", "Period totals",
           f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
-          "sums, the averages per day that has a food or exercise record (kcal_burned is exercise only), the average "
+          "sums, the averages per day that has a food or exercise record (kcal_burned is exercise alone), the average "
           "net over the days that have one, and the weight on each day with its change from the first to the last.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
                     "description": "How many days, counting the last one: 7 for the last week."},
@@ -261,21 +261,9 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
     return _written(records, {"deleted": deleted}, *([] if deleted["kind"] == "scan" else [deleted["date"]]))
 
 
-def _without_old_net(value):
-    """``value`` without calories eaten minus exercise, which only older apps read: net is in ``energy``."""
-    if isinstance(value, list):
-        return [_without_old_net(inner) for inner in value]
-    if not isinstance(value, dict):
-        return value
-    kept = {key: _without_old_net(inner) for key, inner in value.items() if key != "kcal_net"}
-    if isinstance(kept.get("estimated"), dict):
-        kept["estimated"].pop("net", None)
-    return kept
-
-
 def _day_view(records: Records, day: str) -> dict:
     """The dashboard's day without what only older apps read: ``calories`` says what ``split`` does."""
-    return _without_old_net({key: value for key, value in views.day(records.read(), day).items() if key != "split"})
+    return views.without_old_net({key: value for key, value in views.day(records.read(), day).items() if key != "split"})
 
 
 def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -287,7 +275,7 @@ def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) 
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
     except Invalid as error:
         raise Invalid(f"end_{error.parameter}", f"end_{error.parameter} is not usable: {error.message}") from None
-    return _without_old_net(views.period(records.read(), end, arguments["days"]))
+    return views.without_old_net(views.period(records.read(), end, arguments["days"]))
 
 
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -317,7 +305,7 @@ def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -
 
 
 def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return _without_old_net({"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)})
+    return views.without_old_net({"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)})
 
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
