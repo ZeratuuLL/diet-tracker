@@ -77,6 +77,55 @@ class EveryKind(Base):
                 act()
 
 
+class Exercise(Base):
+    LENGTH = ("type", "minutes", "distance", "distance_unit")
+
+    def of(self, record):
+        return tuple(record[field] for field in self.LENGTH)
+
+    def test_type_and_length_as_stated(self):
+        for given, saved in (
+                ({}, (None, None, None, None)),
+                ({"type": "swimming"}, ("swimming", None, None, None)),
+                ({"type": "yoga", "minutes": 40.0}, ("yoga", 40, None, None)),
+                ({"type": "hiking", "minutes": 95, "distance": 3.1, "distance_unit": "mi"}, ("hiking", 95, 3.1, "mi"))):
+            with self.subTest(given=given):
+                self.assertEqual(self.of(self.add("exercise", {**RUN, **given})), saved)
+        for given, parameter in (
+                ({"type": "chess"}, "type"), ({"minutes": 0}, "minutes"), ({"minutes": 28.5}, "minutes"),
+                ({"minutes": "40"}, "minutes"), ({"distance": 0, "distance_unit": "km"}, "distance"),
+                ({"distance": 42.195, "distance_unit": "km"}, "distance"), ({"distance": 5}, "distance_unit"),
+                ({"distance": 400, "distance_unit": "m"}, "distance_unit"), ({"distance_unit": "km"}, "distance")):
+            with self.subTest(given=given):
+                self.refused(parameter, self.add, "exercise", {**RUN, **given})
+
+    def test_changes(self):
+        self.add("exercise", {**RUN, "type": "running", "minutes": 28, "distance": 5, "distance_unit": "km"})
+        for changes, saved in (
+                ({"type": "cycling", "name": "5 km ride", "kcal": 150}, ("cycling", 28, 5, "km")),
+                ({"distance": 3, "distance_unit": "mi"}, ("cycling", 28, 3, "mi")),
+                ({"minutes": None}, ("cycling", None, 3, "mi")), ({"distance": None}, ("cycling", None, None, None))):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.of(self.records.change("e1", changes)), saved)
+        for changes, parameter in (({"distance": 5}, "distance_unit"), ({"distance_unit": "km"}, "distance"),
+                                   ({"type": "chess"}, "type"), ({"minutes": -1}, "minutes")):
+            with self.subTest(changes=changes):
+                self.refused(parameter, self.records.change, "e1", changes)
+
+    def test_a_record_from_before_these_fields(self):
+        for item in (RUN, {**RUN, "name": "an hour of walking"}):
+            self.add("exercise", item)
+        document = self.records.read()
+        for record in document["exercise"]:
+            for field in self.LENGTH:
+                del record[field]
+        self.records.path.write_text(json.dumps(document))
+        changed = self.records.change("e1", {"type": "running", "minutes": 30, "distance": 5, "distance_unit": "km"})
+        self.assertEqual(self.of(changed), ("running", 30, 5, "km"))
+        self.assertEqual(self.records.read()["exercise"], [changed, document["exercise"][1]])
+        self.assertEqual(self.of(self.records.change("e2", {"kcal": 200})), (None,) * 4)
+
+
 class Targets(Base):
     def entry(self, date, *values):
         return {"date": date, **dict(zip(("kcal", "protein_g", "fat_g", "carbs_g", "fiber_g"), values))}

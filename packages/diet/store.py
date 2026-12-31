@@ -30,6 +30,14 @@ KINDS = ("food", "exercise", "weight", "scan")
 MASSES = ("total_mass", "fat_mass", "lean_mass", "bone_mineral_content", "visceral_fat")
 MEASURES = ("total_mass", "body_fat_pct", *MASSES[1:])   # of a scan
 TARGETS = ("kcal", *calc.NUTRIENTS)   # the calorie budget and the daily targets
+# The types of an exercise, and what else than its name says belongs to one. The only list of them.
+EXERCISE_TYPES = {
+    "walking": "", "running": "", "hiking": "", "cycling": "", "swimming": "", "strength": "",
+    "cardio": "HIIT, rowing machine, elliptical, stairs, dance class", "yoga": "also stretching and pilates",
+    "sports": "ball games, racket sports, climbing, martial arts, skiing", "other": "anything else, or unclear"}
+_DISTANCE = ("distance", "distance_unit")   # both or neither
+# Fields that records saved before them do not have. They are read as null.
+_LATER = {"exercise": ("type", "minutes", *_DISTANCE)}
 _MOST = 100_000   # no single amount comes near it; more is a slip
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -115,9 +123,28 @@ def _food(item: dict) -> dict:
             "estimated": _estimated(item)}
 
 
+def _stated(item: dict, field: str, step: Decimal) -> int | float | None:
+    """An amount kept only as stated: more than 0 and never rounded; None when not given."""
+    if item.get(field) is None:
+        return None
+    value = _amount(item, field, step)
+    if not value or value != item[field]:
+        kind = "whole number" if step == calc.WHOLE else "number with at most one decimal"
+        raise Invalid(field, f"{field} must be a {kind} more than 0. An amount stated otherwise stays in the name only.")
+    return value
+
+
 def _exercise(item: dict) -> dict:
+    if item.get("type") not in (None, *EXERCISE_TYPES):
+        raise Invalid("type", f"type must be one of {', '.join(EXERCISE_TYPES)}.")
+    distance, unit = _stated(item, "distance", calc.TENTH), item.get("distance_unit")
+    if distance is None and unit is not None:
+        raise Invalid("distance", "distance and distance_unit go together: give both or neither.")
+    if distance is not None and unit not in ("km", "mi"):
+        raise Invalid("distance_unit", "distance_unit must be km or mi, and goes with distance.")
     return {"date": valid_date(item.get("date")), "time": _time(item), "name": _text(item.get("name"), "name"),
-            "kcal": _amount(item, "kcal", calc.WHOLE), "estimated": _estimated(item)}
+            "type": item.get("type"), "minutes": _stated(item, "minutes", calc.WHOLE), "distance": distance,
+            "distance_unit": unit, "kcal": _amount(item, "kcal", calc.WHOLE), "estimated": _estimated(item)}
 
 
 def _weight(item: dict) -> dict:
@@ -155,6 +182,11 @@ def _find(document: dict, record_id: str) -> tuple[list[dict], int]:
             if record["id"] == record_id:
                 return document[kind], index
     raise NotFound(record_id)
+
+
+def completed(kind: str, record: dict) -> dict:
+    """The record with null for each field that did not exist yet when it was saved."""
+    return {**dict.fromkeys(_LATER.get(kind, ())), **record}
 
 
 def on_day(document: dict, kind: str, day: str) -> list[dict]:
@@ -233,13 +265,15 @@ class Records:
         """Change some of a record's own fields; returns the record as it is now saved."""
         with self._writing() as document:
             records, index = _find(document, record_id)
-            record = records[index]
+            record = completed(records[index]["kind"], records[index])
             fields = [field for field in record if field not in _FIXED]
             if not changes:
                 raise Invalid("changes", f"changes must name at least one of {', '.join(fields)}.")
             for field in changes:
                 if field not in fields:
                     raise Invalid(field, f"A {record['kind']} record has no {field}; it has {', '.join(fields)}.")
+            if any(field in changes for field in _DISTANCE):
+                changes = {**dict.fromkeys(_DISTANCE), **changes}
             records[index] = {**record, **_CHECKED[record["kind"]]({**record, **changes}), "updated_at": _now()}
             return records[index]
 
