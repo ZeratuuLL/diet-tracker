@@ -487,7 +487,8 @@
 
 .target-rest { text-align: right; }
 
-@container (max-width: 100px) {
+/* In em, so that enlarged text counts as less room. */
+@container (max-width: 6.25em) {
   .targets-compact li > div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
 
   .targets-compact .target-pct { text-align: left; }
@@ -598,9 +599,14 @@
   .donut-detail > span { font-size: 13.5px; line-height: 26px; }
 }
 
-/* A small phone with enlarged text: the figures no longer fit beside each other. */
-@container (max-width: 279.98px) {
+/* Enlarged text on a phone: the figures no longer fit beside each other. In em for that reason;
+   ordinary text at 320 px has more. */
+@container (max-width: 17.5em) {
   .top { grid-template-columns: minmax(0, 1fr); }
+
+  .targets-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .targets-compact li:only-child { grid-column: 1 / -1; }
 }
 
 /* ---------- line charts ---------- */

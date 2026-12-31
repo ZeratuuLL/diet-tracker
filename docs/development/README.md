@@ -21,11 +21,12 @@ that does, and reaches the service through its tool registry, its instructions a
 
 1. **It only tracks.** A person may state a daily budget for calories and daily targets for protein,
    fat, carbs and fiber, and a day is shown against them. The app never suggests a number, derives
-   one from another, checks them against each other or judges a day in words. How much of a number
-   is used does color its bar, from green to red for calories, fat and carbs and from red to green
-   for protein and fiber. That is intended. No other goals, no plans,
-   recommendations or coaching, and no questions about a person's basics, in the app or in what the
-   assistant is told. Food photos, barcode scanning, Apple Health and scan files are out of scope.
+   one from another, checks them against each other or judges a day in words. A color does say how
+   much of a number is used: the dot beside the calories' percentage and the bar of each target,
+   from green to red for calories, fat and carbs and from red to green for protein and fiber. That
+   is intended. No other goals, no plans, recommendations or coaching, and no questions about a
+   person's basics, in the app or in what the assistant is told. Food photos, barcode scanning,
+   Apple Health and scan files are out of scope.
 2. **Saved records are the history.** Every answer and figure comes from the store, never from a
    chat's earlier messages. Totals, averages, conversions and changes are computed once, in
    `packages/diet`; the clients and the model show them unchanged.

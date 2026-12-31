@@ -60,7 +60,8 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   anything else, and in gray what is left of the budget. Without a budget, or past it, the whole
   ring is what was eaten. Its middle says what was eaten and the budget. Hovering over a part or
   picking it, on the ring or in the legend, shows that part's own calories and share instead. The
-  arcs are drawn from `kcal`; a small one is widened so that it can be seen.
+  arcs are drawn from `kcal`; a very small one takes room from the
+  others so that it can be seen.
 - Daily targets has one bar for each nutrient with a target. It is folded to names, percentages and
   bars until it is opened. The device remembers that (`diet-tracker.targets` in local storage).
 - Totals has only what is not shown above it: burned, net and the nutrients without a target.

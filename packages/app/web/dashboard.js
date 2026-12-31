@@ -143,6 +143,22 @@ window.Dashboard = (() => {
     return `M${spot(from)}${turn((from + to) / 2)}${turn(to)}`;
   }
 
+  // The segments of the ring, as [from, to] shares of it: a gap after each, and none shorter than
+  // can be seen. What that takes comes from the longer ones, in proportion to their length.
+  function segments(slices, total) {
+    if (slices.length === 1) return [[0, 1]];
+    const [gap, least] = [0.008, 0.006];
+    const spare = slices.map(({ kcal }) => kcal / total - gap - least);
+    const sum = (sign) => spare.reduce((all, one) => all + Math.max(sign * one, 0), 0);
+    const keep = 1 - sum(-1) / sum(1);
+    let end = -gap / 2;
+    return spare.map((one) => {
+      const from = end + gap;
+      end = from + least + Math.max(one, 0) * keep;
+      return [from, end];
+    });
+  }
+
   // What the budget, or without one what was eaten, is made of. A slice shows its name, calories
   // and share in the fixed places of the day's own figures while it is pointed at or picked, on
   // the ring or in the legend. The legend's buttons also say all of it.
@@ -193,20 +209,15 @@ window.Dashboard = (() => {
     const ring = svg('svg', { class: 'donut', viewBox: '0 0 120 120', role: 'img',
       'aria-label': `${totals.kcal_eaten} ${budget ? `of ${budget.budget} ` : ''}kcal eaten` });
     if (!slices.length) ring.append(svg('path', { class: 'slice left', d: arc(0, 1) }));
-    let from = 0;
-    for (const slice of slices) {
-      const to = from + slice.kcal / total;
-      // A gap between two slices; a tiny one keeps a visible width.
-      const half = slices.length > 1 ? Math.max((to - from) / 2 - 0.004, 0.003) : 0.5;
-      const middle = (from + to) / 2;
+    const places = segments(slices, total);
+    for (const [index, slice] of slices.entries()) {
       const segment = watch(svg('path', { class: `slice ${slice.name}`, 'data-slice': slice.name,
-        d: arc(middle - half, middle + half) }), slice.name);
+        d: arc(...places[index]) }), slice.name);
       const button = watch(el('button', { type: 'button', testid: `dash-slice-${slice.name}`, 'data-slice': slice.name,
         'aria-label': `${SLICES[slice.name]}: ${slice.kcal} kcal, ${slice.pct}% ${ofWhole}` },
         el('span', { class: `slice-dot ${slice.name}` }), SLICES[slice.name]), slice.name);
       parts.set(slice.name, { segment, button });
       ring.append(segment);
-      from = to;
     }
     ring.append(name, figure, unit);
     draw();
