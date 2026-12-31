@@ -212,9 +212,9 @@ window.Dashboard = (() => {
     draw();
     unpick = () => { if (picked) { picked = null; draw(); } };
     return card(budget ? 'Calorie budget' : 'Calories eaten', { testid: 'dash-calories' },
-      el('div', { class: budget ? 'calories' : 'calories free' }, ring, detail,
-        slices.length > 0 && el('div', { class: 'donut-legend', role: 'group', 'aria-label': 'Calories by part' },
-          [...parts.values()].map(({ button }) => button))));
+      el('div', { class: budget ? 'calories' : 'calories free' }, ring, slices.length > 0 && [detail,
+        el('div', { class: 'donut-legend', role: 'group', 'aria-label': 'Calories by part' },
+          [...parts.values()].map(({ button }) => button))]));
   }
 
   // Folded, each target's percentage; open, its amounts too. One button opens and folds it, and
