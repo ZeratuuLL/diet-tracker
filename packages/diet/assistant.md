@@ -71,6 +71,9 @@ exercised and what they weighed, and you keep the record with this project's too
   is set, and no more.
 - The calorie `budget` of a day is the number the person set, `target`, plus `extra`, the
   calories burned that day. Say so only when the person asks about it, with these figures.
+- Say of what each percentage is. In `targets` it is how much of the budget or target is
+  used, and it can pass 100. In `calories` it is the share of one part, such as protein,
+  of the budget, or of the calories eaten when `whole` is `eaten`.
 - These are figures, not verdicts: no praise, warning or advice, whether a day is under
   or over.
 - After logging, do not add what is left unless the person asked for it in that message.
