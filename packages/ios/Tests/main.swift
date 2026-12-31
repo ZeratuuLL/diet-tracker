@@ -324,6 +324,21 @@ check(ate.spoken(ate.slices[0]) == "Fat, 200 kcal, 100% of calories eaten", "wit
 check(eaten.food[0].fatG == 10.6 && eaten.exercise[0].kcal == 410, "its records")
 check(eaten.weight == .init(value: 82.4, unit: "kg") && eaten.summary?.text == "A good day.", "its weight and summary")
 
+func exercise(_ fields: String) throws -> DayRecords.Exercise {
+    try AgentAPI.decoder.decode(DayRecords.Exercise.self, from: Data(#"{"id": "e1", "kcal": 410, \#(fields)}"#.utf8))
+}
+let ran = try exercise(#""name": "a run by the river", "type": "running", "minutes": 28, "distance": 5.2, "distance_unit": "km""#)
+check(ran.symbol == "figure.run" && ran.shown == "5.2 km · 28 min" && ran.details == "Running · a run by the river"
+      && ran.spoken == "Running, a run by the river, 410 kcal", "an exercise with a type has an icon and its amounts")
+check(try exercise(#""name": "a hike", "type": "hiking", "minutes": null, "distance": 3, "distance_unit": "mi""#).shown == "3 mi"
+      && exercise(#""name": "yoga", "type": "yoga", "minutes": 40, "distance": null, "distance_unit": null"#).shown == "40 min"
+      && exercise(#""name": "weights", "type": "strength", "minutes": null, "distance": null, "distance_unit": null"#).shown == "", "one amount, or none")
+for type in [#""other""#, #""juggling""#, "null"] {
+    let other = try exercise(#""name": "garden work", "type": \#(type), "minutes": 30, "distance": null, "distance_unit": null"#)
+    check(other.symbol == "figure" && other.shown == "garden work" && other.details == nil, "type \(type) keeps its name")
+}
+check(eaten.exercise[0].shown == "a run" && eaten.exercise[0].spoken == "Other, a run, 410 kcal", "also a record without the keys")
+
 let noEnergy = #""energy": {"resting": null, "resting_since": null, "exercise": 0, "burned": null, "net": null}"#
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
 func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {

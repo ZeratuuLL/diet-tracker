@@ -183,8 +183,31 @@ struct DayRecords: Decodable, Equatable {
     }
     struct Exercise: Decodable, Equatable, Identifiable {
         let id: String
-        let name: String
+        let name: String  // in the person's own words
         let kcal: Double
+        let type: String?
+        let minutes, distance: Double?  // only as stated
+        let distanceUnit: String?
+
+        /// The types and their icons; every other record keeps its name in the list.
+        private static let symbols = [
+            "walking": "figure.walk", "running": "figure.run", "hiking": "figure.hiking", "cycling": "figure.outdoor.cycle",
+            "swimming": "figure.pool.swim", "strength": "figure.strengthtraining.traditional", "cardio": "bolt.heart.fill",
+            "yoga": "figure.mind.and.body", "sports": "figure.tennis",
+        ]
+        private var known: String? { type.flatMap { Self.symbols[$0] } }
+
+        var symbol: String { known ?? "figure" }
+        /// Beside the icon: "5 km · 28 min", nothing when no amount was stated, or the name when the icon does not say what it was.
+        var shown: String { known == nil ? name : amount }
+        /// "Running · 5 km run", or nothing when the name is there already.
+        var details: String? { known == nil ? nil : "\(title) · \(name)" }
+        var spoken: String { "\(title), \(name), \(figure(kcal, "kcal"))" }
+
+        private var title: String { known == nil ? "Other" : type!.capitalized }
+        private var amount: String {
+            [distance.map { figure($0, distanceUnit ?? "") }, minutes.map { figure($0, "min") }].compactMap { $0 }.joined(separator: " · ")
+        }
     }
     struct Weight: Decodable, Equatable { let value: Double; let unit: String }
     struct WeightChange: Decodable, Equatable {

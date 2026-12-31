@@ -132,9 +132,7 @@ private struct DayPage: View {
         }
         if !day.exercise.isEmpty {
             Card(title: "Exercise") {
-                Rows(items: day.exercise) { item in
-                    RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail: [])
-                }
+                Rows(items: day.exercise) { ExerciseRow(item: $0) }
             }
         }
         if let summary = day.summary {
@@ -761,6 +759,46 @@ private struct RecordRow: View {
             if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// As wide as its text up to a width, then higher: a popover takes the size that is asked of it without a limit.
+private struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(.init(width: min(proposal.width ?? width, width), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: .init(bounds.size))
+    }
+}
+
+/// An icon for the type with how far or how long; a tap shows the type and the person's own words.
+private struct ExerciseRow: View {
+    let item: DayRecords.Exercise
+    @State private var showsDetails = false
+    @ScaledMetric(relativeTo: .title3) private var icon = 26  // as high as the highest, so that all rows are alike
+
+    var body: some View {
+        LineOrStack {
+            HStack(spacing: 10) {
+                Image(systemName: item.symbol).font(.title3.weight(.medium)).frame(width: icon * 1.15, height: icon)
+                    .popover(isPresented: $showsDetails) {
+                        AtMost(width: 300) { Text(item.details ?? "").font(.subheadline) }
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .dynamicTypeSize(...(.accessibility2))
+                            .presentationCompactAdaptation(.popover)
+                    }
+                Text(item.shown.isEmpty ? " " : item.shown)  // a line in any case, for the calories to stand on
+            }
+        } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
+            .frame(maxWidth: .infinity, alignment: .leading)  // to be tapped anywhere, also when stacked
+            .contentShape(Rectangle())
+            .onTapGesture { showsDetails = item.details != nil }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.spoken)
     }
 }
 
