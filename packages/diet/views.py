@@ -6,7 +6,7 @@ adds, rounds or converts. ``README.md`` describes the shapes.
 from datetime import date, timedelta
 
 from . import calc
-from .store import MASSES, MEASURES, Invalid, on_day, valid_date
+from .store import MASSES, MEASURES, TARGETS, Invalid, on_day, targets_on, valid_date
 
 MOST_DAYS = 30
 
@@ -47,13 +47,28 @@ def weight_change(document: dict, day: str) -> dict | None:
     return {"value": calc.change(_shown_weight(document, since)["value"], shown["value"]), "since": since}
 
 
+def _targets(document: dict, day: str, totals: dict) -> list[dict]:
+    """The day against each target set for it. Calories burned add to the calorie target only."""
+    entry, rows = targets_on(document, day) or {}, []
+    for name in TARGETS:
+        if entry.get(name) is None:
+            continue
+        kcal = name == "kcal"
+        rows.append({"name": name, "unit": "kcal" if kcal else "g",
+                     **calc.against(entry[name], totals["kcal_eaten" if kcal else name],
+                                    totals["kcal_burned"] if kcal else 0),
+                     "estimated": totals["estimated"]["net" if kcal else "eaten"]})
+    return rows
+
+
 def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
     return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
-            "totals": totals, "split": calc.split(totals), "food": food, "exercise": exercise,
+            "totals": totals, "split": calc.split(totals), "targets": _targets(document, date_, totals),
+            "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 

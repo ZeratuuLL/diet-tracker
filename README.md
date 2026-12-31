@@ -5,7 +5,9 @@ estimates calories, protein, fat, carbs and fiber, or the calories burned, and s
 records. A dashboard shows the day, the week, the month and your scans.
 
 It runs on your own desktop, uses the Claude Code or Codex sign-in you already have there, and
-opens in a browser or in its iPhone app. It only tracks: it sets no goals and gives no advice.
+opens in a browser or in its iPhone app. It only tracks. You can tell it daily targets for
+calories, protein, fat, carbs or fiber and see each day against them; it never suggests one and
+gives no advice.
 
 ## Start
 

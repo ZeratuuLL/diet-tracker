@@ -9,7 +9,7 @@ from datetime import date
 from unittest import mock
 
 from packages.diet import http, records_cli, views
-from packages.diet.store import MEASURES, Records
+from packages.diet.store import MEASURES, TARGETS, Records
 from packages.diet.tests import example
 from packages.paths import HOME_SETTING
 from packages.testing import scratch
@@ -51,6 +51,7 @@ class Example(Views):
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
             "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
                       "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
+            "targets": [],
             "food": saved["food"][:3], "exercise": saved["exercise"][:1],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
             "weight_change": {"value": -0.5, "since": "2026-03-09"}})
@@ -103,9 +104,29 @@ class Example(Views):
                          {"text": "Eggs, a banana, a bar and a run.", "totals": TENTH,
                           "confirmed_at": summary["confirmed_at"]})
 
+    def test_targets(self):
+        before = self.get("day/2026-03-10")
+        self.records.set_targets("2026-03-08", {"kcal": 600, "fiber_g": 30})
+        self.records.set_targets("2026-03-10", {"protein_g": 30, "fiber_g": None})
+        self.assertEqual(self.get("day/2026-03-10"), {**before, "targets": [
+            {"name": "kcal", "unit": "kcal", "target": 600, "extra": 410, "budget": 1010, "eaten": 470, "pct": 78,
+             "left": 540, "over": 0, "scale": 1010, "estimated": True},
+            {"name": "protein_g", "unit": "g", "target": 30, "extra": 0, "budget": 30, "eaten": 33.9, "pct": 113,
+             "left": 0, "over": 3.9, "scale": 33.9, "estimated": True}]})
+        self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in self.get("day/2026-03-09")["targets"]],
+                         [("kcal", 650, 90), ("fiber_g", 4, 26)])
+        self.assertEqual([(row["eaten"], row["extra"], row["left"], row["estimated"])
+                          for row in self.get("day/2026-03-08")["targets"]], [(0, 0, 600, False), (0, 0, 30, False)])
+        self.assertEqual(self.get("day/2026-03-07")["targets"], [])
+        self.records.set_targets("2026-03-11", {name: None for name in TARGETS})
+        self.assertEqual(self.get("day/2026-03-11")["targets"], [])
+        self.records.set_targets("2026-03-11", {name: 100 for name in reversed(TARGETS)})
+        self.assertEqual([row["name"] for row in self.get("day/2026-03-11")["targets"]], list(TARGETS))
+
     def test_records_command(self):
+        self.records.set_targets("2026-03-09", {"kcal": 2000})
         saved = self.records.read()
-        kinds = ("food", "exercise", "weight", "scan", "day_summary")
+        kinds = ("food", "exercise", "weight", "scan", "day_summary", "targets")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -118,7 +139,7 @@ class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING, "split": None,
-            "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
+            "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
             "weight_change": None})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,

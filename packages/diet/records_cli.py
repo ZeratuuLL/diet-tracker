@@ -18,6 +18,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--date", metavar="YYYY-MM-DD", type=_date, help="only this day's records")
     day = parser.parse_args(argv).date
     document = Records(home()).read()
-    print(json.dumps({key: [entry for entry in document[key] if day in (None, entry["date"])]
-                      for key in (*KINDS, "day_summary")}, ensure_ascii=False, indent=2))
+    print(json.dumps({key: [entry for entry in document.get(key, []) if day in (None, entry["date"])]
+                      for key in (*KINDS, "day_summary", "targets")}, ensure_ascii=False, indent=2))
     return 0

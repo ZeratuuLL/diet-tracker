@@ -61,6 +61,17 @@ def _shares(amount: int, weights: dict[str, Decimal]) -> dict[str, int]:
     return parts
 
 
+def against(target: int | float, eaten: int | float, extra: int | float = 0) -> dict:
+    """What was eaten of a daily target and of the ``extra`` that adds to it. One of ``left`` and
+    ``over`` is 0. ``scale`` is the amount at the full width of a bar that shows all of it."""
+    budget = _exact(target) + _exact(extra)
+    left = budget - _exact(eaten)
+    return {"target": target, "extra": extra, "budget": number(budget), "eaten": eaten,
+            "pct": rounded(100 * _exact(eaten) / _exact(target), WHOLE),
+            "left": number(max(left, Decimal(0))), "over": number(max(-left, Decimal(0))),
+            "scale": number(max(budget, _exact(eaten)))}
+
+
 def averages(sums: dict, days: int) -> dict | None:
     """``sums`` per day over ``days`` days; None over no days."""
     if not days:

@@ -48,7 +48,7 @@ class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
                                          "delete_record", "get_day", "get_period", "get_scans", "get_latest_weight",
-                                         "recap_day", "save_day_summary"])
+                                         "set_targets", "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
                          ["get_day", "get_period", "get_scans", "get_latest_weight"])
@@ -164,6 +164,29 @@ class Reading(Tools):
         self.rejected("get_period", [({"days": 31}, "days"), ({}, "days"), ({"days": 7, "end_date": "today"}, "end_date"),
                                      ({"days": 7, "end_date": DAY, "end_days_ago": 1}, "end_days_ago")])
         self.rejected("get_scans", [({"from_date": "March"}, "from_date")])
+
+
+class Targets(Tools):
+    def test_set_change_and_remove(self):
+        before = datetime.now(ZoneInfo(ZONE)).date().isoformat()
+        first = self.data("set_targets", kcal=1800, protein_g=120, fiber_g=30)["targets"]
+        self.assertIn(first["date"], (before, datetime.now(ZoneInfo(ZONE)).date().isoformat()))
+        self.assertEqual(first, {"date": first["date"], "kcal": 1800, "protein_g": 120, "fat_g": None, "carbs_g": None,
+                                 "fiber_g": 30})
+        second = self.data("set_targets", kcal=1700, fiber_g=None)["targets"]
+        self.assertEqual(second, {**first, "kcal": 1700, "fiber_g": None})
+        self.assertEqual(self.document()["targets"], [second])
+
+    def test_rejected_input(self):
+        self.rejected("set_targets", [({}, "targets"), ({"kcal": 0}, "kcal"), ({"fat_g": "60"}, "fat_g"),
+                                      ({"kcal": 1800, "date": DAY}, "date"), ({"weight": 80}, "weight")])
+
+    def test_a_day_and_its_recap_carry_the_rows(self):
+        Records(self.home).set_targets(DAY, {"kcal": 2000})
+        self.data("log_food", items=[EGGS], date=DAY)
+        rows = self.data("get_day", date=DAY)["targets"]
+        self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in rows], [("kcal", 155, 1845)])
+        self.assertEqual(self.data("recap_day", date=DAY)["targets"], rows)
 
 
 class Closing(Tools):

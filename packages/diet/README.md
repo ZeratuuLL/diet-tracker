@@ -7,8 +7,8 @@ API returns.
 
 | Module | Owns |
 | --- | --- |
-| `store.py` | The records file: what may be saved, change, delete, and the two steps of a day summary |
-| `calc.py` | All arithmetic: sums, split, averages, unit conversion, changes, rounding |
+| `store.py` | The records file: what may be saved, change, delete, daily targets, and the two steps of a day summary |
+| `calc.py` | All arithmetic: sums, split, a day against its targets, averages, unit conversion, changes, rounding |
 | `views.py` | The answers for a day, a period and the scans, from the records and `calc.py` |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
 | `http.py` | The dashboard's requests |
@@ -30,6 +30,7 @@ and replaces the file whole, so a reader needs no lock.
  "next": {"food": 1, "exercise": 1, "weight": 1, "scan": 1},   the next ID number of each kind
  "food": [], "exercise": [], "weight": [], "scan": [],         records, in the order created
  "day_summary": [],
+ "targets": [],                                                daily targets, by date
  "closes": {}}                                                 recaps shown, summary not yet saved
 ```
 
@@ -51,6 +52,26 @@ and replaces the file whole, so a reader needs no lock.
   scan has no mass. A figure that is not one of the measures goes in `note`.
 - A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
   at the time of confirming and do not follow later corrections.
+
+### Daily targets
+
+Targets are optional and are the person's own numbers. Each entry states all five from its
+date until the next entry, and null means none:
+
+```json
+"targets": [
+  {"date": "2026-03-01", "kcal": 2000, "protein_g": null, "fat_g": null, "carbs_g": null, "fiber_g": 30},
+  {"date": "2026-03-10", "kcal": 1800, "protein_g": 120, "fat_g": 60, "carbs_g": null, "fiber_g": 30}
+]
+```
+
+- A day's targets are those of the last entry dated on or before it. Before the first entry
+  there are none.
+- `set_targets(date, changes)` carries on what `changes` does not name and saves the result as
+  that date's entry, replacing one of the same date. No earlier entry is changed.
+- A target is more than 0 and at most 100000, `kcal` whole and grams with one decimal. These
+  limits say what can be stored, not what is sensible: nothing questions a number.
+- A file saved before targets existed has no `targets` key and is read as having none.
 
 ### Closing a day
 
@@ -75,6 +96,9 @@ point.
   so the three may add up to 99 or 101. It also gives each nutrient's part of the calories
   eaten, in the same proportion and in whole calories that add up exactly: each part is
   rounded down and the missing calories go to those that lost most. Fiber is not part of it.
+- **Targets**: each target of the day is compared with what was eaten. The calories burned that
+  day are extra budget for the calorie target; nutrients have no extra. `pct` is of the target
+  alone, so it can pass 100. `left` and `over` are against target plus extra, and one of them is 0.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
 - **Weight** is shown with one decimal in the unit of the most recent weight record. A day's
@@ -93,6 +117,7 @@ point.
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
 | `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` |
+| `set_targets` | Set, change or, with null, remove daily targets from today on |
 | `get_latest_weight` | The most recent weight record, for an exercise estimate |
 | `recap_day`, `save_day_summary` | The two steps of closing a day |
 
@@ -103,11 +128,12 @@ point.
   "invalid_parameter", "parameter", "message"}` or `{"status": "error", "error",
   "message"}`. The errors are `not_found` and `close_refused`, which also has `reason`.
 - `close_open` in the answer of a write means that a recap of that day was shown and no
-  longer matches the records. Scans are not in a recap, so writing one never sets it.
+  longer matches the records. Scans are not in a recap, so writing one never sets it. Setting a
+  target does not set it either.
 
 A change to `tools.py` or `assistant.md` needs live chats on both CLIs besides the tests:
 only a real model shows whether it still logs without asking, repeats the tools' numbers
-unchanged, gives no advice and waits for the confirmation when closing a day.
+unchanged, gives no advice, proposes no target and waits for the confirmation when closing a day.
 
 ## Dashboard API
 
@@ -123,6 +149,10 @@ any other path 404 `not_found`. The examples are abbreviated.
             "estimated": {"eaten": true, "burned": true, "net": true}},
  "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
            "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
+ "targets": [{"name": "kcal", "unit": "kcal", "target": 1800, "extra": 410, "budget": 2210, "eaten": 470,
+              "pct": 26, "left": 1740, "over": 0, "scale": 2210, "estimated": true},
+             {"name": "protein_g", "unit": "g", "target": 30, "extra": 0, "budget": 30, "eaten": 33.9,
+              "pct": 113, "left": 0, "over": 3.9, "scale": 33.9, "estimated": true}],
  "food": ["the day's food records"], "exercise": ["its exercise records"],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
@@ -133,6 +163,11 @@ any other path 404 `not_found`. The examples are abbreviated.
 a food or exercise record; a day without one can still have a weight or a summary.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
+
+`targets` has one entry for each target set for that day, in the order `kcal`, `protein_g`,
+`fat_g`, `carbs_g`, `fiber_g`, and is empty when none is set. `extra` is the calories burned,
+`budget` is `target` plus `extra`, and `scale`, the larger of `budget` and `eaten`, is the amount
+at the full width of a bar.
 
 `/period/{last day YYYY-MM-DD}/{days, 1 to 30}`
 
@@ -171,8 +206,8 @@ either of them lacks.
 ## Commands
 
 ```bash
-bin/diet records                      # every saved record, as JSON
-bin/diet records --date 2026-03-10    # one day's
+bin/diet records                      # every saved record and target entry, as JSON
+bin/diet records --date 2026-03-10    # those of one date
 ```
 
 It only reads, from the folder in `DIET_TRACKER_HOME` or the default one. The output is

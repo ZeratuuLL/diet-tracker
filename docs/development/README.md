@@ -19,9 +19,11 @@ that does, and reaches the service through its tool registry, its instructions a
 
 ## Constraints
 
-1. **It only tracks.** No targets, goals, plans, judgements, recommendations or coaching, and no
-   questions about a person's basics, in the app or in what the assistant is told. Food photos,
-   barcode scanning, Apple Health and scan files are out of scope.
+1. **It only tracks.** A person may state daily targets for calories, protein, fat, carbs and
+   fiber, and a day is shown against them. The app never suggests a target, derives one from
+   another, checks them against each other or judges a day against them. No other goals, no plans,
+   recommendations or coaching, and no questions about a person's basics, in the app or in what the
+   assistant is told. Food photos, barcode scanning, Apple Health and scan files are out of scope.
 2. **Saved records are the history.** Every answer and figure comes from the store, never from a
    chat's earlier messages. Totals, averages, conversions and changes are computed once, in
    `packages/diet`; the clients and the model show them unchanged.
