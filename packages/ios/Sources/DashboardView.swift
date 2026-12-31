@@ -102,9 +102,7 @@ private struct DayPage: View {
     var body: some View {
         if day.isEmpty { NoRecords() } else {
             if day.hasRecords { figures } else { NoFoodOrExercise() }
-            if let weight = day.weight {
-                WeightCard(weight: figure(weight.value, weight.unit), change: day.weightChangeText)
-            }
+            if let weight = day.weight { WeightCard(day: day, weight: weight).id(day.date) }
             if !day.food.isEmpty {
                 Card(title: "Food") {
                     Rows(items: day.food) { item in
@@ -336,29 +334,35 @@ private struct Nutrients: View {
 /// How much of the calories comes from each nutrient.
 private struct SplitCard: View {
     let split: DayRecords.Split
+    @ScaledMetric private var shareWidth = 44
 
     var body: some View {
-        let parts = [("Protein", split.proteinPct, Color.protein), ("Fat", split.fatPct, Color.fat), ("Carbs", split.carbsPct, Color.carbs)]
-        Card(title: "Where the calories come from") {
+        let parts = [("Protein", split.proteinPct, split.proteinKcal, Color.protein), ("Fat", split.fatPct, split.fatKcal, Color.fat),
+                     ("Carbs", split.carbsPct, split.carbsKcal, Color.carbs)]
+        Card(title: "Calories by nutrient") {
             GeometryReader { box in
                 let shown = parts.filter { $0.1 > 0 }
                 let width = box.size.width - 2 * CGFloat(shown.count - 1), whole = shown.map(\.1).reduce(0, +)
                 HStack(spacing: 2) {
-                    ForEach(shown, id: \.0) { Rectangle().fill($0.2).frame(width: width * $0.1 / whole) }
+                    ForEach(shown, id: \.0) { Rectangle().fill($0.3).frame(width: width * $0.1 / whole) }
                 }
             }
             .frame(height: 14).clipShape(RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
-            HStack(alignment: .top) {
-                ForEach(parts, id: \.0) { name, share, color in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Circle().fill(color).frame(width: 9, height: 9)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(figure(share, "%")).font(.system(.body, design: .rounded).weight(.semibold))
-                            Text(name).font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(parts, id: \.0) { name, share, kcal, color in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle().fill(color).frame(width: 9, height: 9).accessibilityHidden(true)
+                        LineOrStack {
+                            Text(name).foregroundStyle(.secondary)
+                        } value: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                if let kcal { Text(figure(kcal, "kcal")).fontWeight(.semibold) }
+                                Text(figure(share, "%")).fontWeight(kcal == nil ? .semibold : .regular)
+                                    .frame(minWidth: shareWidth, alignment: .trailing)
+                            }
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
                         }
-                        .lineLimit(1).minimumScaleFactor(0.5)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -366,24 +370,54 @@ private struct SplitCard: View {
     }
 }
 
-private struct WeightCard: View {
-    let weight: String
-    let change: String?
+/// A name with its value at the end of the line, or below it when the text is very large.
+private struct LineOrStack<Name: View, Value: View>: View {
+    @ViewBuilder let name: Name
+    @ViewBuilder let value: Value
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let stacked = textSize.isAccessibilitySize
-        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) { name; value }
+        } else {
+            HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); value.layoutPriority(1) }
+        }
+    }
+}
+
+/// The weight and, beside it, how it changed; a tap shows since when.
+private struct WeightCard: View {
+    let day: DayRecords
+    let weight: DayRecords.Weight
+    @State private var showsSince = false
+
+    var body: some View {
         Card {
-            row {
-                Text("Weight").fontWeight(.medium).foregroundStyle(.secondary)
-                if !stacked { Spacer(minLength: 12) }
-                VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
-                    Text(weight).fontWeight(.medium).monospacedDigit()
-                    if let change { Text(change).font(.footnote).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Weight").font(.subheadline).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) { figures }
+                    VStack(alignment: .leading, spacing: 8) { figures }
                 }
+                if showsSince, let since = day.weightSince { Text(since).font(.footnote).foregroundStyle(.secondary) }
             }
-            .accessibilityElement(children: .combine)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { showsSince.toggle() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(day.weightSpoken ?? "")
+    }
+
+    @ViewBuilder private var figures: some View {
+        Text(figure(weight.value, weight.unit)).font(.system(.title, design: .rounded).weight(.bold)).lineLimit(1)
+        if let change = day.weightChange {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: change.symbol)
+                Text(figure(abs(change.value), weight.unit)).lineLimit(1)
+            }
+            .font(.system(.title2, design: .rounded).weight(.bold))
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(Color(.tertiarySystemFill), in: Capsule())
         }
     }
 }
@@ -395,11 +429,7 @@ private struct RecordRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(name)
-                Spacer(minLength: 12)
-                Text(kcal).fontWeight(.semibold).monospacedDigit().layoutPriority(1)
-            }
+            LineOrStack { Text(name) } value: { Text(kcal).fontWeight(.semibold).monospacedDigit() }
             if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)

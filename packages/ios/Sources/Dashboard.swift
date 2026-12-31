@@ -64,7 +64,10 @@ struct Totals: Decodable, Equatable {
 }
 
 struct DayRecords: Decodable, Equatable {
-    struct Split: Decodable, Equatable { let proteinPct, fatPct, carbsPct: Double }
+    struct Split: Decodable, Equatable {
+        let proteinPct, fatPct, carbsPct: Double
+        let proteinKcal, fatKcal, carbsKcal: Double?  // an older server sends only the shares
+    }
     struct Food: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
@@ -76,7 +79,13 @@ struct DayRecords: Decodable, Equatable {
         let kcal: Double
     }
     struct Weight: Decodable, Equatable { let value: Double; let unit: String }
-    struct WeightChange: Decodable, Equatable { let value: Double; let since: Day }
+    struct WeightChange: Decodable, Equatable {
+        let value: Double
+        let since: Day
+
+        var symbol: String { value < 0 ? "arrow.down" : value > 0 ? "arrow.up" : "equal" }
+        var direction: String { value < 0 ? "down" : value > 0 ? "up" : "no change," }
+    }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
     let date: Day
@@ -91,12 +100,17 @@ struct DayRecords: Decodable, Equatable {
 
     var isEmpty: Bool { !hasRecords && weight == nil && summary == nil }
 
-    /// "-0.5 kg since yesterday", or since a date, with its year when the same date came again in between.
-    var weightChangeText: String? {
-        guard let weight, let change = weightChange else { return nil }
-        let since = change.since == date.adding(-1) ? "yesterday"
-            : change.since.text(year: change.since.noon <= date.adding(-365).noon, weekday: false)
-        return "\(change.value > 0 ? "+" : "")\(figure(change.value, weight.unit)) since \(since)"
+    /// "since Dec 29", with the year when the same date came again in between.
+    var weightSince: String? {
+        weightChange.map { "since \($0.since.text(year: $0.since.noon <= date.adding(-365).noon, weekday: false))" }
+    }
+
+    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29".
+    var weightSpoken: String? {
+        guard let weight else { return nil }
+        let shown = "Weight, \(figure(weight.value, weight.unit))"
+        guard let change = weightChange, let since = weightSince else { return shown }
+        return "\(shown), \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
     }
 }
 
