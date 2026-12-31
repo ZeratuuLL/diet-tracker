@@ -8,8 +8,9 @@ from decimal import ROUND_HALF_UP, Decimal
 WHOLE, TENTH, HUNDREDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01")
 NUTRIENTS = ("protein_g", "fat_g", "carbs_g", "fiber_g")
 KG_PER_LB = Decimal("0.45359237")
-# Calories per gram, for the split. Fiber is reported in grams only.
+# Calories per gram. Fiber is reported in grams only.
 _KCAL_PER_GRAM = {"protein": 4, "fat": 9, "carbs": 4}
+_EXPLAINED = Decimal("0.95")   # of the calories eaten; what is missing above it is rounding on labels
 
 
 def number(value: Decimal) -> int | float:
@@ -41,12 +42,35 @@ def totals(food: list[dict], exercise: list[dict]) -> dict:
 def split(sums: dict) -> dict | None:
     """Each nutrient's whole percent of the calories in protein, fat and carbs, and its part of
     the calories eaten; None without any. The parts are whole and add up to ``kcal_eaten``."""
-    kcal = {name: factor * _exact(sums[f"{name}_g"]) for name, factor in _KCAL_PER_GRAM.items()}
+    kcal = _kcal_of_grams(sums)
     whole = sum(kcal.values())
     if not whole:
         return None
     return {**{f"{name}_pct": rounded(100 * part / whole, WHOLE) for name, part in kcal.items()},
             **{f"{name}_kcal": part for name, part in _shares(sums["kcal_eaten"], kcal).items()}}
+
+
+def calories(sums: dict, budget: int | None) -> dict:
+    """What the day's calorie budget, or the calories eaten when it is None or passed, is made up of.
+
+    ``total`` is in whole ``slices`` without empty ones. Protein, fat and carbs share the calories
+    eaten when their grams explain nearly all of them or more; else the rest is ``other``.
+    """
+    eaten, kcal = sums["kcal_eaten"], _kcal_of_grams(sums)
+    explained = sum(kcal.values())
+    if explained < eaten * _EXPLAINED:
+        kcal["other"] = eaten - explained
+    within = budget is not None and eaten <= budget
+    total = budget if within else eaten
+    parts = _shares(eaten, kcal) if eaten else {}
+    parts["left"] = total - eaten
+    return {"whole": "budget" if within else "eaten", "total": total,
+            "slices": [{"name": name, "kcal": part, "pct": rounded(100 * _exact(part) / total, WHOLE)}
+                       for name, part in parts.items() if part]}
+
+
+def _kcal_of_grams(sums: dict) -> dict[str, Decimal]:
+    return {name: factor * _exact(sums[f"{name}_g"]) for name, factor in _KCAL_PER_GRAM.items()}
 
 
 def _shares(amount: int, weights: dict[str, Decimal]) -> dict[str, int]:

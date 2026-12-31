@@ -49,6 +49,9 @@ class Example(Views):
         saved = self.records.read()
         self.assertEqual(self.get("day/2026-03-10"), {
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
+            "calories": {"whole": "eaten", "total": 470, "slices": [
+                {"name": "protein", "kcal": 128, "pct": 27}, {"name": "fat", "kcal": 153, "pct": 33},
+                {"name": "carbs", "kcal": 189, "pct": 40}]},
             "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
                       "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
             "targets": [],
@@ -108,7 +111,12 @@ class Example(Views):
         before = self.get("day/2026-03-10")
         self.records.set_targets("2026-03-08", {"kcal": 600, "fiber_g": 30})
         self.records.set_targets("2026-03-10", {"protein_g": 30, "fiber_g": None})
-        self.assertEqual(self.get("day/2026-03-10"), {**before, "targets": [
+        self.assertEqual(self.get("day/2026-03-10"), {
+            **before,
+            "calories": {"whole": "budget", "total": 1010, "slices": [
+                {"name": "protein", "kcal": 128, "pct": 13}, {"name": "fat", "kcal": 153, "pct": 15},
+                {"name": "carbs", "kcal": 189, "pct": 19}, {"name": "left", "kcal": 540, "pct": 53}]},
+            "targets": [
             {"name": "kcal", "unit": "kcal", "kind": "limit", "target": 600, "extra": 410, "budget": 1010,
              "eaten": 470, "pct": 47, "left": 540, "over": 0, "estimated": True},
             {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
@@ -140,7 +148,8 @@ class Example(Views):
 class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING, "split": None,
+            "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
+            "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
             "weight_change": None})
         body = self.get("period/2026-03-10/7")

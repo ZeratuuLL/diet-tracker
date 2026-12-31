@@ -107,8 +107,9 @@ DEFINITIONS: list[dict] = [
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_net is eaten minus "
-          "burned), the split of calories between protein, fat and carbs, the saved day summary if there is one and, "
-          "in targets, what was eaten of that day's calorie budget and of each target, with the percentage and what "
+          "burned), calories: what the calorie budget, or without one or past it the calories eaten, is made up of "
+          "(other is what the grams of protein, fat and carbs do not explain, left is unused), the saved day summary "
+          "if there is one and, in targets, what was eaten of that day's calorie budget and of each target, with the percentage and what "
           "is left or over.",
           _DAY, read_only=True),
     _tool("get_period", "Period totals",
@@ -245,8 +246,13 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
     return _written(records, {"deleted": deleted}, *([] if deleted["kind"] == "scan" else [deleted["date"]]))
 
 
+def _day_view(records: Records, day: str) -> dict:
+    """The dashboard's day without ``split``, which only older apps read: ``calories`` says it."""
+    return {key: value for key, value in views.day(records.read(), day).items() if key != "split"}
+
+
 def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return views.day(records.read(), _day(arguments, zone))
+    return _day_view(records, _day(arguments, zone))
 
 
 def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -272,7 +278,7 @@ def _set_targets(arguments: dict, records: Records, zone: str | None, turn: str)
 def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     day = _day(arguments, zone)
     records.open_close(day, turn)
-    return {**views.day(records.read(), day), "close": "open"}
+    return {**_day_view(records, day), "close": "open"}
 
 
 def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:

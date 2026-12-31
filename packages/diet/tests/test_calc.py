@@ -36,6 +36,28 @@ class Calc(unittest.TestCase):
                 split = calc.split(calc.totals([food(eaten, protein, fat, carbs, 0)], []))
                 self.assertEqual(tuple(split[f"{name}_kcal"] for name in ("protein", "fat", "carbs")), expected)
 
+    def test_what_the_calories_are_made_of(self):
+        for name, (eaten, *grams), budget, whole, total, expected in (
+                ("within the budget", (470, 33.9, 18, 50.1), 2210, "budget", 2210,
+                 [("protein", 128, 6), ("fat", 153, 7), ("carbs", 189, 9), ("left", 1740, 79)]),
+                ("no budget", (470, 33.9, 18, 50.1), None, "eaten", 470,
+                 [("protein", 128, 27), ("fat", 153, 33), ("carbs", 189, 40)]),
+                ("exactly the budget", (89, 0, 0, 27), 89, "budget", 89, [("carbs", 89, 100)]),
+                ("past the budget", (100, 9, 4, 9), 99, "eaten", 100,
+                 [("protein", 34, 34), ("fat", 33, 33), ("carbs", 33, 33)]),
+                ("95% explained", (400, 95, 0, 0), None, "eaten", 400, [("protein", 400, 100)]),
+                ("less explained", (400, 94.9, 0, 0), None, "eaten", 400, [("protein", 380, 95), ("other", 20, 5)]),
+                ("beer", (150, 1.6, 0, 12.6), 200, "budget", 200,
+                 [("protein", 7, 4), ("carbs", 50, 25), ("other", 93, 47), ("left", 50, 25)]),
+                ("no grams", (150, 0, 0, 0), None, "eaten", 150, [("other", 150, 100)]),
+                ("nothing eaten", (0, 0, 0, 0), 1800, "budget", 1800, [("left", 1800, 100)]),
+                ("nothing at all", (0, 0, 0, 0), None, "eaten", 0, [])):
+            with self.subTest(name):
+                answer = calc.calories(calc.totals([food(eaten, *grams, 0)], []), budget)
+                self.assertEqual((answer["whole"], answer["total"]), (whole, total))
+                self.assertEqual([tuple(part.values()) for part in answer["slices"]], expected)
+                self.assertEqual(sum(part["kcal"] for part in answer["slices"]), total)
+
     def test_averages_round_halves_up(self):
         sums = calc.totals(TODAY + YESTERDAY, [RUN, YOGA])
         self.assertEqual({key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},

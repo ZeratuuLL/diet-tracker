@@ -18,6 +18,10 @@ BANANA = {"name": "一根香蕉", "kcal": 105, "protein_g": 1.3, "fat_g": 0.4, "
 RUN = {"name": "5 km run", "kcal": 410, "estimated": True}
 
 
+def without_split(day):
+    return {key: value for key, value in day.items() if key != "split"}
+
+
 class Tools(unittest.TestCase):
     def setUp(self):
         self.home = scratch()
@@ -148,7 +152,7 @@ class Reading(Tools):
         weight = self.data("log_weight", value=82.4, unit="kg", date=DAY)["saved"][0]
         self.data("log_scan", date=DAY, body_fat_pct=24.8)
         document = self.document()
-        self.assertEqual(self.data("get_day", date=DAY), views.day(document, DAY))
+        self.assertEqual(self.data("get_day", date=DAY), without_split(views.day(document, DAY)))
         self.assertEqual(self.data("get_period", days=7, end_date=DAY), views.period(document, DAY, 7))
         self.assertEqual(self.data("get_scans"), views.scans(document))
         self.assertEqual(self.data("get_scans", from_date="2026-03-11")["scans"], [])
@@ -184,7 +188,9 @@ class Targets(Tools):
     def test_a_day_and_its_recap_carry_the_rows(self):
         Records(self.home).set_targets(DAY, {"kcal": 2000})
         self.data("log_food", items=[EGGS], date=DAY)
-        rows = self.data("get_day", date=DAY)["targets"]
+        day = self.data("get_day", date=DAY)
+        self.assertEqual((day["calories"]["total"], "split" in day), (2000, False))
+        rows = day["targets"]
         self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in rows], [("kcal", 155, 1845)])
         self.assertEqual(self.data("recap_day", date=DAY)["targets"], rows)
 
@@ -202,7 +208,7 @@ class Closing(Tools):
     def test_close(self):
         self.refused("no_recap", "chat:1")
         recap = self.data("recap_day", "chat:1", date=DAY)
-        self.assertEqual(recap, {**views.day(self.document(), DAY), "close": "open"})
+        self.assertEqual(recap, {**without_split(views.day(self.document(), DAY)), "close": "open"})
         self.refused("same_turn", "chat:1")
         self.refused("other_chat", "other:2")
         self.data("log_exercise", "chat:2", **RUN, date=DAY)

@@ -8,7 +8,7 @@ API returns.
 | Module | Owns |
 | --- | --- |
 | `store.py` | The records file: what may be saved, change, delete, the budget and targets, and the two steps of a day summary |
-| `calc.py` | All arithmetic: sums, split, a day against its budget and targets, averages, unit conversion, changes, rounding |
+| `calc.py` | All arithmetic: sums, what a day's calories are made of, a day against its budget and targets, averages, unit conversion, changes, rounding |
 | `views.py` | The answers for a day, a period and the scans, from the records and `calc.py` |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
 | `http.py` | The dashboard's requests |
@@ -97,6 +97,11 @@ point.
   so the three may add up to 99 or 101. It also gives each nutrient's part of the calories
   eaten, in the same proportion and in whole calories that add up exactly: each part is
   rounded down and the missing calories go to those that lost most. Fiber is not part of it.
+- **Calories**: `calories` divides the calorie budget into what came from protein, fat and carbs and
+  what is left. Without a budget, or past it, it divides the calories eaten. When 4, 9 and 4 kcal
+  per gram explain at least 95% of the calories eaten, or more than all of them, the three share
+  them in proportion. When they explain less, as with alcohol, each keeps its own and the rest is
+  `other`. The parts are whole calories and add up to `total`; `pct` is the whole percent of it.
 - **Budget and targets**: what was eaten is compared with the number the person set and, for
   calories, the calories burned that day as extra. `pct`, `left` and `over` are all against that
   sum. `pct` can pass 100, and one of `left` and `over` is 0.
@@ -117,7 +122,7 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` and `split` |
 | `set_targets` | Set, change or, with null, remove the daily calorie budget and targets from today on |
 | `get_latest_weight` | The most recent weight record, for an exercise estimate |
 | `recap_day`, `save_day_summary` | The two steps of closing a day |
@@ -148,6 +153,9 @@ any other path 404 `not_found`. The examples are abbreviated.
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
             "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": true, "net": true}},
+ "calories": {"whole": "budget", "total": 2210,
+              "slices": [{"name": "protein", "kcal": 128, "pct": 6}, {"name": "fat", "kcal": 153, "pct": 7},
+                         {"name": "carbs", "kcal": 189, "pct": 9}, {"name": "left", "kcal": 1740, "pct": 79}]},
  "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
            "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
  "targets": [{"name": "kcal", "unit": "kcal", "kind": "limit", "target": 1800, "extra": 410, "budget": 2210,
@@ -162,6 +170,9 @@ any other path 404 `not_found`. The examples are abbreviated.
 
 `split`, `weight` and `summary` are null when there is nothing to show. `has_records` means
 a food or exercise record; a day without one can still have a weight or a summary.
+`calories` has its slices in the order `protein`, `fat`, `carbs`, `other`, `left`, without those of
+0 kcal; `whole` is `eaten` without a budget or past it. `split` is only for iPhone builds from
+before `calories`; the tools leave it out.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
 

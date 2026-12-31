@@ -66,10 +66,12 @@ def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
+    targets = _targets(document, date_, totals)
+    budget = next((row["budget"] for row in targets if row["name"] == "kcal"), None)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
     return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
-            "totals": totals, "split": calc.split(totals), "targets": _targets(document, date_, totals),
-            "food": food, "exercise": exercise,
+            "totals": totals, "calories": calc.calories(totals, budget), "split": calc.split(totals),
+            "targets": targets, "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 
