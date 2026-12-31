@@ -1,8 +1,9 @@
 """The records file: what is saved, changed, deleted and refused."""
+import json
 import shutil
 import unittest
 
-from packages.diet.store import CloseRefused, Invalid, NotFound, Records
+from packages.diet.store import CloseRefused, Invalid, NotFound, Records, targets_on
 from packages.testing import scratch
 
 DAY = "2026-03-10"
@@ -76,6 +77,47 @@ class EveryKind(Base):
                 act()
 
 
+class Targets(Base):
+    def entry(self, date, *values):
+        return {"date": date, **dict(zip(("kcal", "protein_g", "fat_g", "carbs_g", "fiber_g"), values))}
+
+    def test_an_entry_carries_on_what_was_not_changed(self):
+        first = self.records.set_targets("2026-03-01", {"kcal": 2000, "fiber_g": 30})
+        self.assertEqual(first, self.entry("2026-03-01", 2000, None, None, None, 30))
+        second = self.records.set_targets(DAY, {"kcal": 1799.5, "protein_g": 120.25, "fiber_g": None})
+        self.assertEqual(second, self.entry(DAY, 1800, 120.3, None, None, None))
+        self.assertEqual(self.records.read()["targets"], [first, second])
+        again = self.records.set_targets(DAY, {"kcal": 1700, "fat_g": 60})
+        self.assertEqual(again, self.entry(DAY, 1700, 120.3, 60, None, None))
+        between = self.records.set_targets("2026-03-05", {"carbs_g": 200})
+        self.assertEqual(between, self.entry("2026-03-05", 2000, None, None, 200, 30))
+        document = self.records.read()
+        self.assertEqual(document["targets"], [first, between, again])
+        for day, expected in (("2026-02-28", None), ("2026-03-01", first), ("2026-03-04", first),
+                              ("2026-03-09", between), (DAY, again), ("2027-01-01", again)):
+            self.assertEqual(targets_on(document, day), expected, day)
+
+    def test_refused_values(self):
+        self.records.set_targets(DAY, {"kcal": 2000})
+        for changes, parameter in (({}, "targets"), ({"weight": 80}, "targets"), ({"kcal": 0}, "kcal"),
+                                   ({"kcal": 0.4}, "kcal"), ({"fat_g": 0.04}, "fat_g"), ({"protein_g": -1}, "protein_g"),
+                                   ({"fiber_g": "30"}, "fiber_g"), ({"carbs_g": True}, "carbs_g"),
+                                   ({"kcal": 100_001}, "kcal"), ({"kcal": 1800, "carbs_g": 0}, "carbs_g")):
+            with self.subTest(changes=changes):
+                self.refused(parameter, self.records.set_targets, DAY, changes)
+
+    def test_a_file_from_before_targets(self):
+        self.add("food", FOOD)
+        document = self.records.read()
+        del document["targets"]
+        self.records.path.write_text(json.dumps(document))
+        self.assertIsNone(targets_on(self.records.read(), DAY))
+        self.add("weight", WEIGHT)
+        self.assertNotIn("targets", self.records.read())
+        entry = self.records.set_targets(DAY, {"kcal": 2000})
+        self.assertEqual((self.records.read()["targets"], self.records.read()["food"]), ([entry], document["food"]))
+
+
 class DayClose(Base):
     def setUp(self):
         super().setUp()
@@ -117,6 +159,7 @@ class DayClose(Base):
         self.records.open_close(DAY, "chat:4")
         self.add("food", {**FOOD, "date": "2026-03-09"})
         self.add("scan", SCAN)
+        self.records.set_targets(DAY, {"kcal": 2000})
         self.save("chat:5")
 
     def test_a_new_summary_replaces_the_days_earlier_one(self):

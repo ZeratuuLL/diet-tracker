@@ -8,7 +8,7 @@ service counts only these as a tool's own answer.
 from pathlib import Path
 
 from . import dates, views
-from .store import KINDS, MASSES, CloseRefused, Invalid, NotFound, Records
+from .store import KINDS, MASSES, TARGETS, CloseRefused, Invalid, NotFound, Records
 
 _DAY = {
     "date": {"type": "string", "description": "Calendar date, YYYY-MM-DD, when the person named one. Not together with days_ago."},
@@ -65,6 +65,12 @@ _CHANGES = _object({
 _CHANGES["description"] = ("Only the fields to change, with their new values. When the quantity changes, give the new "
                            "name and every number that follows from it. Null clears a scan's measure, method or note.")
 
+_TARGET_NAMES = {"kcal": "calories (kcal)", "protein_g": "protein in grams", "fat_g": "fat in grams",
+                 "carbs_g": "carbohydrates in grams", "fiber_g": "fiber in grams"}
+_TARGETS = {name: {"type": ["number", "null"],
+                   "description": f"Daily target for {_TARGET_NAMES[name]}, as the person stated it. Null removes it; "
+                                  "leave it out to keep it as it is."} for name in TARGETS}
+
 _CLOSE_OPEN = "If the result has close_open, a recap shown for that day is out of date."
 
 
@@ -100,7 +106,8 @@ DEFINITIONS: list[dict] = [
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_net is eaten minus "
-          "burned), the split of calories between protein, fat and carbs, and the saved day summary if there is one.",
+          "burned), the split of calories between protein, fat and carbs, the saved day summary if there is one and, "
+          "for each daily target set for that day, what was eaten against it and what is left or over.",
           _DAY, read_only=True),
     _tool("get_period", "Period totals",
           f"Totals for each of the last 1 to {views.MOST_DAYS} days up to a last day, their sums, the averages per day "
@@ -118,6 +125,9 @@ DEFINITIONS: list[dict] = [
            "to_date": {"type": "string", "description": "Leave out scans after this date, YYYY-MM-DD."}}, read_only=True),
     _tool("get_latest_weight", "Latest weight",
           "The most recent body-weight record of any day, or null when none was ever saved.", {}, read_only=True),
+    _tool("set_targets", "Set targets",
+          "Set, change or remove the person's own daily targets, only as they asked. It counts from today; earlier days "
+          "keep what they had. Returns all the targets from today, null where none is set.", _TARGETS),
     _tool("recap_day", "Day recap",
           "Start closing a day after the person has said they are finished with it. Returns the day's records and "
           "totals, to show the person for checking. Call it again after any correction.", _DAY),
@@ -252,6 +262,10 @@ def _get_latest_weight(arguments: dict, records: Records, zone: str | None, turn
     return {"weight": views.latest_weight(records.read())}
 
 
+def _set_targets(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    return {"targets": records.set_targets(_day({}, zone), arguments)}
+
+
 def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     day = _day(arguments, zone)
     records.open_close(day, turn)
@@ -265,7 +279,7 @@ def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn:
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
         "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
         "get_period": _get_period, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
-        "recap_day": _recap_day, "save_day_summary": _save_day_summary}
+        "set_targets": _set_targets, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
 
 
 def call(name: str, arguments: dict, *, home: Path, zone: str | None, turn: str) -> dict:

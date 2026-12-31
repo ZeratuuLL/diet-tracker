@@ -7,6 +7,9 @@ a complete document. IDs are a kind letter and a counter and are never used twic
 A day summary needs two chat turns: ``open_close`` when a recap is shown, then
 ``save_summary`` in a later turn of the same chat, with the day's records unchanged.
 The store cannot know whether the person confirmed; the assistant judges that.
+
+Daily targets are entries by date. Each holds from its day until the next entry, so a
+change never alters how an earlier day looks.
 """
 import hashlib
 import json
@@ -25,6 +28,7 @@ from ..paths import private_dir, write_private
 KINDS = ("food", "exercise", "weight", "scan")
 MASSES = ("total_mass", "fat_mass", "lean_mass", "bone_mineral_content", "visceral_fat")
 MEASURES = ("total_mass", "body_fat_pct", *MASSES[1:])   # of a scan
+TARGETS = ("kcal", *calc.NUTRIENTS)   # what can have a daily target
 _MOST = 100_000   # no single amount comes near it; more is a slip
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -59,7 +63,7 @@ class CloseRefused(Exception):
 
 def empty() -> dict:
     return {"version": 1, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
-            "day_summary": [], "closes": {}}
+            "day_summary": [], "targets": [], "closes": {}}
 
 
 def _amount(item: dict, field: str, step: Decimal, most: int = _MOST) -> int | float:
@@ -154,6 +158,21 @@ def _find(document: dict, record_id: str) -> tuple[list[dict], int]:
 
 def on_day(document: dict, kind: str, day: str) -> list[dict]:
     return [record for record in document[kind] if record["date"] == day]
+
+
+def targets_on(document: dict, day: str) -> dict | None:
+    """The entry in force on ``day``: the last one dated on or before it."""
+    entries = [entry for entry in document.get("targets", []) if entry["date"] <= day]   # in date order
+    return entries[-1] if entries else None
+
+
+def _target(changes: dict, name: str) -> int | float | None:
+    if changes[name] is None:
+        return None
+    value = _amount(changes, name, calc.WHOLE if name == "kcal" else calc.TENTH)
+    if not value:
+        raise Invalid(name, f"{name} must be more than 0; null removes the target.")
+    return value
 
 
 def _digest(document: dict, day: str) -> str:
@@ -251,3 +270,19 @@ class Records:
             document["day_summary"] = [s for s in document["day_summary"] if s["date"] != day] + [summary]
             del document["closes"][day]
             return summary
+
+    def set_targets(self, date: str, changes: dict) -> dict:
+        """Set daily targets from ``date`` on, null removing one; returns that day's entry.
+
+        A target not in ``changes`` keeps the value in force that day. The entry replaces one of the same date.
+        """
+        day = valid_date(date)
+        checked = {name: _target(changes, name) for name in TARGETS if name in changes}
+        if not checked:
+            raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)}.")
+        with self._writing() as document:
+            before = targets_on(document, day) or {}
+            entry = {"date": day, **{name: checked[name] if name in checked else before.get(name) for name in TARGETS}}
+            others = [other for other in document.get("targets", []) if other["date"] != day]
+            document["targets"] = sorted([*others, entry], key=lambda other: other["date"])
+            return entry
