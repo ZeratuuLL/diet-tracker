@@ -137,6 +137,10 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
   only for older builds and means something else.
 - Food and exercise are listed in the order of their times, without the times.
+- An exercise shows the icon of its `type` and the distance and minutes that were stated; a tap shows
+  the type and the name. The icons are in `DayRecords.Exercise.symbols`, by the type names of
+  `packages/diet`. A type that is not there, `other`, or none shows a plain figure and
+  the name. The web page has icons of its own that look alike; change both.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
 - "Today" is the day on the phone. Day goes back from there, not forward.
