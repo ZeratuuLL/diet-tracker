@@ -314,7 +314,8 @@
 
 .totals dd { font-size: 20px; font-weight: 600; line-height: 30px; }
 
-.total.net dd { font-size: 24px; font-weight: 700; }
+/* Larger, on the same line as the others. */
+.total.net dd { padding-bottom: 3px; font-size: 24px; font-weight: 700; line-height: 27px; }
 
 .totals .unit { font-size: 14px; line-height: 1; }
 
