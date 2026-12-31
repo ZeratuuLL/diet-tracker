@@ -38,7 +38,7 @@ and replaces the file whole, so a reader needs no lock.
 | Kind | ID | Own fields |
 | --- | --- | --- |
 | `food` | `f1` | `date`, `time`, `name`, `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, `estimated` |
-| `exercise` | `e1` | `date`, `time`, `name`, `kcal` (burned), `estimated` |
+| `exercise` | `e1` | `date`, `time`, `name`, `type`, `minutes`, `distance`, `distance_unit`, `kcal` (burned), `estimated` |
 | `weight` | `w1` | `date`, `time`, `value`, `unit` |
 | `scan` | `s1` | `date`, `method`, `unit`, `total_mass`, `body_fat_pct`, `fat_mass`, `lean_mass`, `bone_mineral_content`, `visceral_fat`, `note` |
 
@@ -49,6 +49,15 @@ and replaces the file whole, so a reader needs no lock.
 - `kcal` is saved whole and grams with one decimal. Weights, scan masses and the
   body-fat percentage keep up to two decimals, in the unit stated, `kg` or `lb`.
 - `estimated` is false only when every number came from the person.
+- An exercise's `type` is one of `EXERCISE_TYPES` in `store.py`, the only list of them, and required
+  for a new one. Another type is a line there and an icon in each client; a client shows a type it
+  does not know like `other`.
+- `minutes` is saved whole and `distance` with up to two decimals in `distance_unit`, `km` or `mi`;
+  anything finer is rounded. Both are what the person stated, never converted or worked out, else
+  null. Distance and unit are only set together, and clearing the distance clears both. An amount in
+  another form, such as 400 m or 3 sets, stays in `name`.
+- An exercise saved before these four fields existed keeps its form in the file until it is changed.
+  Every answer has them, as null.
 - A scan has at least one measure. What was not given is null, and `unit` is null when the
   scan has no mass. A figure that is not one of the measures goes in `note`.
 - A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
@@ -107,9 +116,10 @@ The store cannot know whether the person said that the day is over, or agreed to
 Judging that is the assistant's part, and `assistant.md` says how: it closes a day only when
 told that the day is finished, and recaps again after every correction.
 
-A saved summary is never changed by a later write. Neither its text nor its totals hold the resting
-burn, the total burned or net, so a backdated change cannot make them wrong; the day's own `energy`
-beside it follows the change.
+A later change of the records or the resting burn does not alter a saved summary. Only closing the
+day again, with a new recap and confirmation, replaces it. Neither its text nor its totals hold the
+resting burn, the total burned or net, so a backdated change to the resting burn cannot make them
+wrong; the day's own `energy` beside it follows the change.
 
 ## Calculation
 
@@ -174,7 +184,7 @@ point.
 
 A change to `tools.py` or `assistant.md` needs live chats on both CLIs besides the tests:
 only a real model shows whether it still logs without asking, repeats the tools' numbers
-unchanged, gives no advice, proposes no budget, target or resting burn and waits for the confirmation when closing a day.
+unchanged, chooses a fitting type of exercise, gives no advice, proposes no budget, target or resting burn and waits for the confirmation when closing a day.
 
 ## Dashboard API
 
@@ -240,8 +250,9 @@ and `budget` both together.
 
 `per_day` has one entry for every day, oldest first, with zeros for a day without records.
 `averages` is null when no day has records.
-`energy` is the average net over the `net_days` days that have one, null without any. A period
-without weight records has a null `unit`, no points and a null `change`; `change` needs two points.
+`energy` is always there: `net_average` is the average net over the `net_days` days that have one,
+and null when `net_days` is 0. A period without weight records has a null `unit`, no points and a
+null `change`; `change` needs two points.
 
 `/scans`
 

@@ -109,7 +109,8 @@ class Logging(Tools):
             ({"items": [EGGS], "time": "8:10"}, "time")])
         self.rejected("log_exercise", [({"name": "run", "kcal": 400}, "estimated"),
                                        ({"name": "run", "kcal": 400, "estimated": True}, "type"),
-                                       ({**RUN, "type": "jogging"}, "type"), ({**RUN, "distance_unit": "m"}, "distance_unit")])
+                                       ({**RUN, "type": "jogging"}, "type"), ({**RUN, "type": None}, "type"),
+                                       ({**RUN, "distance_unit": "m"}, "distance_unit")])
         self.rejected("log_weight", [({"value": 82.4}, "unit"), ({"value": 82.4, "unit": "stone"}, "unit")])
         self.rejected("log_scan", [({"date": DAY, "total_mass": 84}, "unit"), ({"date": DAY}, "total_mass"),
                                    ({"body_fat_pct": 20, "time": "08:00"}, "time")])
