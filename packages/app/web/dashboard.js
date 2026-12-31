@@ -396,10 +396,10 @@ window.Dashboard = (() => {
     const icon = svg('svg', { class: 'exercise-icon', viewBox: '0 -960 960 960',
       role: 'img', 'aria-label': 'Other' },
       svg('path', { d: EXERCISE_ICONS[known ? type : 'other'] }));
-    if (!known) return [el('span', { class: 'exercise' }, icon, el('span', { class: 'entry-name' }, name))];
+    if (!known) return [el('span', { class: 'exercise-row' }, icon, el('span', { class: 'entry-name' }, name))];
     const label = type[0].toUpperCase() + type.slice(1);
     const amounts = [distance && amount(distance, unit), minutes && amount(minutes, 'min')].filter(Boolean);
-    return [el('button', { type: 'button', class: 'exercise', 'data-type': type, 'aria-label': `${label}, ${name}`,
+    return [el('button', { type: 'button', class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}`,
       onclick: (event) => event.currentTarget.classList.toggle('open') },
       icon, el('span', {}, amounts[0], amounts.length > 1 && ' \u00b7 ', amounts[1]),
       el('span', { class: 'exercise-detail' }, `${label} \u00b7 ${name}`))];
@@ -587,7 +587,7 @@ window.Dashboard = (() => {
   // On the way down: Safari on iPhone sends no click for what cannot be clicked.
   const letGo = ({ target }) => {
     if (!target.closest('[data-slice]')) unpick?.();
-    for (const row of page.content.querySelectorAll('.exercise.open')) if (!row.contains(target)) row.classList.remove('open');
+    for (const row of page.content.querySelectorAll('.exercise-row.open')) if (!row.contains(target)) row.classList.remove('open');
   };
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
