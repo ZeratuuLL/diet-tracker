@@ -57,7 +57,8 @@ and replaces the file whole, so a reader needs no lock.
   null. Distance and unit are only set together, and clearing the distance clears both. An amount in
   another form, such as 400 m or 3 sets, stays in `name`.
 - An exercise saved before these four fields existed keeps its form in the file until it is changed.
-  Every answer has them, as null.
+  A day's answer, in the dashboard and in chat, gives them as null; `delete_record` and
+  `bin/diet records` give the record as saved.
 - A scan has at least one measure. What was not given is null, and `unit` is null when the
   scan has no mass. A figure that is not one of the measures goes in `note`.
 - A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
