@@ -708,32 +708,9 @@
 
 .blank .day-link { font-weight: 400; color: var(--muted); }
 
-/* ---------- phone ---------- */
-
-@media (max-width: 719.98px) {
-  .dash-bar { gap: 6px; padding: 8px 12px; }
-
-  .tabs { flex: 1 1 100%; }
-
-  .tabs button { min-width: 0; }
-
-  .range { flex-basis: 100%; }
-
-  .range-text { flex: 1; min-width: 0; }
-
-  .step[hidden] + .range-text { padding-left: 4px; }
-
-  .dash-body { padding: 12px 12px max(20px, env(safe-area-inset-bottom)); }
-
-  .dash-content { gap: 12px; }
-
-  .card { padding: 14px 16px 16px; }
-
-  .top, .trio { gap: 12px; }
-
-  .trio { grid-template-columns: minmax(0, 1fr); }
-
-  /* Each row becomes a block: its name, then the figures under their labels. */
+/* Too narrow for the columns, on a phone or beside the sidebar: each row becomes a block, its name,
+   then the figures under their labels. In em, so that enlarged text counts as less room. */
+@container (max-width: 36em) {
   .grid-table thead { display: none; }
 
   .grid-table, .grid-table tbody { display: block; }
@@ -772,4 +749,30 @@
   .grid-table .blank td { display: none; }
 
   .day-link { min-height: 32px; }
+}
+
+/* ---------- phone ---------- */
+
+@media (max-width: 719.98px) {
+  .dash-bar { gap: 6px; padding: 8px 12px; }
+
+  .tabs { flex: 1 1 100%; }
+
+  .tabs button { min-width: 0; }
+
+  .range { flex-basis: 100%; }
+
+  .range-text { flex: 1; min-width: 0; }
+
+  .step[hidden] + .range-text { padding-left: 4px; }
+
+  .dash-body { padding: 12px 12px max(20px, env(safe-area-inset-bottom)); }
+
+  .dash-content { gap: 12px; }
+
+  .card { padding: 14px 16px 16px; }
+
+  .top, .trio { gap: 12px; }
+
+  .trio { grid-template-columns: minmax(0, 1fr); }
 }
