@@ -209,6 +209,9 @@ class Resting(Tools):
         backdated = self.data("set_resting_burn", kcal=1740, date=DAY)["resting"]
         self.assertEqual(backdated, [{"date": DAY, "kcal": 1740}, *now])
         self.assertEqual(self.data("delete_resting_burn", date=DAY)["resting"], now)
+        yesterday = (datetime.fromisoformat(now[0]["date"]) - timedelta(days=1)).date().isoformat()
+        self.assertEqual(self.data("set_resting_burn", kcal=1720, days_ago=1)["resting"], [{"date": yesterday, "kcal": 1720}, *now])
+        self.assertEqual(self.data("delete_resting_burn", days_ago=1)["resting"], now)
         self.assertEqual(self.data("set_resting_burn", kcal=None, date=now[0]["date"])["resting"], [{**now[0], "kcal": None}])
 
     def test_rejected_input(self):

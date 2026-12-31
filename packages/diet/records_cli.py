@@ -2,6 +2,7 @@
 import argparse
 import json
 
+from . import views
 from ..paths import home
 from .store import KINDS, Invalid, Records, valid_date
 
@@ -18,6 +19,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--date", metavar="YYYY-MM-DD", type=_date, help="only this day's records")
     day = parser.parse_args(argv).date
     document = Records(home()).read()
-    print(json.dumps({key: [entry for entry in document.get(key, []) if day in (None, entry["date"])]
-                      for key in (*KINDS, "day_summary", "targets", "resting")}, ensure_ascii=False, indent=2))
+    printed = {key: [entry for entry in document.get(key, []) if day in (None, entry["date"])]
+               for key in (*KINDS, "day_summary", "targets", "resting")}
+    print(json.dumps(views.without_old_net(printed), ensure_ascii=False, indent=2))
     return 0
