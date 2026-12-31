@@ -88,13 +88,16 @@ class Exercise(Base):
                 ({}, ("running", None, None, None)),
                 ({"type": "swimming"}, ("swimming", None, None, None)),
                 ({"type": "yoga", "minutes": 40.0}, ("yoga", 40, None, None)),
-                ({"type": "hiking", "minutes": 95, "distance": 3.1, "distance_unit": "mi"}, ("hiking", 95, 3.1, "mi"))):
+                ({"type": "hiking", "minutes": 95, "distance": 3.1, "distance_unit": "mi"}, ("hiking", 95, 3.1, "mi")),
+                ({"minutes": 28.5, "distance": 5.23, "distance_unit": "km"}, ("running", 29, 5.23, "km")),
+                ({"minutes": 28.4, "distance": 42.195, "distance_unit": "km"}, ("running", 28, 42.2, "km")),
+                ({"distance": 5.0, "distance_unit": "km"}, ("running", None, 5, "km"))):
             with self.subTest(given=given):
                 self.assertEqual(self.of(self.add("exercise", {**RUN, **given})), saved)
         for given, parameter in (
-                ({"type": "chess"}, "type"), ({"type": None}, "type"), ({"minutes": 0}, "minutes"), ({"minutes": 28.5}, "minutes"),
+                ({"type": "chess"}, "type"), ({"type": None}, "type"), ({"minutes": 0}, "minutes"), ({"minutes": 0.4}, "minutes"),
                 ({"minutes": "40"}, "minutes"), ({"distance": 0, "distance_unit": "km"}, "distance"),
-                ({"distance": 42.195, "distance_unit": "km"}, "distance"), ({"distance": 5}, "distance_unit"),
+                ({"distance": 0.004, "distance_unit": "km"}, "distance"), ({"distance": 5}, "distance_unit"),
                 ({"distance": 400, "distance_unit": "m"}, "distance_unit"), ({"distance_unit": "km"}, "distance")):
             with self.subTest(given=given):
                 self.refused(parameter, self.add, "exercise", {**RUN, **given})

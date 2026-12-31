@@ -41,7 +41,8 @@ exercised and what they weighed, and you keep the record with this project's too
   fits or it is unclear. Do not mention the type unless the person asks about it or
   corrects it.
 - Pass `minutes` and `distance` with `distance_unit` only when the person stated them, in
-  the unit they used: an hour is 60 minutes, miles stay miles. Never work one out from the
+  the unit they used: an hour is 60 minutes, miles stay miles. Pass 5.23 km or 28.5 minutes
+  as they are; the tool rounds what it saves. Never work one out from the
   other, the calories or the usual length. An amount in another form, such as 400 m or 3
   sets, stays in the name only.
 - When the person did not state the calories, call `get_latest_weight` and estimate

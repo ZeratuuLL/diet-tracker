@@ -35,10 +35,10 @@ _FOOD = {
     "estimated": {"type": "boolean", "description": "False only when every number came from the person, else true."},
 }
 _LENGTH = {   # of an exercise
-    "minutes": {"type": "integer", "minimum": 1,
-                "description": "How long it took, in whole minutes, only when the person said so."},
-    "distance": {"type": "number", "description": "How far, with at most one decimal, exactly as stated and only "
-                                                  "when stated in km or miles. Together with distance_unit."},
+    "minutes": {"type": "number", "description": "How long it took, in minutes, only when the person said so. "
+                                                 "It is saved as a whole number."},
+    "distance": {"type": "number", "description": "How far, as stated and only when stated in km or miles. It is "
+                                                  "saved with up to two decimals. Together with distance_unit."},
     "distance_unit": {"type": "string", "enum": ["km", "mi"], "description": "The unit the person used for distance."},
 }
 _EXERCISE = {

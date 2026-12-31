@@ -82,6 +82,16 @@ def _amount(item: dict, field: str, step: Decimal, most: int = _MOST) -> int | f
     return calc.rounded(value, step)
 
 
+def _optional(item: dict, field: str, step: Decimal) -> int | float | None:
+    """An amount that a person may leave out or take back; 0 is neither."""
+    if item.get(field) is None:
+        return None
+    value = _amount(item, field, step)
+    if not value:
+        raise Invalid(field, f"{field} must be more than 0; null removes it.")
+    return value
+
+
 def _text(value, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise Invalid(field, f"{field} must be text that is not empty.")
@@ -123,17 +133,6 @@ def _food(item: dict) -> dict:
             "estimated": _estimated(item)}
 
 
-def _stated(item: dict, field: str, step: Decimal) -> int | float | None:
-    """An amount kept only as stated: more than 0 and never rounded; None when not given."""
-    if item.get(field) is None:
-        return None
-    value = _amount(item, field, step)
-    if not value or value != item[field]:
-        kind = "whole number" if step == calc.WHOLE else "number with at most one decimal"
-        raise Invalid(field, f"{field} must be a {kind} more than 0. An amount stated otherwise stays in the name only.")
-    return value
-
-
 def _need_type(kind: str, given: dict) -> None:
     """Only an exercise saved before there were types has none."""
     if kind == "exercise" and given.get("type") not in EXERCISE_TYPES:
@@ -141,13 +140,13 @@ def _need_type(kind: str, given: dict) -> None:
 
 
 def _exercise(item: dict) -> dict:
-    distance, unit = _stated(item, "distance", calc.TENTH), item.get("distance_unit")
+    distance, unit = _optional(item, "distance", calc.HUNDREDTH), item.get("distance_unit")
     if distance is None and unit is not None:
         raise Invalid("distance", "distance and distance_unit go together: give both or neither.")
     if distance is not None and unit not in ("km", "mi"):
         raise Invalid("distance_unit", "distance_unit must be km or mi, and goes with distance.")
     return {"date": valid_date(item.get("date")), "time": _time(item), "name": _text(item.get("name"), "name"),
-            "type": item["type"], "minutes": _stated(item, "minutes", calc.WHOLE), "distance": distance,
+            "type": item["type"], "minutes": _optional(item, "minutes", calc.WHOLE), "distance": distance,
             "distance_unit": unit, "kcal": _amount(item, "kcal", calc.WHOLE), "estimated": _estimated(item)}
 
 
@@ -207,15 +206,6 @@ def _put(document: dict, series: str, entry: dict) -> None:
     """Save ``entry`` in its place by date, instead of one of the same date."""
     others = [other for other in document.get(series, []) if other["date"] != entry["date"]]
     document[series] = sorted([*others, entry], key=lambda other: other["date"])
-
-
-def _set_or_removed(changes: dict, name: str) -> int | float | None:
-    if changes[name] is None:
-        return None
-    value = _amount(changes, name, calc.WHOLE if name == "kcal" else calc.TENTH)
-    if not value:
-        raise Invalid(name, f"{name} must be more than 0; null removes it.")
-    return value
 
 
 def _digest(document: dict, day: str) -> str:
@@ -326,7 +316,8 @@ class Records:
         One not in ``changes`` keeps the value in force that day. The entry replaces one of the same date.
         """
         day = valid_date(date)
-        checked = {name: _set_or_removed(changes, name) for name in TARGETS if name in changes}
+        checked = {name: _optional(changes, name, calc.WHOLE if name == "kcal" else calc.TENTH)
+                   for name in TARGETS if name in changes}
         if not checked:
             raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)}.")
         with self._writing() as document:
@@ -340,7 +331,7 @@ class Records:
 
         It holds until the next later entry and replaces one of the same date.
         """
-        entry = {"date": valid_date(date), "kcal": _set_or_removed({"kcal": kcal}, "kcal")}
+        entry = {"date": valid_date(date), "kcal": _optional({"kcal": kcal}, "kcal", calc.WHOLE)}
         with self._writing() as document:
             _put(document, "resting", entry)
             return document["resting"]

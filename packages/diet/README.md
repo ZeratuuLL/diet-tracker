@@ -52,9 +52,10 @@ and replaces the file whole, so a reader needs no lock.
 - An exercise's `type` is one of `EXERCISE_TYPES` in `store.py`, the only list of them, and required
   for a new one. Another type is a line there and an icon in each client; a client shows a type it
   does not know like `other`.
-- `minutes` is whole, and `distance` has at most one decimal in `distance_unit`, `km` or `mi`. Both are
-  as the person stated them, never rounded, converted or worked out, else null. Distance and unit are
-  only set together, and clearing the distance clears both. An amount in another form stays in `name`.
+- `minutes` is saved whole and `distance` with up to two decimals in `distance_unit`, `km` or `mi`;
+  anything finer is rounded. Both are what the person stated, never converted or worked out, else
+  null. Distance and unit are only set together, and clearing the distance clears both. An amount in
+  another form, such as 400 m or 3 sets, stays in `name`.
 - An exercise saved before these four fields existed keeps its form in the file until it is changed.
   Every answer has them, as null.
 - A scan has at least one measure. What was not given is null, and `unit` is null when the
