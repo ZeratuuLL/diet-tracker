@@ -72,7 +72,9 @@ point.
 
 - **Net** is calories eaten minus calories burned.
 - **Split** is each nutrient's share of 4 × protein + 9 × fat + 4 × carbs, in whole percent,
-  so the three may add up to 99 or 101. Fiber is not part of it.
+  so the three may add up to 99 or 101. It also gives each nutrient's part of the calories
+  eaten, in the same proportion and in whole calories that add up exactly: each part is
+  rounded down and the missing calories go to those that lost most. Fiber is not part of it.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
 - **Weight** is shown with one decimal in the unit of the most recent weight record. A day's
@@ -119,7 +121,8 @@ any other path 404 `not_found`. The examples are abbreviated.
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
             "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": true, "net": true}},
- "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
+ "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
+           "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
  "food": ["the day's food records"], "exercise": ["its exercise records"],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},

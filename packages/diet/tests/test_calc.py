@@ -21,7 +21,20 @@ class Calc(unittest.TestCase):
                                   "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
                                   "estimated": {"eaten": True, "burned": True, "net": True}})
         self.assertEqual(str(totals["fat_g"]), "18")
-        self.assertEqual(calc.split(totals), {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40})
+        self.assertEqual(calc.split(totals), {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
+                                              "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189})
+
+    def test_split_calories_add_up_to_the_calories_eaten(self):
+        for eaten, protein, fat, carbs, expected in (
+                (650, 35, 20, 80, (142, 183, 325)),      # 142.2, 182.8, 325: rounding each is enough
+                (100, 9, 4, 9, (34, 33, 33)),            # three equal thirds: the first takes the rest
+                (101, 9, 4, 9, (34, 34, 33)),
+                (200, 9, 4, 9, (67, 67, 66)),            # rounding each would give 201
+                (89, 0, 0, 27, (0, 0, 89)),
+                (0, 1, 1, 1, (0, 0, 0))):
+            with self.subTest(eaten=eaten, grams=(protein, fat, carbs)):
+                split = calc.split(calc.totals([food(eaten, protein, fat, carbs, 0)], []))
+                self.assertEqual(tuple(split[f"{name}_kcal"] for name in ("protein", "fat", "carbs")), expected)
 
     def test_averages_round_halves_up(self):
         sums = calc.totals(TODAY + YESTERDAY, [RUN, YOGA])

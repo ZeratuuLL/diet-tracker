@@ -49,7 +49,8 @@ class Example(Views):
         saved = self.records.read()
         self.assertEqual(self.get("day/2026-03-10"), {
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
-            "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
+            "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
+                      "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
             "food": saved["food"][:3], "exercise": saved["exercise"][:1],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
             "weight_change": {"value": -0.5, "since": "2026-03-09"}})

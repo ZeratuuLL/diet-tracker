@@ -39,10 +39,26 @@ def totals(food: list[dict], exercise: list[dict]) -> dict:
 
 
 def split(sums: dict) -> dict | None:
-    """Each nutrient's whole percent of the calories in protein, fat and carbs; None without any."""
+    """Each nutrient's whole percent of the calories in protein, fat and carbs, and its part of
+    the calories eaten; None without any. The parts are whole and add up to ``kcal_eaten``."""
     kcal = {name: factor * _exact(sums[f"{name}_g"]) for name, factor in _KCAL_PER_GRAM.items()}
     whole = sum(kcal.values())
-    return {f"{name}_pct": rounded(100 * part / whole, WHOLE) for name, part in kcal.items()} if whole else None
+    if not whole:
+        return None
+    return {**{f"{name}_pct": rounded(100 * part / whole, WHOLE) for name, part in kcal.items()},
+            **{f"{name}_kcal": part for name, part in _shares(sums["kcal_eaten"], kcal).items()}}
+
+
+def _shares(amount: int, weights: dict[str, Decimal]) -> dict[str, int]:
+    """The whole ``amount`` in whole parts in proportion to ``weights``: each is rounded down, and
+    what is missing goes one by one to those that lost most, the first of equals first."""
+    whole = sum(weights.values())
+    divided = {name: divmod(amount * weight, whole) for name, weight in weights.items()}
+    parts = {name: int(part) for name, (part, _) in divided.items()}
+    by_loss = sorted(divided, key=lambda name: divided[name][1], reverse=True)
+    for name in by_loss[:amount - sum(parts.values())]:
+        parts[name] += 1
+    return parts
 
 
 def averages(sums: dict, days: int) -> dict | None:
