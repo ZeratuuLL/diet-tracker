@@ -9,7 +9,7 @@ from packages.testing import scratch
 DAY = "2026-03-10"
 FOOD = {"date": DAY, "time": "08:10", "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
         "carbs_g": 1.1, "fiber_g": 0, "estimated": True}
-RUN = {"date": DAY, "time": None, "name": "5 km run", "kcal": 409.5, "estimated": True}
+RUN = {"date": DAY, "time": None, "name": "5 km run", "kcal": 409.5, "estimated": True, "type": "running"}
 WEIGHT = {"date": DAY, "time": "07:30", "value": 82.405, "unit": "kg"}
 SCAN = {"date": DAY, "method": "DEXA", "unit": "lb", "total_mass": 185.2, "body_fat_pct": 24.8, "visceral_fat": 1.09}
 
@@ -85,14 +85,14 @@ class Exercise(Base):
 
     def test_type_and_length_as_stated(self):
         for given, saved in (
-                ({}, (None, None, None, None)),
+                ({}, ("running", None, None, None)),
                 ({"type": "swimming"}, ("swimming", None, None, None)),
                 ({"type": "yoga", "minutes": 40.0}, ("yoga", 40, None, None)),
                 ({"type": "hiking", "minutes": 95, "distance": 3.1, "distance_unit": "mi"}, ("hiking", 95, 3.1, "mi"))):
             with self.subTest(given=given):
                 self.assertEqual(self.of(self.add("exercise", {**RUN, **given})), saved)
         for given, parameter in (
-                ({"type": "chess"}, "type"), ({"minutes": 0}, "minutes"), ({"minutes": 28.5}, "minutes"),
+                ({"type": "chess"}, "type"), ({"type": None}, "type"), ({"minutes": 0}, "minutes"), ({"minutes": 28.5}, "minutes"),
                 ({"minutes": "40"}, "minutes"), ({"distance": 0, "distance_unit": "km"}, "distance"),
                 ({"distance": 42.195, "distance_unit": "km"}, "distance"), ({"distance": 5}, "distance_unit"),
                 ({"distance": 400, "distance_unit": "m"}, "distance_unit"), ({"distance_unit": "km"}, "distance")):
@@ -108,7 +108,7 @@ class Exercise(Base):
             with self.subTest(changes=changes):
                 self.assertEqual(self.of(self.records.change("e1", changes)), saved)
         for changes, parameter in (({"distance": 5}, "distance_unit"), ({"distance_unit": "km"}, "distance"),
-                                   ({"type": "chess"}, "type"), ({"minutes": -1}, "minutes")):
+                                   ({"type": "chess"}, "type"), ({"type": None}, "type"), ({"minutes": -1}, "minutes")):
             with self.subTest(changes=changes):
                 self.refused(parameter, self.records.change, "e1", changes)
 

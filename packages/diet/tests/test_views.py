@@ -264,18 +264,18 @@ class Edges(Views):
                 self.assertEqual(views.weight_change({"weight": weights}, "2026-03-10"), expected)
 
     def test_day_order_is_time_then_creation(self):
-        run = {"date": "2026-03-10", "kcal": 100, "estimated": False}
+        run = {"date": "2026-03-10", "kcal": 100, "estimated": False, "type": "running"}
         self.records.add_many("exercise", [{**run, "name": name, "time": time} for name, time in
                                            (("a", None), ("b", "18:00"), ("c", "07:00"), ("d", "18:00"), ("e", None))])
         self.assertEqual([r["name"] for r in self.get("day/2026-03-10")["exercise"]], ["c", "b", "d", "a", "e"])
 
     def test_an_exercise_from_before_types_reads_as_null(self):
-        run = {"date": "2026-03-10", "time": None, "name": "5 km run", "kcal": 400, "estimated": True}
+        run = {"date": "2026-03-10", "time": None, "name": "5 km run", "kcal": 400, "estimated": True, "type": "running"}
         saved = self.records.add_many("exercise", [run])[0]
         document = self.records.read()
         for field in ("type", "minutes", "distance", "distance_unit"):
             del document["exercise"][0][field]
-        self.assertEqual(views.day(document, "2026-03-10")["exercise"], [saved])
+        self.assertEqual(views.day(document, "2026-03-10")["exercise"], [{**saved, "type": None}])
         self.assertNotIn("type", document["exercise"][0])
 
     def test_scans_with_missing_measures(self):

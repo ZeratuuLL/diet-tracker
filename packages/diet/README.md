@@ -49,8 +49,9 @@ and replaces the file whole, so a reader needs no lock.
 - `kcal` is saved whole and grams with one decimal. Weights, scan masses and the
   body-fat percentage keep up to two decimals, in the unit stated, `kg` or `lb`.
 - `estimated` is false only when every number came from the person.
-- An exercise's `type` is one of `EXERCISE_TYPES` in `store.py`, the only list of them. Another one
-  is a line there and an icon in each client; a client shows a type it does not know like `other`.
+- An exercise's `type` is one of `EXERCISE_TYPES` in `store.py`, the only list of them, and required
+  for a new one. Another type is a line there and an icon in each client; a client shows a type it
+  does not know like `other`.
 - `minutes` is whole, and `distance` has at most one decimal in `distance_unit`, `km` or `mi`. Both are
   as the person stated them, never rounded, converted or worked out, else null. Distance and unit are
   only set together, and clearing the distance clears both. An amount in another form stays in `name`.

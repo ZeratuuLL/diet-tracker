@@ -134,16 +134,20 @@ def _stated(item: dict, field: str, step: Decimal) -> int | float | None:
     return value
 
 
-def _exercise(item: dict) -> dict:
-    if item.get("type") not in (None, *EXERCISE_TYPES):
+def _need_type(kind: str, given: dict) -> None:
+    """Only an exercise saved before there were types has none."""
+    if kind == "exercise" and given.get("type") not in EXERCISE_TYPES:
         raise Invalid("type", f"type must be one of {', '.join(EXERCISE_TYPES)}.")
+
+
+def _exercise(item: dict) -> dict:
     distance, unit = _stated(item, "distance", calc.TENTH), item.get("distance_unit")
     if distance is None and unit is not None:
         raise Invalid("distance", "distance and distance_unit go together: give both or neither.")
     if distance is not None and unit not in ("km", "mi"):
         raise Invalid("distance_unit", "distance_unit must be km or mi, and goes with distance.")
     return {"date": valid_date(item.get("date")), "time": _time(item), "name": _text(item.get("name"), "name"),
-            "type": item.get("type"), "minutes": _stated(item, "minutes", calc.WHOLE), "distance": distance,
+            "type": item["type"], "minutes": _stated(item, "minutes", calc.WHOLE), "distance": distance,
             "distance_unit": unit, "kcal": _amount(item, "kcal", calc.WHOLE), "estimated": _estimated(item)}
 
 
@@ -247,6 +251,7 @@ class Records:
         checked = []
         for index, item in enumerate(items):
             try:
+                _need_type(kind, item)
                 checked.append(_CHECKED[kind](item))
             except Invalid as error:
                 error.index = index
@@ -272,6 +277,8 @@ class Records:
             for field in changes:
                 if field not in fields:
                     raise Invalid(field, f"A {record['kind']} record has no {field}; it has {', '.join(fields)}.")
+            if "type" in changes:
+                _need_type(record["kind"], changes)
             if any(field in changes for field in _DISTANCE):
                 changes = {**dict.fromkeys(_DISTANCE), **changes}
             records[index] = {**record, **_CHECKED[record["kind"]]({**record, **changes}), "updated_at": _now()}
