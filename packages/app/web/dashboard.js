@@ -42,7 +42,7 @@ window.Dashboard = (() => {
   let drawn = '';     // which view the body holds
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
-  let told = null;    // the exercise row whose description shows; one at a time
+  let told = null;    // the button whose description shows; one at a time
   let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
 
   // ---------- elements ----------
@@ -71,6 +71,26 @@ window.Dashboard = (() => {
   }
 
   const none = () => el('p', { class: 'none' }, 'No records');
+
+  function tell(button, keep) {
+    told?.classList.remove('open');
+    button?.classList.add('open');
+    told = button;
+    kept = keep;
+  }
+
+  // A button with a `.description` in it that shows on hover, keyboard focus or press. Pressed a
+  // second time, it closes and stays closed under the pointer or with the focus on it.
+  function describing(props, ...children) {
+    const button = el('button', { type: 'button', ...props,
+      onclick: () => (told === button && kept ? tell(null, false) : tell(button, true)) }, ...children);
+    const byKeyboard = () => button.matches(':focus-visible');
+    button.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse' && told !== button) tell(button, false); });
+    button.addEventListener('pointerleave', () => { if (told === button && !kept && !byKeyboard()) tell(null, false); });
+    button.addEventListener('focus', () => { if (byKeyboard() && told !== button) tell(button, false); });
+    button.addEventListener('blur', () => { if (told === button) tell(null, false); });
+    return button;
+  }
 
   // ---------- dates ----------
 
@@ -138,6 +158,11 @@ window.Dashboard = (() => {
 
   const rest = ({ left, over, unit }) => [amount(over > 0 ? over : left, unit), over > 0 ? ' over' : ' left'];
 
+  const ofBudget = ({ budget, unit }) => ['of ', amount(budget, unit)];
+
+  const spoken = ({ pct, budget, left, over, unit }) =>
+    `${pct}% of ${budget} ${unit}, ${over > 0 ? `${over} ${unit} over` : `${left} ${unit} left`}`;
+
   // The bar's frame rounds its ends; the first square of it is a circle, so a small amount is a dot.
   function levelBar(row, height) {
     const fill = levelColor(row);
@@ -170,8 +195,9 @@ window.Dashboard = (() => {
   }
 
   // What the budget, or without one what was eaten, is made of. A slice shows its name, calories
-  // and share in the fixed places of the day's own figures while it is pointed at or picked, on
-  // the ring or in the legend. The legend's buttons also say all of it.
+  // and share in the place of the day's own figures while it is pointed at or picked, on the ring
+  // or in the legend. Both have their place all the time, so nothing moves. What is read aloud is
+  // on the ring and on the buttons.
   function caloriesCard({ calories: { whole, total, slices }, totals }, budget) {
     const ofWhole = whole === 'budget' ? 'of budget' : 'of calories eaten';
     const parts = new Map();  // name -> its elements on the ring and in the legend
@@ -180,27 +206,33 @@ window.Dashboard = (() => {
 
     const name = svg('text', { x: 60, y: 39.5, class: 'donut-name' });
     const figure = svg('text', { x: 60, y: 64 });
-    const unit = svg('text', { x: 60, y: 78 });
-    const share = el('strong', {});
-    const about = el('span', {});
-    const dot = svg('circle', { cx: 5, cy: 5, r: 5 });
-    const mark = svg('svg', { width: 10, height: 10, 'aria-hidden': 'true' }, dot);
-    const detail = el('p', { class: 'donut-detail' }, mark, share, ' ', about);
+    const unit = svg('text', { x: 60, y: 78, class: 'donut-unit' }, 'kcal');
+    const share = el('strong', {}, '0%');
+    const sliceDot = el('span', {});
+    const ofSlice = el('p', { 'aria-hidden': 'true' }, sliceDot, el('span', { class: 'donut-share' }, share), el('span', {}, ofWhole));
+    const ofDay = budget && el('p', {},
+      svg('svg', { width: 10, height: 10, 'aria-hidden': 'true' }, svg('circle', { cx: 5, cy: 5, r: 5, fill: levelColor(budget) })),
+      el('span', { class: 'donut-share' }, el('strong', { 'aria-hidden': 'true' }, `${budget.pct}%`), ' ', budget.extra
+        ? describing({ class: 'donut-budget', testid: 'dash-budget',
+          'aria-label': `of ${budget.budget} kcal, ${budget.target} plus ${budget.extra} from exercise` },
+          ofBudget(budget), el('span', { class: 'description' }, `${budget.target} + ${budget.extra} exercise`))
+        : el('span', { class: 'donut-budget', testid: 'dash-budget', 'aria-hidden': 'true' }, ofBudget(budget))),
+      el('span', { 'aria-hidden': 'true' }, rest(budget)));
+    const detail = el('div', { class: 'donut-detail' }, ofDay, ofSlice);
 
     function draw() {
       const slice = slices.find((one) => one.name === (pointed || picked));
       const value = String(slice ? slice.kcal : totals.kcal_eaten);
-      const below = budget && !slice ? `of ${budget.budget} kcal` : 'kcal';
       name.textContent = slice ? SLICES[slice.name] : '';
       figure.textContent = value;
       figure.setAttribute('class', value.length > 4 ? 'donut-figure long' : 'donut-figure');
-      unit.textContent = below;
-      unit.setAttribute('class', below.length > 12 ? 'donut-unit long' : 'donut-unit');
-      share.textContent = slice ? `${slice.pct}%` : budget ? `${budget.pct}%` : '';
-      about.replaceChildren(...(slice ? [ofWhole] : budget ? rest(budget) : []));
-      mark.setAttribute('visibility', slice || budget ? 'visible' : 'hidden');
-      dot.setAttribute('class', slice ? `slice-dot ${slice.name}` : '');
-      dot.setAttribute('fill', budget && !slice ? levelColor(budget) : 'none');
+      if (slice) {
+        if (ofDay?.contains(told)) tell(null, false);
+        share.textContent = `${slice.pct}%`;
+        sliceDot.className = `slice-dot ${slice.name}`;
+      }
+      ofSlice.classList.toggle('away', !slice);
+      ofDay?.classList.toggle('away', Boolean(slice));
       for (const [one, { segment, button }] of parts) {
         segment.classList.toggle('faded', Boolean(slice) && slice.name !== one);
         segment.classList.toggle('picked', slice?.name === one);
@@ -217,7 +249,9 @@ window.Dashboard = (() => {
     };
 
     const ring = svg('svg', { class: 'donut', viewBox: '0 0 120 120', role: 'img',
-      'aria-label': `${totals.kcal_eaten} ${budget ? `of ${budget.budget} ` : ''}kcal eaten` });
+      'aria-label': !budget ? `${totals.kcal_eaten} kcal eaten`
+        : `Calorie budget: ${totals.kcal_eaten} kcal eaten, ${spoken(budget)}`
+          + (budget.extra ? `, ${budget.target} plus ${budget.extra} from exercise` : '') });
     if (!slices.length) ring.append(svg('path', { class: 'slice left', d: arc(0, 1) }));
     const places = segments(slices, total);
     for (const [index, slice] of slices.entries()) {
@@ -238,23 +272,24 @@ window.Dashboard = (() => {
           [...parts.values()].map(({ button }) => button))]));
   }
 
-  // Folded, each target's percentage; open, its amounts too. One button opens and folds it, and
-  // the compact row can be pressed as well.
+  // Folded, how much of each target is used; open, the amounts too. One button opens and folds
+  // it, and the compact row can be pressed as well.
   function targetsCard(rows) {
     if (!rows.length) return null;
     const label = ({ name }) => NUTRIENTS.find(({ key }) => key === name).label;
     const button = el('button', { type: 'button', testid: 'dash-targets-toggle', 'aria-controls': 'dash-target-rows' },
       'Daily targets', svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' },
         svg('path', { d: 'M5 8l5 5 5-5' })));
+    const share = (row) => el('span', { class: 'target-share' },
+      el('span', { class: 'target-pct' }, amount(row.pct, '%')), ' ', el('span', { class: 'target-of' }, ofBudget(row)));
     const compact = el('ul', { class: 'targets-compact' }, rows.map((row) =>
-      el('li', { testid: `dash-target-short-${row.name}` }, el('div', {},
-        el('span', { class: 'target-name' }, label(row)), ' ', el('span', { class: 'target-pct' }, amount(row.pct, '%')),
-        levelBar(row, 8)))));
+      el('li', { testid: `dash-target-short-${row.name}` },
+        el('span', { class: 'sr-only' }, `${label(row)}, ${spoken(row)}`),
+        el('div', { 'aria-hidden': 'true' }, el('span', { class: 'target-name' }, label(row)), ' ', share(row), levelBar(row, 8)))));
     const full = el('ul', { class: 'targets', id: 'dash-target-rows' }, rows.map((row) =>
       el('li', { class: 'target', testid: `dash-target-${row.name}` },
         el('span', { class: 'target-name' }, label(row)), ' ',
-        el('span', { class: 'target-amount' }, el('strong', {}, String(row.eaten)), ' of ', amount(row.budget, row.unit)), ' ',
-        el('span', { class: 'target-pct' }, amount(row.pct, '%')), ' ',
+        el('span', { class: 'target-amount' }, amount(row.eaten, row.unit), ' eaten'), ' ', share(row), ' ',
         el('span', { class: 'target-rest' }, rest(row)), levelBar(row, 12))));
 
     let open = false;
@@ -391,13 +426,6 @@ window.Dashboard = (() => {
       el('span', { class: name }, `${label} `, amount(food[key], unit)))),
   ];
 
-  function tell(row, keep) {
-    told?.classList.remove('open');
-    row?.classList.add('open');
-    told = row;
-    kept = keep;
-  }
-
   // The icon of the type with the distance and minutes; type and own words show on hover, focus or
   // tap. For "other", and without a type that this page knows, the own words stand beside the icon.
   function exerciseRow({ type, name, minutes, distance, distance_unit: unit }) {
@@ -408,17 +436,9 @@ window.Dashboard = (() => {
     if (!known) return [el('span', { class: 'exercise-row' }, icon, el('span', { class: 'entry-name' }, name))];
     const label = type[0].toUpperCase() + type.slice(1);
     const amounts = [distance && amount(distance, unit), minutes && amount(minutes, 'min')].filter(Boolean);
-    // Pressed a second time, it closes and stays closed under the pointer or with the focus on it.
-    const row = el('button', { type: 'button', class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}`,
-      onclick: () => (told === row && kept ? tell(null, false) : tell(row, true)) },
+    return [describing({ class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}` },
       icon, el('span', {}, amounts[0], amounts.length > 1 && ' \u00b7 ', amounts[1]),
-      el('span', { class: 'exercise-detail' }, `${label} \u00b7 ${name}`));
-    const byKeyboard = () => row.matches(':focus-visible');
-    row.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse' && told !== row) tell(row, false); });
-    row.addEventListener('pointerleave', () => { if (told === row && !kept && !byKeyboard()) tell(null, false); });
-    row.addEventListener('focus', () => { if (byKeyboard() && told !== row) tell(row, false); });
-    row.addEventListener('blur', () => { if (told === row) tell(null, false); });
-    return [row];
+      el('span', { class: 'description' }, `${label} \u00b7 ${name}`))];
   }
 
   function summaryCard(summary) {

@@ -64,12 +64,15 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   color of text.
 - Beside the weight, a ring shows the `calories` of the day: what came from protein, fat, carbs and
   anything else, and in gray what is left of the budget. Without a budget, or past it, the whole
-  ring is what was eaten. Its middle says what was eaten and the budget. Hovering over a part or
-  picking it, on the ring or in the legend, shows that part's own calories and share instead. The
-  arcs are drawn from `kcal`; a very small one takes room from the
-  others so that it can be seen.
-- Daily targets has one bar for each nutrient with a target. It is folded to names, percentages and
-  bars until it is opened. The device remembers that (`diet-tracker.targets` in local storage).
+  ring is what was eaten. Its middle says what was eaten. Beside or under it stand the percentage
+  "of" the budget and what is left or over. When exercise added to the budget, hovering, focusing
+  or tapping the budget shows its two parts, `target` and `extra`, in the way of an exercise's
+  description. Hovering over a part of the ring or picking it, there or in the legend, shows that
+  part's own calories and share instead. The arcs are drawn from `kcal`; a very small one takes
+  room from the others so that it can be seen.
+- Daily targets has one bar for each nutrient with a target, and the percentage "of" that target,
+  which is never cut off. Open, it also has what was eaten and what is left or over. The device
+  remembers whether it is open (`diet-tracker.targets` in local storage).
 - Totals has the day's `energy`: resting burn, exercise, both together and Net, each only when
   there is one, and then the nutrients without a target. Net always has its sign, and the same
   color above and below zero.

@@ -301,6 +301,26 @@
 
 .change:hover .change-detail, .change:focus .change-detail { visibility: visible; }
 
+/* Over what stands above its button, so that a finger does not hide it and nothing moves. */
+.description {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.open > .description { visibility: visible; }
+
 /* What was burned and the net, then the nutrients without a target from a new row on. */
 .totals {
   display: grid;
@@ -359,20 +379,44 @@
 
 .donut-unit { font-size: 10.2px; fill: var(--muted); }
 
-.donut-unit.long { font-size: 9px; }
+/* The figures of the day and of a slice, in one place; the taller one gives it its height. */
+.donut-detail { position: relative; display: grid; align-self: end; }
 
-.donut-detail {
+.donut-detail > p {
   display: grid;
+  grid-area: 1 / 1;
   grid-template-columns: 10px minmax(0, 1fr);
-  align-self: end;
-  align-items: center;
+  align-content: start;
   gap: 0 8px;
-  min-height: 58px;
 }
 
-.donut-detail strong { min-height: 32px; font-size: 24px; font-weight: 650; line-height: 32px; }
+.donut-detail > .away { visibility: hidden; }
 
-.donut-detail > span { grid-column: 2; }
+.donut-detail > p > :first-child { margin-top: 0.6875em; }
+
+.donut-detail > p > :last-child { grid-column: 2; }
+
+/* The budget goes under the percentage where it does not fit beside it. */
+.donut-share { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
+
+.donut-detail strong { font-size: 24px; font-weight: 650; line-height: 32px; }
+
+.donut-budget { font-size: 15px; line-height: 26px; color: var(--muted); }
+
+button.donut-budget {
+  margin: -10px;
+  padding: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  outline-offset: -7px;
+  cursor: help;
+}
+
+button.donut-budget > .amount { text-decoration: underline dotted; text-underline-offset: 4px; }
+
+/* On one line, past the edge of a narrow card. */
+.donut-budget .description { bottom: calc(100% + 3px); max-width: calc(100cqw - 24px); }
 
 .donut-legend {
   display: grid;
@@ -401,11 +445,11 @@
 
 .slice-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 
-.slice-dot.protein { background: var(--protein); fill: var(--protein); }
-.slice-dot.fat { background: var(--fat); fill: var(--fat); }
-.slice-dot.carbs { background: var(--carbs); fill: var(--carbs); }
-.slice-dot.other { background: var(--other); fill: var(--other); }
-.slice-dot.left { background: var(--left); fill: var(--left); }
+.slice-dot.protein { background: var(--protein); }
+.slice-dot.fat { background: var(--fat); }
+.slice-dot.carbs { background: var(--carbs); }
+.slice-dot.other { background: var(--other); }
+.slice-dot.left { background: var(--left); }
 
 /* ---------- daily targets ---------- */
 
@@ -451,14 +495,14 @@
 
 .targets, .targets-compact { margin: 0; padding: 0; list-style: none; }
 
-.targets-compact { display: flex; gap: 14px 28px; cursor: pointer; }
+.targets-compact { display: flex; flex-wrap: wrap; gap: 14px 28px; cursor: pointer; }
 
-/* One or two targets keep the size of a row of four. */
-.targets-compact li { container-type: inline-size; flex: 1 1 0; max-width: 260px; }
+/* Equal widths, unless a long target needs more. One or two keep the size of a row of four. */
+.targets-compact li { position: relative; flex: 1 1 0; max-width: 260px; }
 
 .targets-compact li > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto auto;
   gap: 6px;
   align-items: baseline;
 }
@@ -466,6 +510,12 @@
 .targets-compact .target-name { font-size: 14px; font-weight: 400; color: var(--muted); }
 
 .targets-compact .target-pct { font-size: 17px; }
+
+.target-share { display: flex; align-items: baseline; justify-content: end; gap: 4px; white-space: nowrap; }
+
+.target-of { color: var(--muted); }
+
+.targets-compact .target-of { font-size: 14px; }
 
 /* The rows share the columns, so the percentages stand under each other. */
 .targets {
@@ -486,17 +536,15 @@
 
 .target-name { font-weight: 650; }
 
-.target-amount strong { font-size: 18px; font-weight: 650; }
-
-.target-pct { font-size: 20px; font-weight: 650; text-align: right; }
+.target-pct { font-size: 20px; font-weight: 650; }
 
 .target-rest { text-align: right; }
 
-/* In em, so that enlarged text counts as less room. */
-@container (max-width: 6.25em) {
-  .targets-compact li > div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+/* Beside the sidebar or on a phone, name and share stand under each other. */
+@container (max-width: 859.98px) {
+  .targets-compact li > div { grid-template-columns: auto; gap: 1px; }
 
-  .targets-compact .target-pct { text-align: left; }
+  .targets-compact .target-share { justify-content: start; }
 
   .targets-compact .level-bar { margin-top: 5px; }
 }
@@ -560,25 +608,8 @@ button.exercise-row {
 
 .entry:has(> .exercise-row) { position: relative; }
 
-/* In the place of the row above, so that a finger does not hide it and nothing moves. */
-.exercise-detail {
-  position: absolute;
-  z-index: 1;
-  bottom: calc(100% + 5px);
-  left: 0;
-  width: max-content;
-  max-width: 100%;
-  padding: 6px 10px;
-  font-size: 14px;
-  color: var(--bg);
-  background: var(--text);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-  visibility: hidden;
-}
-
-.exercise-row.open .exercise-detail { visibility: visible; }
+/* In the place of the row above. */
+.exercise-row .description { bottom: calc(100% + 5px); }
 
 .summary-text {
   margin-bottom: 6px;
@@ -611,11 +642,16 @@ button.exercise-row {
 
   .target-amount { text-align: right; }
 
-  .target .target-pct { text-align: left; }
+  .target .target-share { justify-content: start; }
 
   .target .level-bar { margin-top: 4px; }
 
   .targets-compact { gap: 12px; }
+
+  /* In every column, so that the bars stay on one line. */
+  .targets-compact .target-share { flex-direction: column; gap: 0; }
+
+  .targets-compact .target-of { font-size: 13px; line-height: 18px; }
 
   /* The ring, under it the figures and the legend, beside the weight. */
   .calories { grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
@@ -646,10 +682,9 @@ button.exercise-row {
 
   .weight-value .unit, .change .unit { font-size: 14px; }
 
-  /* "of calories eaten" stays on one line, so that picking a slice moves nothing. */
-  .donut-detail { gap: 0 6px; }
+  .donut-detail > p { gap: 0 6px; }
 
-  .donut-detail > span { font-size: 13.5px; line-height: 26px; }
+  .donut-detail > p > :last-child, .donut-budget { font-size: 13.5px; line-height: 26px; }
 
   .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
