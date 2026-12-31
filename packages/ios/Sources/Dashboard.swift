@@ -63,30 +63,107 @@ struct Totals: Decodable, Equatable {
     let kcalEaten, kcalBurned, kcalNet, proteinG, fatG, carbsG, fiberG: Double
 }
 
-/// A day against one of its targets, computed by the server.
+/// A day against its calorie budget or one of its targets, computed by the server.
 struct TargetRow: Decodable, Equatable, Identifiable {
     let name, unit: String
-    let target, extra, budget, eaten, pct, left, over, scale: Double
+    let kind: String  // "limit", not to be passed, or "reach"
+    let budget, eaten, pct, left, over: Double
 
     var id: String { name }
     var title: String {
-        ["kcal": "Calories", "protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"][name] ?? name
+        ["kcal": "Calorie budget", "protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"][name] ?? name
     }
-    var ofTarget: String { "of \(figure(target, unit))" }
+    var ofBudget: String { "of \(figure(budget, unit))" }
     var rest: String { over > 0 ? "\(figure(over, unit)) over" : "\(figure(left, unit)) left" }
-    var exercise: String? { extra > 0 ? "Extra from exercise: \(figure(extra, unit))" : nil }
-
     /// The row as VoiceOver reads it.
-    var spoken: String {
-        "\(title): \(figure(eaten)) \(ofTarget), \(figure(pct, "%")), \(rest)." + (exercise.map { " \($0)." } ?? "")
+    var spoken: String { "\(title): \(figure(eaten)) \(ofBudget), \(figure(pct, "%")), \(rest)." }
+    /// How much of the bar is filled.
+    var fraction: Double { min(eaten / budget, 1) }
+}
+
+/// What the day's calories are made of, computed by the server: of the budget, with what is left of it, or of what was eaten.
+struct CalorieParts: Decodable, Equatable {
+    struct Slice: Decodable, Equatable, Identifiable {
+        let name: String  // protein, fat, carbs, other or left
+        let kcal, pct: Double
+
+        var id: String { name }
+        var title: String { name.capitalized }
+    }
+
+    let whole: String  // "budget" or "eaten"
+    let total: Double
+    let slices: [Slice]
+
+    /// "12% of budget"
+    func share(_ slice: Slice) -> String { "\(figure(slice.pct, "%")) of \(whole == "budget" ? "budget" : "calories eaten")" }
+    func spoken(_ slice: Slice) -> String { "\(slice.title), \(figure(slice.kcal, "kcal")), \(share(slice))" }
+
+    /// Where each slice ends on the ring, from 0 to 1. A tiny one is drawn wide enough to see.
+    var ends: [Double] {
+        let widths = slices.map { max($0.kcal / total, 0.015) }, whole = widths.reduce(0, +)
+        return widths.indices.map { widths[...$0].reduce(0, +) / whole }
+    }
+
+    /// The slice at a place on the ring.
+    func slice(at place: Double) -> Slice? { zip(slices, ends).first { place < $1 }?.0 }
+}
+
+/// A color as red, green and blue from 0 to 1.
+struct Tone {
+    let red, green, blue: Double
+
+    init(_ hex: Int) { (red, green, blue) = (Double(hex >> 16) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255) }
+
+    var hex: Int { [red, green, blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) } }
+
+    /// How a budget or target stands: a limit goes from green to red as it is used up, a target to reach from red to green.
+    static func status(_ kind: String, _ fraction: Double, dark: Bool) -> Tone {
+        let green = Tone(dark ? 0x3CB878 : 0x2FA866), yellow = Tone(dark ? 0xE5B93A : 0xE3B01C)
+        let orange = Tone(dark ? 0xF08D45 : 0xEE8130), red = Tone(dark ? 0xE85F55 : 0xDC4A41)
+        let points: [(Double, Tone)] = kind == "reach" ? [(0, red), (0.4, orange), (0.7, yellow), (1, green)]
+            : [(0, green), (0.5, green), (0.75, yellow), (0.9, orange), (1, red)]
+        guard let next = points.firstIndex(where: { fraction < $0.0 }) else { return points.last!.1 }
+        guard next > 0 else { return points[0].1 }
+        let (from, to) = (points[next - 1], points[next])
+        return from.1.mixed(with: to.1, (fraction - from.0) / (to.0 - from.0))
+    }
+
+    /// Between the two in OKLCH, where the colors on the way stay clear.
+    private func mixed(with other: Tone, _ part: Double) -> Tone {
+        let (a, b) = (lch, other.lch)
+        let l = a.l + (b.l - a.l) * part, c = a.c + (b.c - a.c) * part, h = a.h + (b.h - a.h) * part
+        return Tone(l: l, a: c * cos(h), b: c * sin(h))
+    }
+
+    // Björn Ottosson's OKLab, from and to sRGB.
+    private var lch: (l: Double, c: Double, h: Double) {
+        let (r, g, b) = (Self.linear(red), Self.linear(green), Self.linear(blue))
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        let x = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        let y = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, hypot(x, y), atan2(y, x))
+    }
+
+    private init(l: Double, a: Double, b: Double) {
+        let x = pow(l + 0.3963377774 * a + 0.2158037573 * b, 3)
+        let y = pow(l - 0.1055613458 * a - 0.0638541728 * b, 3)
+        let z = pow(l - 0.0894841775 * a - 1.2914855480 * b, 3)
+        red = Self.shown(4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z)
+        green = Self.shown(-1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z)
+        blue = Self.shown(-0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z)
+    }
+
+    private static func linear(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+    private static func shown(_ value: Double) -> Double {
+        let value = min(max(value, 0), 1)
+        return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
     }
 }
 
 struct DayRecords: Decodable, Equatable {
-    struct Split: Decodable, Equatable {
-        let proteinPct, fatPct, carbsPct: Double
-        let proteinKcal, fatKcal, carbsKcal: Double?  // an older server sends only the shares
-    }
     struct Food: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
@@ -110,7 +187,7 @@ struct DayRecords: Decodable, Equatable {
     let date: Day
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
-    let split: Split?
+    let calories: CalorieParts
     let targets: [TargetRow]?  // an older server sends none
     let food: [Food]
     let exercise: [Exercise]
@@ -118,7 +195,19 @@ struct DayRecords: Decodable, Equatable {
     let weightChange: WeightChange?
     let summary: Summary?
 
+    /// Nothing was recorded; there can still be a budget or targets.
     var isEmpty: Bool { !hasRecords && weight == nil && summary == nil }
+
+    var budget: TargetRow? { targets?.first { $0.name == "kcal" } }
+    var nutrientTargets: [TargetRow] { (targets ?? []).filter { $0.name != "kcal" } }
+
+    /// The totals that neither the calories nor a target show already.
+    var otherTotals: [(name: String, text: String)] {
+        let nutrients = [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG),
+                         ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
+        return [("Burned", figure(totals.kcalBurned, "kcal")), ("Net", figure(totals.kcalNet, "kcal"))]
+            + nutrients.filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { ($0.1, figure($0.2, "g")) }
+    }
 
     /// "since Dec 29", with the year when the same date came again in between.
     var weightSince: String? {

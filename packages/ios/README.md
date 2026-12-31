@@ -123,10 +123,16 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 (the last 7 days), Month (the last 30) and Scans. It only reads; records are changed in a chat.
 
 - Every figure is shown as the server sends it. The app does not add, round or convert.
-- Day shows beside the weight how it changed since the last earlier day with one; a tap shows that
-  day. Food and exercise are listed in the order of their times, without the times.
-- On a day with a target, the Daily target card takes the place of Calories by nutrient. Its bars
-  are the server's figures divided by the row's `scale`; under and over a target look the same.
+- Day begins with the calories and the weight side by side; they stack only at the accessibility
+  text sizes. The ring shows the server's `calories`. A tap on a slice or its name below puts its
+  figures in the middle, a tap elsewhere takes them away. A very small slice is drawn wide enough to see.
+- Beside the weight stands how it changed since the last earlier day with one; a tap shows that day.
+- Daily targets is folded until it is tapped. The app remembers the choice on the phone.
+- The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
+  goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
+  carbs have fixed colors that are none of these. The web page uses the same values; change both.
+- Totals leaves out what a card above it shows. Food and exercise are listed in the order of their
+  times, without the times.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
 - "Today" is the day on the phone. Day goes back from there, not forward.

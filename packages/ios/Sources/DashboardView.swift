@@ -1,5 +1,5 @@
-// The dashboard's four views. Order and size follow what matters most: calories, protein and fat first
-// and larger, then carbs and fiber.
+// The dashboard's four views. Order and size follow what matters most: on a day the calories, the weight and
+// the targets, over a period calories, protein and fat, then carbs and fiber.
 import SwiftUI
 
 struct DashboardScreen: View {
@@ -98,47 +98,50 @@ private struct Heading: View {
 
 private struct DayPage: View {
     let day: DayRecords
+    @State private var selected: String?  // a slice of the calories, until something else is tapped
 
     var body: some View {
-        if !day.hasRecords, let targets { TargetCard(rows: targets) }
-        if day.isEmpty { NoRecords() } else {
-            if day.hasRecords { figures } else { NoFoodOrExercise() }
-            if let weight = day.weight { WeightCard(day: day, weight: weight).id(day.date) }
-            if !day.food.isEmpty {
-                Card(title: "Food") {
-                    Rows(items: day.food) { item in
-                        RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail:
-                            [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
-                                .map { "\($0) \(figure($1, "g"))".replacingOccurrences(of: " ", with: "\u{A0}") })
-                    }
+        Group {
+            if day.isEmpty && day.budget == nil && day.nutrientTargets.isEmpty { NoRecords() } else {
+                TopRow {
+                    CaloriesCard(day: day, selected: $selected)
+                    WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
                 }
+                Group { rest }.simultaneousGesture(deselect)
             }
-            if !day.exercise.isEmpty {
-                Card(title: "Exercise") {
-                    Rows(items: day.exercise) { item in
-                        RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail: [])
-                    }
-                }
-            }
-            if let summary = day.summary {
-                Card(title: "Day summary") {
-                    MarkdownView(source: summary.text)
-                    if let date = Date(server: summary.confirmedAt) {
-                        Text("Confirmed \(date.formatted(date: .abbreviated, time: .shortened))").font(.footnote).foregroundStyle(.secondary)
-                    }
+        }
+        .onChange(of: day.date) { selected = nil }
+    }
+
+    private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
+
+    @ViewBuilder private var rest: some View {
+        if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets) }
+        if day.hasRecords { TotalsCard(totals: day.otherTotals) }
+        if !day.food.isEmpty {
+            Card(title: "Food") {
+                Rows(items: day.food) { item in
+                    RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail:
+                        [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
+                            .map { "\($0) \(figure($1, "g"))".replacingOccurrences(of: " ", with: "\u{A0}") })
                 }
             }
         }
-    }
-
-    private var targets: [TargetRow]? { day.targets.flatMap { $0.isEmpty ? nil : $0 } }
-
-    @ViewBuilder private var figures: some View {
-        let totals = day.totals
-        Calories(caption: "Calories eaten", eaten: figure(totals.kcalEaten),
-                 others: [("Burned", figure(totals.kcalBurned, "kcal")), ("Net", figure(totals.kcalNet, "kcal"))])
-        Nutrients(protein: totals.proteinG, fat: totals.fatG, carbs: totals.carbsG, fiber: totals.fiberG)
-        if let targets { TargetCard(rows: targets) } else if let split = day.split { SplitCard(split: split) }
+        if !day.exercise.isEmpty {
+            Card(title: "Exercise") {
+                Rows(items: day.exercise) { item in
+                    RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail: [])
+                }
+            }
+        }
+        if let summary = day.summary {
+            Card(title: "Day summary") {
+                MarkdownView(source: summary.text)
+                if let date = Date(server: summary.confirmedAt) {
+                    Text("Confirmed \(date.formatted(date: .abbreviated, time: .shortened))").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 
@@ -152,7 +155,7 @@ private struct PeriodPage: View {
                 Text("Average per day over \(period.daysWithRecords) \(period.daysWithRecords == 1 ? "day" : "days") with records")
                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                 Calories(caption: "Calories eaten", eaten: figure(averages.kcalEaten),
-                         others: [("Burned", figure(averages.kcalBurned, "kcal"))])
+                         burned: figure(averages.kcalBurned, "kcal"))
                 Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG)
             } else { NoFoodOrExercise() }
             if !period.weight.points.isEmpty { weight }
@@ -221,6 +224,7 @@ private struct Card<Content: View>: View {
     var title: String?
     var detail: String?
     var value: String?
+    var fills = false  // as high as offered
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -236,7 +240,7 @@ private struct Card<Content: View>: View {
             content
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
     }
 }
@@ -288,7 +292,7 @@ private struct Tile: View {
 private struct Calories: View {
     let caption: String
     let eaten: String
-    let others: [(name: String, value: String)]
+    let burned: String
     @ScaledMetric(relativeTo: .largeTitle) private var size = 52
 
     var body: some View {
@@ -302,9 +306,7 @@ private struct Calories: View {
             }
             .accessibilityElement(children: .combine)
             Divider()
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(others, id: \.name) { Tile(name: $0.name, value: $0.value, font: .system(.title2, design: .rounded).weight(.semibold)) }
-            }
+            Tile(name: "Burned", value: burned, font: .system(.title2, design: .rounded).weight(.semibold))
         }
     }
 }
@@ -334,129 +336,348 @@ private struct Nutrients: View {
     }
 }
 
-/// The day against its targets. It looks the same under and over them.
-private struct TargetCard: View {
-    let rows: [TargetRow]
+/// The calories, wider, and the weight side by side and equally high; below each other when the text is very large.
+private struct TopRow<Content: View>: View {
+    @ViewBuilder let content: Content
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(ThreeToTwo())
+        row { content }
+    }
+
+    private struct ThreeToTwo: Layout {
+        private let gap = 12.0
+
+        private func widths(_ whole: CGFloat) -> [CGFloat] { [(whole - gap) * 0.6, (whole - gap) * 0.4] }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let whole = proposal.replacingUnspecifiedDimensions().width
+            let heights = zip(subviews, widths(whole)).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }
+            return CGSize(width: whole, height: heights.max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            var x = bounds.minX
+            for (view, width) in zip(subviews, widths(bounds.width)) {
+                view.place(at: CGPoint(x: x, y: bounds.minY), proposal: .init(width: width, height: bounds.height))
+                x += width + gap
+            }
+        }
+    }
+}
+
+private let ringSize = 164.0
+
+/// What the calories eaten are made of and, with a budget, what is left of it. A tapped slice shows its figures in the middle.
+private struct CaloriesCard: View {
+    let day: DayRecords
+    @Binding var selected: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .largeTitle) private var dot = 8
+
+    var body: some View {
         let large = textSize.isAccessibilitySize
-        Card(title: "Daily target") {
-            VStack(alignment: .leading, spacing: large ? 36 : 20) {
-                ForEach(rows) { row in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(row.title).fontWeight(.medium)
-                            if !large { Spacer(minLength: 12); rest(row) }
-                        }
-                        LineOrStack {
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text(figure(row.eaten)).font(.system(.title2, design: .rounded).weight(.bold))
-                                Text(row.ofTarget).foregroundStyle(.secondary)
+        Card(fills: true) {
+            VStack(spacing: 10) {
+                Text(day.budget?.title ?? "Calories eaten").font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+                Donut(parts: day.calories, selected: $selected, thickness: large ? 34 : 22) { middle }
+                    .frame(maxWidth: large ? 280 : ringSize)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(day.budget?.spoken ?? "Calories eaten, \(figure(day.totals.kcalEaten, "kcal"))")
+                if let budget = day.budget { status(budget).accessibilityHidden(true) }
+                if !day.calories.slices.isEmpty { legend }
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { selected = nil }
+    }
+
+    @ViewBuilder private var middle: some View {
+        let slice = day.calories.slices.first { $0.name == selected }, large = textSize.isAccessibilitySize
+        VStack(spacing: 0) {
+            if let slice {
+                Text(slice.title).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                Text(figure(slice.kcal, "kcal")).font(.system(.title3, design: .rounded).weight(.bold))
+                Text(day.calories.share(slice).replacingOccurrences(of: "of calories", with: "of\ncalories"))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .padding(.horizontal, day.calories.whole == "eaten" ? 10 : 0)  // two lines reach where the ring is narrower
+            } else {
+                Text(figure(day.totals.kcalEaten)).font(.system(.title, design: .rounded).weight(.bold))
+                Text(day.budget?.ofBudget ?? "kcal").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.4).multilineTextAlignment(.center)
+        // What the ring has room for.
+        .dynamicTypeSize(...(slice == nil ? .accessibility3 : large ? .accessibility1 : .xLarge))
+    }
+
+    private func status(_ budget: TargetRow) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { share(budget); left(budget) }
+            VStack(spacing: 2) { share(budget); left(budget) }
+        }
+        .font(.subheadline)
+    }
+
+    private func share(_ budget: TargetRow) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(Color.status(budget)).frame(width: dot + 1, height: dot + 1)
+            Text(figure(budget.pct, "%")).font(.system(.subheadline, design: .rounded).weight(.bold)).lineLimit(1)
+        }
+    }
+
+    private func left(_ budget: TargetRow) -> some View {
+        Text(budget.rest).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
+    }
+
+    private var legend: some View {
+        BalancedLines {
+            ForEach(day.calories.slices) { slice in
+                Button { selected = selected == slice.name ? nil : slice.name } label: {
+                    HStack(spacing: 5) {
+                        Circle().fill(Color.part(slice.name)).frame(width: dot, height: dot)
+                        Text(slice.title).font(.caption).lineLimit(1)
+                            .foregroundStyle(selected == slice.name ? .primary : .secondary)
+                    }
+                    .padding(.vertical, 9).padding(.horizontal, 6).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(day.calories.spoken(slice))
+                .accessibilityAddTraits(selected == slice.name ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, -6)
+    }
+}
+
+/// On as few lines as possible, about equally many on each, in the middle.
+private struct BalancedLines: Layout {
+    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [[(view: LayoutSubview, size: CGSize)]] {
+        let all = subviews.map { (view: $0, size: $0.sizeThatFits(.unspecified)) }
+        func split(_ count: Int) -> [[(view: LayoutSubview, size: CGSize)]] {
+            stride(from: 0, to: all.count, by: count).map { Array(all[$0..<min($0 + count, all.count)]) }
+        }
+        let most = stride(from: all.count, to: 1, by: -1).first { split($0).allSatisfy { self.width($0) <= width } } ?? 1
+        return split((all.count + split(most).count - 1) / split(most).count)
+    }
+
+    private func width(_ line: [(view: LayoutSubview, size: CGSize)]) -> CGFloat { line.map(\.size.width).reduce(0, +) }
+    private func height(_ line: [(view: LayoutSubview, size: CGSize)]) -> CGFloat { line.map(\.size.height).max() ?? 0 }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = lines(proposal.width ?? .infinity, subviews)
+        return CGSize(width: proposal.width ?? lines.map(width).max() ?? 0, height: lines.map(height).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in lines(bounds.width, subviews) {
+            var x = bounds.midX - width(line) / 2
+            for (view, size) in line {
+                view.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+                x += size.width
+            }
+            y += height(line)
+        }
+    }
+}
+
+/// A ring of slices from the top on, gray when there are none, with something in its middle.
+private struct Donut<Middle: View>: View {
+    let parts: CalorieParts
+    @Binding var selected: String?
+    let thickness: CGFloat
+    @ViewBuilder let middle: Middle
+
+    private let growth = RingPiece.growth
+
+    var body: some View {
+        let ends = parts.ends, selected = parts.slices.contains { $0.name == selected } ? selected : nil
+        ZStack {
+            if parts.slices.count < 2 {
+                Circle().inset(by: growth).strokeBorder(Color.part(parts.slices.first?.name ?? "left"), lineWidth: thickness)
+            } else {
+                ForEach(Array(parts.slices.enumerated()), id: \.element.id) { at, slice in
+                    let shape = RingPiece(start: at > 0 ? ends[at - 1] : 0, end: ends[at], thickness: thickness,
+                                      inset: selected == slice.name ? 0 : growth)
+                    // The stroke rounds the corners.
+                    ZStack { shape.fill(); shape.stroke(style: StrokeStyle(lineWidth: 2 * RingPiece.corner, lineJoin: .round)) }
+                        .foregroundStyle(Color.part(slice.name))
+                        .compositingGroup().opacity(selected == nil || selected == slice.name ? 1 : 0.35)
+                }
+            }
+            middle.padding(thickness + growth + 6)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .overlay {
+            GeometryReader { box in
+                Color.clear.contentShape(Rectangle()).gesture(SpatialTapGesture().onEnded { tap in
+                    let x = tap.location.x - box.size.width / 2, y = tap.location.y - box.size.height / 2
+                    let from = hypot(x, y), edge = box.size.width / 2
+                    let place = (atan2(x, -y) / (2 * .pi) + 1).truncatingRemainder(dividingBy: 1)
+                    let hit = from <= edge && from >= edge - growth - thickness - 8 ? parts.slice(at: place)?.name : nil
+                    self.selected = hit == self.selected ? nil : hit
+                })
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: selected)
+    }
+}
+
+/// A slice with an even gap to its neighbours.
+private struct RingPiece: Shape {
+    let start, end: Double
+    let thickness: CGFloat
+    var inset: CGFloat
+    static let corner = 2.5, gap = 2.0, growth = 4.0  // how far a selected slice stands out
+
+    var animatableData: CGFloat { get { inset } set { inset = newValue } }
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outer = min(rect.width, rect.height) / 2 - inset - Self.corner
+        let inner = min(rect.width, rect.height) / 2 - Self.growth - thickness + Self.corner
+        func angles(_ radius: CGFloat) -> (Angle, Angle) {
+            let from = start * 2 * .pi, to = end * 2 * .pi
+            let off = min((Self.corner + Self.gap / 2) / radius, (to - from) / 2 - 0.001)
+            return (.radians(from + off - .pi / 2), .radians(to - off - .pi / 2))
+        }
+        return Path { path in
+            let (a, b) = angles(outer), (c, d) = angles(inner)
+            path.addArc(center: center, radius: outer, startAngle: a, endAngle: b, clockwise: false)
+            path.addArc(center: center, radius: inner, startAngle: d, endAngle: c, clockwise: true)
+            path.closeSubpath()
+        }
+    }
+}
+
+/// The targets for nutrients: a short line for each, or, unfolded, all of their figures.
+private struct TargetsCard: View {
+    let rows: [TargetRow]
+    @AppStorage("showTargets") private var open = false
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        Card {
+            Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Daily targets").font(.headline)
+                        Spacer(minLength: 12)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    if !open { folded }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Daily targets")
+            .accessibilityValue(open ? "Expanded" : "Collapsed. " + rows.map { "\($0.title) \(figure($0.pct, "%"))" }.joined(separator: ", "))
+            .accessibilityAddTraits([.isButton, .isHeader])
+            if open { unfolded.padding(.top, 4) }
+        }
+    }
+
+    @ViewBuilder private var folded: some View {
+        if rows.count == 1, !textSize.isAccessibilitySize {
+            HStack(spacing: 8) {
+                name(rows[0])
+                percentage(rows[0])
+                TargetBar(row: rows[0], height: 8).padding(.leading, 6)
+            }
+        } else {
+            let columns = textSize > .xLarge ? 2 : 4
+            Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+                ForEach(Array(stride(from: 0, to: rows.count, by: columns)), id: \.self) { first in
+                    GridRow {
+                        ForEach(rows[first..<min(first + columns, rows.count)]) { row in
+                            VStack(alignment: .leading, spacing: 3) {
+                                name(row)
+                                percentage(row)
+                                TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
                             }
-                            .lineLimit(1).minimumScaleFactor(0.5)
-                        } value: {
-                            Text(figure(row.pct, "%")).font(.system(.title2, design: .rounded).weight(.bold))
-                        }
-                        if large { rest(row) }
-                        TargetBar(row: row, size: large ? 1.5 : 1)
-                        if let exercise = row.exercise {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                ExercisePiece().frame(width: 18, height: 11)
-                                Text(exercise.replacingOccurrences(of: " kcal", with: "\u{A0}kcal")).font(.footnote).foregroundStyle(.secondary)
-                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .contentShape(.accessibility, Rectangle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(row.spoken)
                 }
             }
         }
     }
 
-    private func rest(_ row: TargetRow) -> some View {
-        Text(row.rest).font(.subheadline).foregroundStyle(.secondary)
+    private func name(_ row: TargetRow) -> some View {
+        Text(row.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+    }
+
+    private func percentage(_ row: TargetRow) -> some View {
+        Text(figure(row.pct, "%")).font(.system(.body, design: .rounded).weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+    }
+
+    private var unfolded: some View {
+        let large = textSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: large ? 32 : 18) {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 7) {
+                    LineOrStack {
+                        Text(row.title).fontWeight(.medium)
+                    } value: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(figure(row.eaten)).font(.system(.title3, design: .rounded).weight(.bold))
+                            Text(row.ofBudget).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                    }
+                    TargetBar(row: row, height: large ? 18 : 12)
+                    LineOrStack {
+                        Text(figure(row.pct, "%")).font(.system(.subheadline, design: .rounded).weight(.bold))
+                    } value: {
+                        Text(row.rest).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.spoken)
+            }
+        }
     }
 }
 
-/// The target in gray, what exercise adds to it hatched, what was eaten as a thinner line over
-/// both, and a mark where the target ends.
+/// How much was eaten of the target; the whole fill has the color of that share.
 private struct TargetBar: View {
     let row: TargetRow
-    let size: CGFloat
+    let height: CGFloat
 
     var body: some View {
-        GeometryReader { box in
-            let width = box.size.width, target = width * row.target / row.scale
-            ZStack(alignment: .leading) {
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Color.target).frame(width: target)
-                    if row.extra > 0 { ExercisePiece().frame(width: width * row.budget / row.scale - target).offset(x: target) }
-                }
-                .frame(width: width, height: 20 * size, alignment: .leading).clipShape(RoundedRectangle(cornerRadius: 4))
-                RoundedRectangle(cornerRadius: 2).fill(Color.accent).frame(width: width * row.eaten / row.scale, height: 9 * size)
-                Rectangle().fill(Color.primary).frame(width: 3 * size).offset(x: min(max(target - 1.5 * size, 0), width - 3 * size))
-            }
-        }
-        .frame(height: 28 * size)
-    }
-}
-
-private struct ExercisePiece: View {
-    var body: some View {
-        Hatch().stroke(Color(.systemGray), lineWidth: 1.5).clipped()
-            .overlay(Rectangle().strokeBorder(Color(.systemGray), lineWidth: 1))
-    }
-
-    private struct Hatch: Shape {
-        func path(in rect: CGRect) -> Path {
-            Path { path in
-                for x in stride(from: rect.minX - rect.height, to: rect.maxX, by: 6) {
-                    path.move(to: CGPoint(x: x, y: rect.maxY))
-                    path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
-                }
-            }
-        }
-    }
-}
-
-/// How much of the calories comes from each nutrient.
-private struct SplitCard: View {
-    let split: DayRecords.Split
-    @ScaledMetric private var shareWidth = 44
-
-    var body: some View {
-        let parts = [("Protein", split.proteinPct, split.proteinKcal, Color.protein), ("Fat", split.fatPct, split.fatKcal, Color.fat),
-                     ("Carbs", split.carbsPct, split.carbsKcal, Color.carbs)]
-        Card(title: "Calories by nutrient") {
+        Capsule().fill(Color.track).frame(height: height).overlay(alignment: .leading) {
             GeometryReader { box in
-                let shown = parts.filter { $0.1 > 0 }
-                let width = box.size.width - 2 * CGFloat(shown.count - 1), whole = shown.map(\.1).reduce(0, +)
-                HStack(spacing: 2) {
-                    ForEach(shown, id: \.0) { Rectangle().fill($0.3).frame(width: width * $0.1 / whole) }
-                }
-            }
-            .frame(height: 14).clipShape(RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(parts, id: \.0) { name, share, kcal, color in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Circle().fill(color).frame(width: 9, height: 9).accessibilityHidden(true)
-                        LineOrStack {
-                            Text(name).foregroundStyle(.secondary)
-                        } value: {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                if let kcal { Text(figure(kcal, "kcal")).fontWeight(.semibold) }
-                                Text(figure(share, "%")).fontWeight(kcal == nil ? .semibold : .regular)
-                                    .frame(minWidth: shareWidth, alignment: .trailing)
-                            }
-                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
+                if row.eaten > 0 {
+                    Capsule().fill(Color.status(row)).frame(width: max(box.size.width * row.fraction, height))
                 }
             }
         }
+    }
+}
+
+/// The day's other totals, two on a line, or all three.
+private struct TotalsCard: View {
+    let totals: [(name: String, text: String)]
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let columns = totals.count == 3 && textSize <= .xLarge ? 3 : 2
+        Card(title: totals.count > 2 ? "Totals" : nil) {
+            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                ForEach(Array(stride(from: 0, to: totals.count, by: columns)), id: \.self) { first in
+                    GridRow { ForEach(totals[first..<min(first + columns, totals.count)], id: \.name) { tile($0) } }
+                }
+            }
+        }
+    }
+
+    private func tile(_ total: (name: String, text: String)) -> some View {
+        Tile(name: total.name, value: total.text, font: .system(.title3, design: .rounded).weight(.semibold))
     }
 }
 
@@ -475,39 +696,46 @@ private struct LineOrStack<Name: View, Value: View>: View {
     }
 }
 
-/// The weight and, beside it, how it changed; a tap shows since when.
+/// The weight and how it changed, level with the figures in the ring; a tap shows since when.
 private struct WeightCard: View {
     let day: DayRecords
-    let weight: DayRecords.Weight
     @State private var showsSince = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Weight").font(.subheadline).foregroundStyle(.secondary)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 14) { figures }
-                    VStack(alignment: .leading, spacing: 8) { figures }
-                }
-                if showsSince, let since = day.weightSince { Text(since).font(.footnote).foregroundStyle(.secondary) }
+        let stacked = textSize.isAccessibilitySize
+        Card(fills: true) {
+            VStack(spacing: 10) {
+                Text("Weight").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: stacked ? .leading : .center, spacing: 10) { figures }
+                    .frame(maxWidth: .infinity, minHeight: stacked ? nil : ringSize, alignment: stacked ? .leading : .center)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture { showsSince.toggle() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.weightSpoken ?? "")
+        .accessibilityLabel(day.weightSpoken ?? "Weight, no weigh-in")
     }
 
     @ViewBuilder private var figures: some View {
-        Text(figure(weight.value, weight.unit)).font(.system(.title, design: .rounded).weight(.bold)).lineLimit(1)
-        if let change = day.weightChange {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Image(systemName: change.symbol)
-                Text(figure(abs(change.value), weight.unit)).lineLimit(1)
+        if let weight = day.weight {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(figure(weight.value)).font(.system(.title, design: .rounded).weight(.bold))
+                Text(weight.unit).font(.subheadline).foregroundStyle(.secondary)
             }
-            .font(.system(.title2, design: .rounded).weight(.bold))
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(Color(.tertiarySystemFill), in: Capsule())
+            .lineLimit(1).minimumScaleFactor(0.5)
+            if let change = day.weightChange {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: change.symbol)
+                    Text(figure(abs(change.value), weight.unit))
+                }
+                .font(.system(.body, design: .rounded).weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+            }
+            if showsSince, let since = day.weightSince { Text(since).font(.footnote).foregroundStyle(.secondary) }
+        } else {
+            Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
@@ -634,10 +862,17 @@ private extension Color {
             return UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         })
     }
-    // Told apart also with the common color vision deficiencies, on a card in either appearance.
-    static let protein = pair(0x257DE0, 0x338CED)
-    static let fat = pair(0xF47230, 0xE76624)
-    static let carbs = pair(0x00B894, 0x00A888)
-    static let trend = protein
-    static let target = pair(0xC7C7CC, 0x636366)
+    // The parts of the calories are told apart also with the common color vision deficiencies.
+    static func part(_ name: String) -> Color { parts[name] ?? .gray }
+    private static let parts = ["protein": pair(0x2955D3, 0x4270E2), "fat": pair(0xB8418C, 0xC54D92), "carbs": pair(0x42ABD8, 0x42ABD8),
+                                "other": pair(0x454853, 0xD3D5DD), "left": pair(0xDCDEE4, 0x3F414B)]
+    static let track = pair(0xE4E6EB, 0x363842)
+    static let trend = pair(0x257DE0, 0x338CED)
+
+    static func status(_ row: TargetRow) -> Color {
+        Color(UIColor {
+            let tone = Tone.status(row.kind, row.fraction, dark: $0.userInterfaceStyle == .dark)
+            return UIColor(red: tone.red, green: tone.green, blue: tone.blue, alpha: 1)
+        })
+    }
 }
