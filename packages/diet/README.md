@@ -7,8 +7,8 @@ API returns.
 
 | Module | Owns |
 | --- | --- |
-| `store.py` | The records file: what may be saved, change, delete, the budget and targets, and the two steps of a day summary |
-| `calc.py` | All arithmetic: sums, what a day's calories are made of, a day against its budget and targets, averages, unit conversion, changes, rounding |
+| `store.py` | The records file: what may be saved, change, delete, the budget and targets, the resting burn, and the two steps of a day summary |
+| `calc.py` | All arithmetic: sums, what a day's calories are made of, a day against its budget and targets, its energy and net, averages, unit conversion, changes, rounding |
 | `views.py` | The answers for a day, a period and the scans, from the records and `calc.py` |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
 | `http.py` | The dashboard's requests |
@@ -31,6 +31,7 @@ and replaces the file whole, so a reader needs no lock.
  "food": [], "exercise": [], "weight": [], "scan": [],         records, in the order created
  "day_summary": [],
  "targets": [],                                                calorie budget and targets, by date
+ "resting": [],                                                resting burn, by date
  "closes": {}}                                                 recaps shown, summary not yet saved
 ```
 
@@ -74,17 +75,41 @@ five from its date until the next entry, and null means none:
   limits say what can be stored, not what is sensible: nothing questions a number.
 - A file saved before they existed has no `targets` key and is read as having none.
 
+### Resting burn
+
+What the person's body burns in a day without exercise, as they stated it. Each entry in `resting`
+says how many calories per day it is from its date until the next entry, and null means none:
+
+```json
+"resting": [{"date": "2026-03-01", "kcal": 1740}, {"date": "2026-03-10", "kcal": 1730}]
+```
+
+- A day's resting burn is that of the last entry dated on or before it. Before the first entry
+  there is none.
+- `set_resting(date, kcal)` takes any date, also one before every other entry, and replaces an
+  entry of the same date. Later entries stay as they are.
+- `delete_resting(date)` takes out an entry that was a mistake, so that the one before it holds on.
+  That differs from null, which ends the resting burn from that day.
+- Nothing computed from it is saved, so a backdated change shows in every past day it covers.
+- `kcal` is whole, more than 0 and at most 100000. It comes from the person only: nothing derives it
+  from a weight, a scan or a target.
+- A file without the key is read as having none.
+
 ### Closing a day
 
 `open_close(date, turn)` notes that a chat turn shows the day's recap. `save_summary(date,
 text, turn)` then saves only from a later turn of the same chat, and only while the day's
-food, exercise and weight records are the ones recapped. Otherwise it raises `CloseRefused`
-with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a summary is never saved
+food, exercise and weight records and its resting burn are the ones recapped. Otherwise it raises
+`CloseRefused` with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a summary is never saved
 in the turn that showed the recap, nor with figures the person has not seen.
 
 The store cannot know whether the person said that the day is over, or agreed to the recap.
 Judging that is the assistant's part, and `assistant.md` says how: it closes a day only when
 told that the day is finished, and recaps again after every correction.
+
+A saved summary is never changed by a later write. Neither its text nor its totals hold the resting
+burn, the total burned or net, so a backdated change cannot make them wrong; the day's own `energy`
+beside it follows the change.
 
 ## Calculation
 
@@ -92,7 +117,15 @@ Clients and the assistant show the figures as they are: they do not add, round o
 The arithmetic is decimal and rounds halves up. Whole numbers are written without a decimal
 point.
 
-- **Net** is calories eaten minus calories burned.
+- **Net** is calories eaten minus the total burned, which is the day's resting burn and its
+  exercise. The whole day's resting burn counts, also today. A day without a food record or without a
+  resting burn has no net. A period's average covers only the days that have one. A half rounds away
+  from zero. The resting burn does not add to the calorie budget.
+- `kcal_burned` in totals, sums and averages, and `extra` of the calorie budget, are **exercise
+  alone**. Only `energy.burned` is the total.
+- `kcal_net` and `estimated.net` in the HTTP answers leave the resting burn out. They are there only
+  for iPhone builds from before `energy`; the tools and `bin/diet records` leave them out, also from
+  saved summaries, where `kcal_net` is still stored.
 - **Split** is each nutrient's share of 4 × protein + 9 × fat + 4 × carbs, in whole percent,
   so the three may add up to 99 or 101. It also gives each nutrient's part of the calories
   eaten, in the same proportion and in whole calories that add up exactly: each part is
@@ -103,7 +136,7 @@ point.
   them in proportion. When they explain less, as with alcohol, each keeps its own and the rest is
   `other`. The parts are whole calories and add up to `total`; `pct` is the whole percent of it.
 - **Budget and targets**: what was eaten is compared with the number the person set and, for
-  calories, the calories burned that day as extra. `pct`, `left` and `over` are all against that
+  calories, that day's exercise as extra. `pct`, `left` and `over` are all against that
   sum. `pct` can pass 100, and one of `left` and `over` is 0.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
@@ -113,8 +146,7 @@ point.
   a mass.
 - **Changes** are the last shown value minus the first, so they agree with what is on screen.
 - **Estimates**: `eaten` is true when any food record counted is an estimate, and covers
-  calories eaten, the nutrients and the split; `burned` likewise for exercise; `net` when
-  either is.
+  calories eaten, the nutrients and the split; `burned` likewise for exercise.
 
 ## The assistant's tools
 
@@ -122,8 +154,10 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` and `split` |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` and `split`, and none with `kcal_net` |
 | `set_targets` | Set, change or, with null, remove the daily calorie budget and targets from today on |
+| `set_resting_burn` | Set the resting burn from today or another day on, or with null none from then on |
+| `delete_resting_burn` | Remove the resting burn entry of a day |
 | `get_latest_weight` | The most recent weight record, for an exercise estimate |
 | `recap_day`, `save_day_summary` | The two steps of closing a day |
 
@@ -135,11 +169,12 @@ point.
   "message"}`. The errors are `not_found` and `close_refused`, which also has `reason`.
 - `close_open` in the answer of a write means that a recap of that day was shown and no
   longer matches the records. Scans are not in a recap, so writing one never sets it. Setting a
-  budget or target does not set it either.
+  budget, target or resting burn does not set it either; a summary is still refused when the day's resting
+  burn is no longer the one recapped.
 
 A change to `tools.py` or `assistant.md` needs live chats on both CLIs besides the tests:
 only a real model shows whether it still logs without asking, repeats the tools' numbers
-unchanged, gives no advice, proposes no budget or target and waits for the confirmation when closing a day.
+unchanged, gives no advice, proposes no budget, target or resting burn and waits for the confirmation when closing a day.
 
 ## Dashboard API
 
@@ -153,6 +188,7 @@ any other path 404 `not_found`. The examples are abbreviated.
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
             "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": true, "net": true}},
+ "energy": {"resting": 1730, "resting_since": "2026-03-10", "exercise": 410, "burned": 2140, "net": -1670},
  "calories": {"whole": "budget", "total": 2210,
               "slices": [{"name": "protein", "kcal": 128, "pct": 6}, {"name": "fat", "kcal": 153, "pct": 7},
                          {"name": "carbs", "kcal": 189, "pct": 9}, {"name": "left", "kcal": 1740, "pct": 79}]},
@@ -170,6 +206,9 @@ any other path 404 `not_found`. The examples are abbreviated.
 
 `split`, `weight` and `summary` are null when there is nothing to show. `has_records` means
 a food or exercise record; a day without one can still have a weight or a summary.
+`energy` has the resting burn that holds on the day and the start date of its entry, exercise, both
+together as `burned`, and `net`. Without a resting burn `resting`, `burned` and `net` are null; `net` also
+is without food. `resting_since` is null only when no entry holds, not when the entry says none.
 `calories` has its slices in the order `protein`, `fat`, `carbs`, `other`, `left`, without those of
 0 kcal; `whole` is `eaten` without a budget or past it. `split` is only for iPhone builds from
 before `calories`; the tools leave it out.
@@ -179,7 +218,7 @@ in the unit of `weight`. It is null when either is missing.
 `targets` has one entry for the calorie budget and one for each target set for that day, in the
 order `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, and is empty when none is set. `kind`
 is fixed by the name: `limit` for calories, fat and carbs, `reach` for protein and fiber. The
-clients color a bar by it. `target` is the number the person set, `extra` the calories burned,
+clients color a bar by it. `target` is the number the person set, `extra` the exercise,
 and `budget` both together.
 
 `/period/{last day YYYY-MM-DD}/{days, 1 to 30}`
@@ -189,17 +228,20 @@ and `budget` both together.
  "per_day": [{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
               "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
               "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
-              "estimated": {"eaten": true, "burned": true, "net": true}}],
+              "estimated": {"eaten": true, "burned": true, "net": true},
+              "energy": {"resting": 1730, "resting_since": "2026-03-10", "exercise": 410, "burned": 2140, "net": -1670}}],
  "sums": {"kcal_eaten": 1120, "kcal_burned": 550, "protein_g": 68.9, "fat_g": 38, "carbs_g": 130.1, "fiber_g": 12.1},
  "averages": {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5, "fat_g": 19, "carbs_g": 65.1, "fiber_g": 6.1},
  "estimated": {"eaten": true, "burned": true, "net": true},
+ "energy": {"net_average": -1670, "net_days": 1},
  "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}],
             "change": -0.5}}
 ```
 
 `per_day` has one entry for every day, oldest first, with zeros for a day without records.
-`averages` is null when no day has records. A period without weight records has a null
-`unit`, no points and a null `change`; `change` needs two points.
+`averages` is null when no day has records.
+`energy` is the average net over the `net_days` days that have one, null without any. A period
+without weight records has a null `unit`, no points and a null `change`; `change` needs two points.
 
 `/scans`
 
@@ -219,7 +261,7 @@ either of them lacks.
 ## Commands
 
 ```bash
-bin/diet records                      # every saved record, budget and target, as JSON
+bin/diet records                      # every saved record, budget, target and resting burn, as JSON
 bin/diet records --date 2026-03-10    # those of one date
 ```
 
