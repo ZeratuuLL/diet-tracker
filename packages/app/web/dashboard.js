@@ -42,6 +42,8 @@ window.Dashboard = (() => {
   let drawn = '';     // which view the body holds
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
+  let told = null;    // the exercise row whose description shows; one at a time
+  let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
 
   // ---------- elements ----------
 
@@ -389,20 +391,34 @@ window.Dashboard = (() => {
       el('span', { class: name }, `${label} `, amount(food[key], unit)))),
   ];
 
+  function tell(row, keep) {
+    told?.classList.remove('open');
+    row?.classList.add('open');
+    told = row;
+    kept = keep;
+  }
+
   // The icon of the type with the distance and minutes; type and own words show on hover, focus or
   // tap. For "other", and without a type that this page knows, the own words stand beside the icon.
   function exerciseRow({ type, name, minutes, distance, distance_unit: unit }) {
     const known = type !== 'other' && Object.hasOwn(EXERCISE_ICONS, type ?? '');
     const icon = svg('svg', { class: 'exercise-icon', viewBox: '0 -960 960 960',
-      role: 'img', 'aria-label': 'Other' },
+      ...(known ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': 'Other' }) },
       svg('path', { d: EXERCISE_ICONS[known ? type : 'other'] }));
     if (!known) return [el('span', { class: 'exercise-row' }, icon, el('span', { class: 'entry-name' }, name))];
     const label = type[0].toUpperCase() + type.slice(1);
     const amounts = [distance && amount(distance, unit), minutes && amount(minutes, 'min')].filter(Boolean);
-    return [el('button', { type: 'button', class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}`,
-      onclick: (event) => event.currentTarget.classList.toggle('open') },
+    // Pressed a second time, it closes and stays closed under the pointer or with the focus on it.
+    const row = el('button', { type: 'button', class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}`,
+      onclick: () => (told === row && kept ? tell(null, false) : tell(row, true)) },
       icon, el('span', {}, amounts[0], amounts.length > 1 && ' \u00b7 ', amounts[1]),
-      el('span', { class: 'exercise-detail' }, `${label} \u00b7 ${name}`))];
+      el('span', { class: 'exercise-detail' }, `${label} \u00b7 ${name}`));
+    const byKeyboard = () => row.matches(':focus-visible');
+    row.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse' && told !== row) tell(row, false); });
+    row.addEventListener('pointerleave', () => { if (told === row && !kept && !byKeyboard()) tell(null, false); });
+    row.addEventListener('focus', () => { if (byKeyboard() && told !== row) tell(row, false); });
+    row.addEventListener('blur', () => { if (told === row) tell(null, false); });
+    return [row];
   }
 
   function summaryCard(summary) {
@@ -587,8 +603,10 @@ window.Dashboard = (() => {
   // On the way down: Safari on iPhone sends no click for what cannot be clicked.
   const letGo = ({ target }) => {
     if (!target.closest('[data-slice]')) unpick?.();
-    for (const row of page.content.querySelectorAll('.exercise-row.open')) if (!row.contains(target)) row.classList.remove('open');
+    if (!told?.contains(target)) tell(null, false);
   };
+
+  const escape = ({ key }) => { if (key === 'Escape') tell(null, false); };
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 
@@ -619,6 +637,7 @@ window.Dashboard = (() => {
       el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), range), body);
     document.addEventListener('visibilitychange', comeBack);
     document.addEventListener('pointerdown', letGo);
+    document.addEventListener('keydown', escape);
     refresh();
   }
 
@@ -628,6 +647,7 @@ window.Dashboard = (() => {
     resizes.disconnect();
     document.removeEventListener('visibilitychange', comeBack);
     document.removeEventListener('pointerdown', letGo);
+    document.removeEventListener('keydown', escape);
     page.container.replaceChildren();
     page = null;
     drawn = '';

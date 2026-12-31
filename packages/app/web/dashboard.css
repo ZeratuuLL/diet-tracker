@@ -578,12 +578,7 @@ button.exercise-row {
   visibility: hidden;
 }
 
-.exercise-row.open .exercise-detail, .exercise-row:focus-visible .exercise-detail { visibility: visible; }
-
-/* Not on a touch screen, where a tapped row would stay hovered after it is closed. */
-@media (hover: hover) {
-  .exercise-row:hover .exercise-detail { visibility: visible; }
-}
+.exercise-row.open .exercise-detail { visibility: visible; }
 
 .summary-text {
   margin-bottom: 6px;

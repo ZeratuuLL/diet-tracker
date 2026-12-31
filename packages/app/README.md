@@ -58,7 +58,8 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   with shows on hover, tap or focus. Food and exercise are listed in the order of their times,
   without the times.
 - An exercise is an icon for its `type`, then its distance and minutes. Hovering, focusing or
-  tapping shows the type and the person's own words over the row above. For `other`, no type or a
+  tapping shows the type and the person's own words over the row above, for one row at a time.
+  Pressing the row again or Escape closes it, even under the pointer. For `other`, no type or a
   type without an icon, the own words stand beside the icon of `other` instead. All icons have the
   color of text.
 - Beside the weight, a ring shows the `calories` of the day: what came from protein, fat, carbs and
