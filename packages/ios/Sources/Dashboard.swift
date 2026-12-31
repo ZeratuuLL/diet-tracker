@@ -188,7 +188,7 @@ struct DayRecords: Decodable, Equatable {
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
     let calories: CalorieParts
-    let targets: [TargetRow]?  // an older server sends none
+    let targets: [TargetRow]
     let food: [Food]
     let exercise: [Exercise]
     let weight: Weight?
@@ -198,8 +198,8 @@ struct DayRecords: Decodable, Equatable {
     /// Nothing was recorded; there can still be a budget or targets.
     var isEmpty: Bool { !hasRecords && weight == nil && summary == nil }
 
-    var budget: TargetRow? { targets?.first { $0.name == "kcal" } }
-    var nutrientTargets: [TargetRow] { (targets ?? []).filter { $0.name != "kcal" } }
+    var budget: TargetRow? { targets.first { $0.name == "kcal" } }
+    var nutrientTargets: [TargetRow] { targets.filter { $0.name != "kcal" } }
 
     /// The totals that neither the calories nor a target show already.
     var otherTotals: [(name: String, text: String)] {

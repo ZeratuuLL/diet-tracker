@@ -4,6 +4,7 @@ import SwiftUI
 
 struct DashboardScreen: View {
     @State private var model: DashboardModel
+    @State private var selected: String?  // a slice of the day's calories, until anything else is tapped
     @Environment(\.scenePhase) private var phase
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
@@ -20,7 +21,7 @@ struct DashboardScreen: View {
                         if model.answer == nil { Button("Try again") { Task { await model.load() } }.buttonStyle(.borderedProminent) }
                     }
                     switch model.answer {
-                    case .day(let day): DayPage(day: day)
+                    case .day(let day): DayPage(day: day, selected: $selected)
                     case .period(let period): PeriodPage(period: period)
                     case .scans(let scans): ScansPage(records: scans)
                     case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
@@ -31,6 +32,9 @@ struct DashboardScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color(.systemGroupedBackground))
+            // What a slice, its name or a button does not take, also beside and below the cards.
+            .contentShape(Rectangle())
+            .onTapGesture { selected = nil }
             // In a task of its own: redrawing during the pull would cancel the read.
             .refreshable { await Task { await model.load() }.value }
             .navigationBarTitleDisplayMode(.inline)
@@ -43,6 +47,7 @@ struct DashboardScreen: View {
                 }
             }
         }
+        .onChange(of: model.request) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
             if phase == .active { await model.load() }
@@ -98,21 +103,19 @@ private struct Heading: View {
 
 private struct DayPage: View {
     let day: DayRecords
-    @State private var selected: String?  // a slice of the calories, until something else is tapped
+    @Binding var selected: String?
 
     var body: some View {
-        Group {
-            if day.isEmpty && day.budget == nil && day.nutrientTargets.isEmpty { NoRecords() } else {
-                TopRow {
-                    CaloriesCard(day: day, selected: $selected)
-                    WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
-                }
-                Group { rest }.simultaneousGesture(deselect)
+        if day.isEmpty && day.targets.isEmpty { NoRecords() } else {
+            TopRow {
+                CaloriesCard(day: day, selected: $selected)
+                WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
             }
+            Group { rest }.simultaneousGesture(deselect)
         }
-        .onChange(of: day.date) { selected = nil }
     }
 
+    /// For the cards that also do something of their own with a tap; the page has the same for all else.
     private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
 
     @ViewBuilder private var rest: some View {
@@ -390,8 +393,6 @@ private struct CaloriesCard: View {
                 if !day.calories.slices.isEmpty { legend }
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { selected = nil }
     }
 
     @ViewBuilder private var middle: some View {
