@@ -54,13 +54,23 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
 - Day shows how the weight changed since the last earlier day with one: an arrow up or down, or a
   level mark, and the size without its sign, in one color for both directions. The day compared
-  with shows on hover, tap or focus. Calories by nutrient always gives both the calories and their
-  share. Food and exercise are listed in the order of their times, without the times.
-- On a day with a target, the Daily target card takes the place of Calories by nutrient. A row's bar
-  is drawn from the row's figures over its `scale`: the target in gray with a mark at its end, a
-  hatched piece after it for the calories burned, and what was eaten over both in one color, the
-  same under and over the target. Every figure is also in the row's text.
-- Calories, protein and fat come first and larger, then carbs and fiber.
+  with shows on hover, tap or focus. Food and exercise are listed in the order of their times,
+  without the times.
+- Beside the weight, a ring shows the `calories` of the day: what came from protein, fat, carbs and
+  anything else, and in gray what is left of the budget. Without a budget, or past it, the whole
+  ring is what was eaten. Its middle says what was eaten and the budget. Hovering over a part or
+  picking it, on the ring or in the legend, shows that part's own calories and share instead. The
+  arcs are drawn from `kcal`; a small one is widened so that it can be seen.
+- Daily targets has one bar for each nutrient with a target. It is folded to names, percentages and
+  bars until it is opened. The device remembers that (`diet-tracker.targets` in local storage).
+- Totals has only what is not shown above it: burned, net and the nutrients without a target.
+- A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
+  `--other`, `--left`). They are told apart with color blindness too, so check a changed one
+  against the others. The iPhone app uses the same values.
+- The color of a bar, and of the dot beside the calories' percentage, says how much is used:
+  `levelColor` blends the `--level-…` colors in OKLCH between the points in `LEVELS`, by the row's
+  `kind`. The percentage always stands beside it.
+- In Week and Month, calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.
 - A day without food or exercise is a blank row and counts in no average. Its weight and summary

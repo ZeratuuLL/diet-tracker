@@ -23,7 +23,13 @@ window.Dashboard = (() => {
     { key: 'fiber_g', name: 'fiber', label: 'Fiber', unit: 'g' },
   ];
   const NUTRIENTS = FIGURES.filter((figure) => figure.unit === 'g');
-  const SPLIT = [['protein', 'Protein'], ['fat', 'Fat'], ['carbs', 'Carbs']];
+  const SLICES = { protein: 'Protein', fat: 'Fat', carbs: 'Carbs', other: 'Other', left: 'Left' };
+  // The color of an amount by how much of its budget or target is used: green is good, red is bad.
+  const LEVELS = {
+    limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
+    reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
+  };
+  const TARGETS_KEY = 'diet-tracker.targets';  // 'open' or 'folded', on this device only
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
   const SCAN_COLUMNS = [SCAN_MASSES[0], ['body_fat_pct', 'Body fat'], ...SCAN_MASSES.slice(1)];
@@ -35,6 +41,7 @@ window.Dashboard = (() => {
   let latest = 0;     // the last read begun; an answer to an earlier one is dropped
   let drawn = '';     // which view the body holds
   let resizes = null; // redraws the charts at their new width
+  let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
 
   // ---------- elements ----------
 
@@ -99,63 +106,153 @@ window.Dashboard = (() => {
         el('dt', {}, label), el('dd', {}, amount(values[key], unit)))));
   }
 
-  function splitCard(split) {
-    if (!split) return null;
-    const bar = svg('svg', { class: 'split-bar', width: '100%', height: 10, 'aria-hidden': 'true' });
-    const total = SPLIT.reduce((sum, [name]) => sum + split[`${name}_pct`], 0);  // 99 to 101, only to fill the bar
-    let at = 0;
-    const edges = [];
-    for (const [name] of SPLIT) {
-      const width = split[`${name}_pct`] * 100 / total;
-      if (!width) continue;
-      bar.append(svg('rect', { class: `fill ${name}`, x: `${at}%`, width: `${width}%`, height: 10 }));
-      if (at) edges.push(svg('line', { class: 'gap', x1: `${at}%`, x2: `${at}%`, y1: 0, y2: 10 }));
-      at += width;
+  // Of a day, what the cards above do not show already.
+  function totalsCard(totals, targets) {
+    const above = new Set(['kcal_eaten', ...targets.map(({ name }) => name)]);
+    return card('Totals', { testid: 'dash-totals' }, el('dl', { class: 'totals' },
+      FIGURES.filter(({ key }) => !above.has(key)).map(({ key, name, label, unit }) =>
+        el('div', { testid: `dash-${name}` }, el('dt', {}, label), el('dd', {}, amount(totals[key], unit))))));
+  }
+
+  // ---------- calorie budget and daily targets ----------
+
+  const used = ({ eaten, budget }) => Math.min(eaten / budget, 1);
+
+  function levelColor(row) {
+    const at = used(row);
+    const levels = LEVELS[row.kind];
+    const next = Math.max(1, levels.findIndex(([end]) => at <= end));
+    const [[start, from], [end, to]] = [levels[next - 1], levels[next]];
+    return `color-mix(in oklch, var(--level-${to}) ${100 * (at - start) / (end - start)}%, var(--level-${from}))`;
+  }
+
+  const rest = ({ left, over, unit }) => [amount(over > 0 ? over : left, unit), over > 0 ? ' over' : ' left'];
+
+  // The bar's frame rounds its ends; the first square of it is a circle, so a small amount is a dot.
+  function levelBar(row, height) {
+    const fill = levelColor(row);
+    return svg('svg', { class: 'level-bar', width: '100%', height, 'aria-hidden': 'true' }, row.eaten > 0 && [
+      svg('rect', { fill, width: height, height, rx: height / 2 }),
+      svg('rect', { fill, width: `${100 * used(row)}%`, height, rx: height / 2 })]);
+  }
+
+  // A ring segment between two shares of the whole, clockwise from the top.
+  function arc(from, to) {
+    const spot = (share) => `${60 + 48 * Math.sin(2 * Math.PI * share)} ${60 - 48 * Math.cos(2 * Math.PI * share)}`;
+    const turn = (end) => `A48 48 0 0 1 ${spot(end)}`;
+    return `M${spot(from)}${turn((from + to) / 2)}${turn(to)}`;
+  }
+
+  // What the budget, or without one what was eaten, is made of. A slice shows its name, calories
+  // and share in the fixed places of the day's own figures while it is pointed at or picked, on
+  // the ring or in the legend. The legend's buttons also say all of it.
+  function caloriesCard({ calories: { whole, total, slices }, totals }, budget) {
+    const ofWhole = whole === 'budget' ? 'of budget' : 'of calories eaten';
+    const parts = new Map();  // name -> its elements on the ring and in the legend
+    let picked = null;
+    let pointed = null;
+
+    const name = svg('text', { x: 60, y: 39.5, class: 'donut-name' });
+    const figure = svg('text', { x: 60, y: 64 });
+    const unit = svg('text', { x: 60, y: 78 });
+    const share = el('strong', {});
+    const about = el('span', {});
+    const dot = svg('circle', { cx: 5, cy: 5, r: 5 });
+    const mark = svg('svg', { width: 10, height: 10, 'aria-hidden': 'true' }, dot);
+    const detail = el('p', { class: 'donut-detail' }, mark, share, ' ', about);
+
+    function draw() {
+      const slice = slices.find((one) => one.name === (pointed || picked));
+      const value = String(slice ? slice.kcal : totals.kcal_eaten);
+      const below = budget && !slice ? `of ${budget.budget} kcal` : 'kcal';
+      name.textContent = slice ? SLICES[slice.name] : '';
+      figure.textContent = value;
+      figure.setAttribute('class', value.length > 4 ? 'donut-figure long' : 'donut-figure');
+      unit.textContent = below;
+      unit.setAttribute('class', below.length > 12 ? 'donut-unit long' : 'donut-unit');
+      share.textContent = slice ? `${slice.pct}%` : budget ? `${budget.pct}%` : '';
+      about.replaceChildren(...(slice ? [ofWhole] : budget ? rest(budget) : []));
+      mark.setAttribute('visibility', slice || budget ? 'visible' : 'hidden');
+      dot.setAttribute('class', slice ? `slice-dot ${slice.name}` : '');
+      dot.setAttribute('fill', budget && !slice ? levelColor(budget) : 'none');
+      for (const [one, { segment, button }] of parts) {
+        segment.classList.toggle('faded', Boolean(slice) && slice.name !== one);
+        segment.classList.toggle('picked', slice?.name === one);
+        button.setAttribute('aria-pressed', String(picked === one));
+        button.classList.toggle('picked', slice?.name === one);
+      }
     }
-    bar.append(...edges);
-    return card('Calories by nutrient', { testid: 'dash-split' }, bar,
-      el('dl', { class: 'split-legend' }, SPLIT.map(([name, label]) =>
-        el('div', {}, el('dt', {}, el('span', { class: `swatch ${name}` }), label),
-          el('dd', {}, amount(split[`${name}_kcal`], 'kcal'), ' ', amount(split[`${name}_pct`], '%'))))));
+
+    const watch = (node, one) => {
+      node.addEventListener('click', () => { picked = picked === one ? null : one; draw(); });
+      node.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') { pointed = one; draw(); } });
+      node.addEventListener('pointerleave', () => { pointed = null; draw(); });
+      return node;
+    };
+
+    const ring = svg('svg', { class: 'donut', viewBox: '0 0 120 120', role: 'img',
+      'aria-label': `${totals.kcal_eaten} ${budget ? `of ${budget.budget} ` : ''}kcal eaten` });
+    if (!slices.length) ring.append(svg('path', { class: 'slice left', d: arc(0, 1) }));
+    let from = 0;
+    for (const slice of slices) {
+      const to = from + slice.kcal / total;
+      // A gap between two slices; a tiny one keeps a visible width.
+      const half = slices.length > 1 ? Math.max((to - from) / 2 - 0.004, 0.003) : 0.5;
+      const middle = (from + to) / 2;
+      const segment = watch(svg('path', { class: `slice ${slice.name}`, 'data-slice': slice.name,
+        d: arc(middle - half, middle + half) }), slice.name);
+      const button = watch(el('button', { type: 'button', testid: `dash-slice-${slice.name}`, 'data-slice': slice.name,
+        'aria-label': `${SLICES[slice.name]}: ${slice.kcal} kcal, ${slice.pct}% ${ofWhole}` },
+        el('span', { class: `slice-dot ${slice.name}` }), SLICES[slice.name]), slice.name);
+      parts.set(slice.name, { segment, button });
+      ring.append(segment);
+      from = to;
+    }
+    ring.append(name, figure, unit);
+    draw();
+    unpick = () => { if (picked) { picked = null; draw(); } };
+    return card(budget ? 'Calorie budget' : 'Calories eaten', { testid: 'dash-calories' },
+      el('div', { class: budget ? 'calories' : 'calories free' }, ring, detail,
+        slices.length > 0 && el('div', { class: 'donut-legend', role: 'group', 'aria-label': 'Calories by part' },
+          [...parts.values()].map(({ button }) => button))));
   }
 
-  // ---------- daily targets ----------
+  // Folded, each target's percentage; open, its amounts too. One button opens and folds it, and
+  // the compact row can be pressed as well.
+  function targetsCard(rows) {
+    if (!rows.length) return null;
+    const label = ({ name }) => NUTRIENTS.find(({ key }) => key === name).label;
+    const button = el('button', { type: 'button', testid: 'dash-targets-toggle', 'aria-controls': 'dash-target-rows' },
+      'Daily targets', svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' },
+        svg('path', { d: 'M5 8l5 5 5-5' })));
+    const compact = el('ul', { class: 'targets-compact' }, rows.map((row) =>
+      el('li', { testid: `dash-target-short-${row.name}` }, el('div', {},
+        el('span', { class: 'target-name' }, label(row)), ' ', el('span', { class: 'target-pct' }, amount(row.pct, '%')),
+        levelBar(row, 8)))));
+    const full = el('ul', { class: 'targets', id: 'dash-target-rows' }, rows.map((row) =>
+      el('li', { class: 'target', testid: `dash-target-${row.name}` },
+        el('span', { class: 'target-name' }, label(row)), ' ',
+        el('span', { class: 'target-amount' }, el('strong', {}, String(row.eaten)), ' of ', amount(row.budget, row.unit)), ' ',
+        el('span', { class: 'target-pct' }, amount(row.pct, '%')), ' ',
+        el('span', { class: 'target-rest' }, rest(row)), levelBar(row, 12))));
 
-  // The gray target from the left edge, after it a hatched piece for the calories burned, and
-  // over both, thinner, what was eaten. `scale` is the amount at the full width, so nothing is
-  // cut off, and the mark shows where the target ends even under the color.
-  function targetBar({ target, extra, budget, eaten, scale }) {
-    const at = (value) => `${100 * value / scale}%`;
-    const mark = (style) => svg('line', { class: style, x1: at(target), x2: at(target), y1: 0, y2: 24 });
-    return svg('svg', { class: 'target-bar', width: '100%', height: 24, 'aria-hidden': 'true' },
-      svg('rect', { class: 'target-reference', width: at(target), y: 3, height: 18 }),
-      extra > 0 && [hatch(), svg('rect', { class: 'target-extra', fill: 'url(#target-hatch)',
-        x: at(target), width: at(budget - target), y: 3.5, height: 17 })],
-      eaten > 0 && svg('rect', { class: 'target-eaten', width: at(eaten), y: 7, height: 10 }),
-      mark('target-edge'), mark('target-mark'));
+    let open = false;
+    try { open = localStorage.getItem(TARGETS_KEY) === 'open'; } catch { /* storage unavailable */ }
+    const draw = () => {
+      button.setAttribute('aria-expanded', String(open));
+      compact.hidden = open;
+      full.hidden = !open;
+    };
+    const toggle = () => {
+      open = !open;
+      try { localStorage.setItem(TARGETS_KEY, open ? 'open' : 'folded'); } catch { /* storage unavailable */ }
+      draw();
+    };
+    button.addEventListener('click', toggle);
+    compact.addEventListener('click', toggle);
+    draw();
+    return el('section', { class: 'card targets-card', testid: 'dash-targets' }, el('h3', {}, button), compact, full);
   }
-
-  const hatch = () => svg('pattern', { id: 'target-hatch', width: 5, height: 5, patternUnits: 'userSpaceOnUse',
-    patternTransform: 'rotate(45)' }, svg('line', { class: 'target-hatch', y2: 5 }));
-
-  // The same look under and over a target: the figures say which, without a verdict.
-  function targetRow(row) {
-    const { name, unit, target, extra, eaten, pct, left, over } = row;
-    const label = name === 'kcal' ? 'Calories' : NUTRIENTS.find(({ key }) => key === name).label;
-    return el('li', { class: 'target', testid: `dash-target-${name}` },
-      el('span', { class: 'target-name' }, label), ' ',
-      el('span', { class: 'target-amount' }, el('strong', {}, String(eaten)), ' of ', amount(target, unit)), ' ',
-      el('span', { class: 'target-pct' }, amount(pct, '%')), ' ',
-      el('span', { class: 'target-rest' }, amount(over > 0 ? over : left, unit), over > 0 ? ' over' : ' left'), ' ',
-      targetBar(row),
-      extra > 0 && el('span', { class: 'target-note' },
-        svg('svg', { width: 18, height: 12, 'aria-hidden': 'true' },
-          svg('rect', { class: 'target-extra', fill: 'url(#target-hatch)', x: 0.5, y: 0.5, width: 17, height: 11 })),
-        el('span', {}, 'Extra from exercise: ', amount(extra, unit))));
-  }
-
-  const targetCard = (rows) => card('Daily target', { testid: 'dash-targets' },
-    el('ul', { class: 'targets' }, rows.map(targetRow)));
 
   // ---------- line chart ----------
 
@@ -296,21 +393,21 @@ window.Dashboard = (() => {
   }
 
   function drawDay(day) {
-    const targets = day.targets?.length ? targetCard(day.targets) : null;
-    if (!day.has_records && !day.weight && !day.summary) return [targets, none()];
-    const weight = card('Weight', { testid: 'dash-weight' },
-      day.weight ? el('div', { class: 'weight' },
-        el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)) : none());
-    const summary = day.summary && summaryCard(day.summary);
-    if (!day.has_records) return [targets, card('Food and exercise', {}, none()), weight, summary];
-    const split = targets ? null : splitCard(day.split);
+    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [none()];
+    const budget = day.targets.find(({ name }) => name === 'kcal');
+    const targets = day.targets.filter((row) => row !== budget);
+    const weight = card('Weight', { testid: 'dash-weight' }, el('div', { class: 'weight' }, day.weight
+      ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)]
+      : el('p', { class: 'none' }, 'No weigh-in')));
     return [
-      card('Totals', {}, figures(day.totals)),
-      targets,
-      split ? el('div', { class: 'pair' }, split, weight) : weight,
-      entries('Food', 'dash-food', day.food, nutrients),
-      entries('Exercise', 'dash-exercise', day.exercise),
-      summary,
+      el('div', { class: 'top' }, caloriesCard(day, budget), weight),
+      targetsCard(targets),
+      ...(day.has_records ? [
+        totalsCard(day.totals, targets),
+        entries('Food', 'dash-food', day.food, nutrients),
+        entries('Exercise', 'dash-exercise', day.exercise),
+      ] : [card('Food and exercise', {}, none())]),
+      day.summary && summaryCard(day.summary),
     ];
   }
 
@@ -422,6 +519,7 @@ window.Dashboard = (() => {
       const data = await read(tab === 'day' ? `day/${date}` : tab === 'scans' ? 'scans' : `period/${now}/${PERIODS[tab]}`);
       if (token !== latest) return;
       resizes.disconnect();
+      unpick = null;
       nodes = tab === 'day' ? drawDay(data) : tab === 'scans' ? drawScans(data) : drawPeriod(data);
     } catch (error) {
       if (token !== latest) return;
@@ -446,6 +544,9 @@ window.Dashboard = (() => {
   }
 
   const step = (days) => go({ date: moved(view.date || today(), days) });
+
+  // On the way down: Safari on iPhone sends no click for what cannot be clicked.
+  const letGo = (event) => { if (!event.target.closest('[data-slice]')) unpick?.(); };
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 
@@ -475,6 +576,7 @@ window.Dashboard = (() => {
     container.replaceChildren(
       el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), range), body);
     document.addEventListener('visibilitychange', comeBack);
+    document.addEventListener('pointerdown', letGo);
     refresh();
   }
 
@@ -483,9 +585,11 @@ window.Dashboard = (() => {
     latest += 1;
     resizes.disconnect();
     document.removeEventListener('visibilitychange', comeBack);
+    document.removeEventListener('pointerdown', letGo);
     page.container.replaceChildren();
     page = null;
     drawn = '';
+    unpick = null;
   }
 
   return { show, hide };
