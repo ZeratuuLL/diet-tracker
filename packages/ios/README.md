@@ -125,6 +125,8 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Every figure is shown as the server sends it. The app does not add, round or convert.
 - Day shows beside the weight how it changed since the last earlier day with one; a tap shows that
   day. Food and exercise are listed in the order of their times, without the times.
+- On a day with a target, the Daily target card takes the place of Calories by nutrient. Its bars
+  are the server's figures divided by the row's `scale`; under and over a target look the same.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
 - "Today" is the day on the phone. Day goes back from there, not forward.

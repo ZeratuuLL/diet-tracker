@@ -300,7 +300,7 @@ let dayBody = """
 {"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": false, "net": true}},
- "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40, "protein_kcal": 127, "fat_kcal": 155, "carbs_kcal": 188},
+ "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40, "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
  "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
            "carbs_g": 1.1, "fiber_g": 0, "estimated": true, "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
  "exercise": [{"id": "e1", "kind": "exercise", "date": "2026-03-10", "time": "07:00", "name": "a run", "kcal": 410, "estimated": false,
@@ -310,7 +310,7 @@ let dayBody = """
 """
 let eaten = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.utf8))
 check(eaten.totals.kcalNet == 60 && eaten.totals.proteinG == 33.9
-      && eaten.split == .init(proteinPct: 27, fatPct: 33, carbsPct: 40, proteinKcal: 127, fatKcal: 155, carbsKcal: 188), "a day's totals and split")
+      && eaten.split == .init(proteinPct: 27, fatPct: 33, carbsPct: 40, proteinKcal: 128, fatKcal: 153, carbsKcal: 189), "a day's totals and split")
 let shares = try AgentAPI.decoder.decode(DayRecords.Split.self, from: Data(#"{"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40}"#.utf8))
 check(shares.fatPct == 33 && shares.fatKcal == nil, "a split without calories")
 check(eaten.food[0].fatG == 10.6 && eaten.exercise[0].kcal == 410, "its records")
@@ -332,6 +332,20 @@ check(try ["-0.5", "0.4", "0"].map { try weighed($0, "2026-03-09").weightChange?
 check(try weighed("1", "2025-12-30").weightSince == "since \(on("2025-12-30"))"
       && weighed("1", "2025-03-10").weightSince == "since \(on("2025-03-10", year: true))", "with a year only from a year back")
 check(eaten.weightChange == nil && eaten.weightSpoken == "Weight, 82.4 kg", "no weight change, also from a server that sends none")
+
+let againstTargets = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"food\": [", with: """
+"targets": [
+  {"name": "kcal", "unit": "kcal", "target": 1800, "extra": 399, "budget": 2199, "eaten": 1306, "pct": 73, "left": 893, "over": 0, "scale": 2199, "estimated": true},
+  {"name": "protein_g", "unit": "g", "target": 120, "extra": 0, "budget": 120, "eaten": 64.5, "pct": 54, "left": 55.5, "over": 0, "scale": 120, "estimated": true},
+  {"name": "fat_g", "unit": "g", "target": 60, "extra": 0, "budget": 60, "eaten": 63.9, "pct": 107, "left": 0, "over": 3.9, "scale": 63.9, "estimated": true},
+  {"name": "fiber_g", "unit": "g", "target": 28, "extra": 0, "budget": 28, "eaten": 28, "pct": 100, "left": 0, "over": 0, "scale": 28, "estimated": true}],
+ "food": [
+""").utf8)).targets ?? []
+check(againstTargets.map(\.spoken) == [
+    "Calories: 1306 of 1800 kcal, 73%, 893 kcal left. Extra from exercise: 399 kcal.",
+    "Protein: 64.5 of 120 g, 54%, 55.5 g left.", "Fat: 63.9 of 60 g, 107%, 3.9 g over.", "Fiber: 28 of 28 g, 100%, 0 g left."], "a day against its targets")
+check(againstTargets.map(\.exercise) == ["Extra from exercise: 399 kcal", nil, nil, nil], "extra only from exercise")
+check(eaten.targets == nil && eaten.totals.kcalEaten == 470, "a day from a server without targets")
 
 let week = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
 {"start": "2026-03-09", "end": "2026-03-10", "days": 2, "days_with_records": 1,
