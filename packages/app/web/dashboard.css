@@ -533,7 +533,7 @@
 .entry-details .protein, .entry-details .fat { color: var(--text); }
 
 /* One color for every type: the shape says which it is. */
-.exercise {
+.exercise-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -541,12 +541,12 @@
 }
 
 /* Text of no width, for the calories to stand on one line with, whether an amount follows or not. */
-.exercise::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
+.exercise-row::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
 
 .exercise-icon { flex: none; width: 1.75em; height: 1.75em; margin: -0.125em; fill: currentColor; }
 
 /* The height of the whole row, for a finger. */
-button.exercise {
+button.exercise-row {
   margin: -10px 0;
   padding: 10px 0;
   font-size: inherit;
@@ -558,7 +558,7 @@ button.exercise {
   cursor: help;
 }
 
-.entry:has(> .exercise) { position: relative; }
+.entry:has(> .exercise-row) { position: relative; }
 
 /* In the place of the row above, so that a finger does not hide it and nothing moves. */
 .exercise-detail {
@@ -578,12 +578,7 @@ button.exercise {
   visibility: hidden;
 }
 
-.exercise.open .exercise-detail, .exercise:focus-visible .exercise-detail { visibility: visible; }
-
-/* Not on a touch screen, where a tapped row would stay hovered after it is closed. */
-@media (hover: hover) {
-  .exercise:hover .exercise-detail { visibility: visible; }
-}
+.exercise-row.open .exercise-detail { visibility: visible; }
 
 .summary-text {
   margin-bottom: 6px;
@@ -668,9 +663,9 @@ button.exercise {
 
   .targets-compact li:only-child { grid-column: 1 / -1; }
 
-  .entry:has(> .exercise) { grid-template-columns: minmax(0, 1fr); }
+  .entry:has(> .exercise-row) { grid-template-columns: minmax(0, 1fr); }
 
-  .exercise + .amount { justify-self: end; }
+  .exercise-row + .amount { justify-self: end; }
 }
 
 /* ---------- line charts ---------- */
