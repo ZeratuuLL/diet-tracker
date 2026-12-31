@@ -51,20 +51,20 @@ class Calc(unittest.TestCase):
         self.assertIsNone(calc.split(totals))
         self.assertIsNone(calc.averages(totals, 0))
 
-    def test_a_day_against_a_target(self):
-        for name, arguments, budget, pct, left, over, scale in (
-                ("under", (1800, 1306, 399), 2199, 73, 893, 0, 2199),
-                ("inside the extra", (1206, 1306, 399), 1605, 108, 299, 0, 1605),
-                ("past the budget", (1206, 1705, 399), 1605, 141, 0, 100, 1705),
-                ("at the budget", (1206, 1605, 399), 1605, 133, 0, 0, 1605),
-                ("nothing eaten", (30, 0), 30, 0, 30, 0, 30),
-                ("grams", (120, 64.5), 120, 54, 55.5, 0, 120),
-                ("a gram over", (10, 38.9), 10, 389, 0, 28.9, 38.9),
-                ("half a percent", (200, 1), 200, 1, 199, 0, 200)):
+    def test_a_day_against_a_budget(self):
+        for name, arguments, budget, pct, left, over in (
+                ("under", (1800, 1306, 399), 2199, 59, 893, 0),
+                ("inside the extra", (1206, 1306, 399), 1605, 81, 299, 0),
+                ("past the budget", (1206, 1705, 399), 1605, 106, 0, 100),
+                ("at the budget", (1206, 1605, 399), 1605, 100, 0, 0),
+                ("nothing eaten", (30, 0), 30, 0, 30, 0),
+                ("grams", (120, 64.5), 120, 54, 55.5, 0),
+                ("a gram over", (10, 38.9), 10, 389, 0, 28.9),
+                ("half a percent", (200, 1), 200, 1, 199, 0)):
             with self.subTest(name):
                 row = calc.against(*arguments)
                 self.assertEqual(row, {"target": arguments[0], "eaten": arguments[1], "extra": (*arguments, 0)[2],
-                                       "budget": budget, "pct": pct, "left": left, "over": over, "scale": scale})
+                                       "budget": budget, "pct": pct, "left": left, "over": over})
                 self.assertNotIn(".0", str(row))
 
     def test_estimate_flags(self):

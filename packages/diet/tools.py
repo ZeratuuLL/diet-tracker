@@ -68,8 +68,9 @@ _CHANGES["description"] = ("Only the fields to change, with their new values. Wh
 _TARGET_NAMES = {"kcal": "calories (kcal)", "protein_g": "protein in grams", "fat_g": "fat in grams",
                  "carbs_g": "carbohydrates in grams", "fiber_g": "fiber in grams"}
 _TARGETS = {name: {"type": ["number", "null"],
-                   "description": f"Daily target for {_TARGET_NAMES[name]}, as the person stated it. Null removes it; "
-                                  "leave it out to keep it as it is."} for name in TARGETS}
+                   "description": f"Daily {'budget' if name == 'kcal' else 'target'} for {_TARGET_NAMES[name]}, as the "
+                                  "person stated it. Null removes it; leave it out to keep it as it is."}
+            for name in TARGETS}
 
 _CLOSE_OPEN = "If the result has close_open, a recap shown for that day is out of date."
 
@@ -107,7 +108,8 @@ DEFINITIONS: list[dict] = [
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_net is eaten minus "
           "burned), the split of calories between protein, fat and carbs, the saved day summary if there is one and, "
-          "for each daily target set for that day, what was eaten against it and what is left or over.",
+          "in targets, what was eaten of that day's calorie budget and of each target, with the percentage and what "
+          "is left or over.",
           _DAY, read_only=True),
     _tool("get_period", "Period totals",
           f"Totals for each of the last 1 to {views.MOST_DAYS} days up to a last day, their sums, the averages per day "
@@ -125,9 +127,10 @@ DEFINITIONS: list[dict] = [
            "to_date": {"type": "string", "description": "Leave out scans after this date, YYYY-MM-DD."}}, read_only=True),
     _tool("get_latest_weight", "Latest weight",
           "The most recent body-weight record of any day, or null when none was ever saved.", {}, read_only=True),
-    _tool("set_targets", "Set targets",
-          "Set, change or remove the person's own daily targets, only as they asked. It counts from today; earlier days "
-          "keep what they had. Returns all the targets from today, null where none is set.", _TARGETS),
+    _tool("set_targets", "Set budget and targets",
+          "Set, change or remove the person's own daily calorie budget and daily targets for protein, fat, carbs and "
+          "fiber, only as they asked. It counts from today; earlier days keep what they had. Returns all five from "
+          "today, null where none is set.", _TARGETS),
     _tool("recap_day", "Day recap",
           "Start closing a day after the person has said they are finished with it. Returns the day's records and "
           "totals, to show the person for checking. Call it again after any correction.", _DAY),

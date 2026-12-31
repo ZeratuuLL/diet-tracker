@@ -8,8 +8,8 @@ A day summary needs two chat turns: ``open_close`` when a recap is shown, then
 ``save_summary`` in a later turn of the same chat, with the day's records unchanged.
 The store cannot know whether the person confirmed; the assistant judges that.
 
-Daily targets are entries by date. Each holds from its day until the next entry, so a
-change never alters how an earlier day looks.
+The calorie budget and the daily targets are entries by date in ``targets``. Each holds from
+its day until the next entry, so a change never alters how an earlier day looks.
 """
 import hashlib
 import json
@@ -28,7 +28,7 @@ from ..paths import private_dir, write_private
 KINDS = ("food", "exercise", "weight", "scan")
 MASSES = ("total_mass", "fat_mass", "lean_mass", "bone_mineral_content", "visceral_fat")
 MEASURES = ("total_mass", "body_fat_pct", *MASSES[1:])   # of a scan
-TARGETS = ("kcal", *calc.NUTRIENTS)   # what can have a daily target
+TARGETS = ("kcal", *calc.NUTRIENTS)   # the calorie budget and the daily targets
 _MOST = 100_000   # no single amount comes near it; more is a slip
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -171,7 +171,7 @@ def _target(changes: dict, name: str) -> int | float | None:
         return None
     value = _amount(changes, name, calc.WHOLE if name == "kcal" else calc.TENTH)
     if not value:
-        raise Invalid(name, f"{name} must be more than 0; null removes the target.")
+        raise Invalid(name, f"{name} must be more than 0; null removes it.")
     return value
 
 
@@ -272,9 +272,9 @@ class Records:
             return summary
 
     def set_targets(self, date: str, changes: dict) -> dict:
-        """Set daily targets from ``date`` on, null removing one; returns that day's entry.
+        """Set the calorie budget and targets from ``date`` on, null removing one; returns that day's entry.
 
-        A target not in ``changes`` keeps the value in force that day. The entry replaces one of the same date.
+        One not in ``changes`` keeps the value in force that day. The entry replaces one of the same date.
         """
         day = valid_date(date)
         checked = {name: _target(changes, name) for name in TARGETS if name in changes}

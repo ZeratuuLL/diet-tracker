@@ -9,6 +9,7 @@ from . import calc
 from .store import MASSES, MEASURES, TARGETS, Invalid, on_day, targets_on, valid_date
 
 MOST_DAYS = 30
+_TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
 
 
 def _clock(record: dict) -> tuple:
@@ -48,13 +49,13 @@ def weight_change(document: dict, day: str) -> dict | None:
 
 
 def _targets(document: dict, day: str, totals: dict) -> list[dict]:
-    """The day against each target set for it. Calories burned add to the calorie target only."""
+    """The day against its calorie budget and targets. Calories burned add to the budget only."""
     entry, rows = targets_on(document, day) or {}, []
     for name in TARGETS:
         if entry.get(name) is None:
             continue
         kcal = name == "kcal"
-        rows.append({"name": name, "unit": "kcal" if kcal else "g",
+        rows.append({"name": name, "unit": "kcal" if kcal else "g", "kind": "reach" if name in _TO_REACH else "limit",
                      **calc.against(entry[name], totals["kcal_eaten" if kcal else name],
                                     totals["kcal_burned"] if kcal else 0),
                      "estimated": totals["estimated"]["net" if kcal else "eaten"]})

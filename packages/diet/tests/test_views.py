@@ -109,10 +109,10 @@ class Example(Views):
         self.records.set_targets("2026-03-08", {"kcal": 600, "fiber_g": 30})
         self.records.set_targets("2026-03-10", {"protein_g": 30, "fiber_g": None})
         self.assertEqual(self.get("day/2026-03-10"), {**before, "targets": [
-            {"name": "kcal", "unit": "kcal", "target": 600, "extra": 410, "budget": 1010, "eaten": 470, "pct": 78,
-             "left": 540, "over": 0, "scale": 1010, "estimated": True},
-            {"name": "protein_g", "unit": "g", "target": 30, "extra": 0, "budget": 30, "eaten": 33.9, "pct": 113,
-             "left": 0, "over": 3.9, "scale": 33.9, "estimated": True}]})
+            {"name": "kcal", "unit": "kcal", "kind": "limit", "target": 600, "extra": 410, "budget": 1010,
+             "eaten": 470, "pct": 47, "left": 540, "over": 0, "estimated": True},
+            {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
+             "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "estimated": True}]})
         self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in self.get("day/2026-03-09")["targets"]],
                          [("kcal", 650, 90), ("fiber_g", 4, 26)])
         self.assertEqual([(row["eaten"], row["extra"], row["left"], row["estimated"])
@@ -121,7 +121,9 @@ class Example(Views):
         self.records.set_targets("2026-03-11", {name: None for name in TARGETS})
         self.assertEqual(self.get("day/2026-03-11")["targets"], [])
         self.records.set_targets("2026-03-11", {name: 100 for name in reversed(TARGETS)})
-        self.assertEqual([row["name"] for row in self.get("day/2026-03-11")["targets"]], list(TARGETS))
+        self.assertEqual([(row["name"], row["kind"]) for row in self.get("day/2026-03-11")["targets"]],
+                         [("kcal", "limit"), ("protein_g", "reach"), ("fat_g", "limit"), ("carbs_g", "limit"),
+                          ("fiber_g", "reach")])
 
     def test_records_command(self):
         self.records.set_targets("2026-03-09", {"kcal": 2000})
