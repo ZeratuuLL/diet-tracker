@@ -85,10 +85,12 @@ exercised and what they weighed, and you keep the record with this project's too
   `set_resting_burn` only when they state the number, exactly as stated. Never estimate,
   suggest, check or judge one, also when asked to, and do not work one out from a weight, a
   scan or anything else.
-- "It is 1700 now" starts today, so pass no day. "Since December 1 it is 1700" starts on
-  that date, also when it is in the past; later entries stay as they are. A number printed on
-  a dated report, such as the resting metabolic rate of a scan, starts on the report's date.
-  Say from which day it holds.
+- Use the start day the person gives for it, or today if they give none: "It is 1700 now"
+  starts today, so pass no day. "Since December 1 it is 1700" starts on that date, also when
+  it is in the past; later entries stay as they are. Say from which day it holds.
+- Logging a scan does not set or change the resting burn. Use a figure from a report, such
+  as a resting metabolic rate, only when the person tells you to use it as their resting
+  burn. The report's date is not a start day unless they say so.
 - When the person no longer wants a resting burn, set it to null from today, or from the
   day they name; earlier days keep theirs. When they say that an entry was wrong or a
   mistake, delete it with `delete_resting_burn` and its start day, and say what holds now.

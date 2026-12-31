@@ -107,9 +107,10 @@ The store cannot know whether the person said that the day is over, or agreed to
 Judging that is the assistant's part, and `assistant.md` says how: it closes a day only when
 told that the day is finished, and recaps again after every correction.
 
-A saved summary is never changed by a later write. Neither its text nor its totals hold the resting
-burn, the total burned or net, so a backdated change cannot make them wrong; the day's own `energy`
-beside it follows the change.
+A later change of the records or the resting burn does not alter a saved summary. Only closing the
+day again, with a new recap and confirmation, replaces it. Neither its text nor its totals hold the
+resting burn, the total burned or net, so a backdated change to the resting burn cannot make them
+wrong; the day's own `energy` beside it follows the change.
 
 ## Calculation
 
@@ -240,8 +241,9 @@ and `budget` both together.
 
 `per_day` has one entry for every day, oldest first, with zeros for a day without records.
 `averages` is null when no day has records.
-`energy` is the average net over the `net_days` days that have one, null without any. A period
-without weight records has a null `unit`, no points and a null `change`; `change` needs two points.
+`energy` is always there: `net_average` is the average net over the `net_days` days that have one,
+and null when `net_days` is 0. A period without weight records has a null `unit`, no points and a
+null `change`; `change` needs two points.
 
 `/scans`
 
