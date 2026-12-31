@@ -304,7 +304,8 @@ let dayBody = """
  "calories": {"whole": "budget", "total": 2199, "slices": [
    {"name": "protein", "kcal": 128, "pct": 6}, {"name": "fat", "kcal": 150, "pct": 7}, {"name": "carbs", "kcal": 189, "pct": 9},
    {"name": "other", "kcal": 3, "pct": 0}, {"name": "left", "kcal": 1729, "pct": 79}]},
- "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
+ "energy": {"resting": 1733, "resting_since": "2026-03-07", "exercise": 410, "burned": 2143, "net": -1673},
+ "targets": [], "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
            "carbs_g": 1.1, "fiber_g": 0, "estimated": true, "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
  "exercise": [{"id": "e1", "kind": "exercise", "date": "2026-03-10", "time": "07:00", "name": "a run", "kcal": 410, "estimated": false,
                "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
@@ -312,7 +313,7 @@ let dayBody = """
  "summary": {"text": "A good day.", "totals": {"kcal_eaten": 470}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 """
 let eaten = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.utf8))
-check(eaten.totals.kcalNet == 60 && eaten.totals.proteinG == 33.9, "a day's totals")
+check(eaten.totals.kcalEaten == 470 && eaten.totals.proteinG == 33.9, "a day's totals")
 let parts = eaten.calories
 check(parts.slices.map(parts.spoken) == ["Protein, 128 kcal, 6% of budget", "Fat, 150 kcal, 7% of budget", "Carbs, 189 kcal, 9% of budget",
                                          "Other, 3 kcal, 0% of budget", "Left, 1729 kcal, 79% of budget"], "what its calories are made of")
@@ -323,9 +324,10 @@ check(ate.spoken(ate.slices[0]) == "Fat, 200 kcal, 100% of calories eaten", "wit
 check(eaten.food[0].fatG == 10.6 && eaten.exercise[0].kcal == 410, "its records")
 check(eaten.weight == .init(value: 82.4, unit: "kg") && eaten.summary?.text == "A good day.", "its weight and summary")
 
+let noEnergy = #""energy": {"resting": null, "resting_since": null, "exercise": 0, "burned": null, "net": null}"#
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
 func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
 }
 check(try quietDay("null").isEmpty && !quietDay(#"{"value": 180, "unit": "lb"}"#).isEmpty, "a day with only a weight is not empty")
 func weighed(_ value: String, _ since: String) throws -> DayRecords {
@@ -341,7 +343,7 @@ check(try weighed("1", "2025-12-30").weightSince == "since \(on("2025-12-30"))"
 check(eaten.weightChange == nil && eaten.weightSpoken == "Weight, 82.4 kg", "no weight change, also from a server that sends none")
 
 func against(_ rows: String) throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"food\": [", with: "\"targets\": [\(rows)], \"food\": [").utf8))
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"targets\": [\(rows)").utf8))
 }
 let measured = try against("""
   {"name": "kcal", "unit": "kcal", "kind": "limit", "target": 1800, "extra": 399, "budget": 2199, "eaten": 1306, "pct": 59, "left": 893, "over": 0, "estimated": true},
@@ -351,8 +353,19 @@ let measured = try against("""
 check(measured.budget?.spoken == "Calorie budget: 1306 of 2199 kcal, 59%, 893 kcal left."
       && measured.nutrientTargets.map(\.spoken) == ["Protein: 60 of 120 g, 50%, 60 g left.", "Fat: 63.9 of 60 g, 107%, 3.9 g over."], "a day against its budget and targets")
 check(measured.nutrientTargets.map(\.fraction) == [0.5, 1], "a bar is never more than full")
-check(measured.otherTotals.map(\.name) == ["Burned", "Net", "Carbs", "Fiber"], "the totals leave out what has a target")
-check(eaten.targets == nil && eaten.budget == nil && eaten.otherTotals.map(\.text) == ["410 kcal", "60 kcal", "33.9 g", "18 g", "50.1 g", "8.1 g"], "a day without targets")
+check(measured.otherNutrients.map(\.name) == ["Carbs", "Fiber"], "the totals leave out what has a target")
+check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients.map(\.text) == ["33.9 g", "18 g", "50.1 g", "8.1 g"], "a day without targets")
+
+check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "a net has its sign")
+check(eaten.energyTotals.map(\.name) == ["Resting", "Exercise", "Total burned", "Net"]
+      && eaten.energyTotals.map(\.text) == ["1733 kcal", "410 kcal", "2143 kcal", "\u{2212}1673 kcal"], "what a day burned, and its net")
+func resting(_ energy: String) throws -> DayRecords {
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": true, "totals": {\#(nothing)}, "calories": {"whole": "eaten", "total": 0, "slices": []}, "energy": \#(energy), "targets": [], "food": [], "exercise": []}"#.utf8))
+}
+let foodless = try resting(#"{"resting": 1700, "resting_since": "2026-03-10", "exercise": 410, "burned": 2110, "net": null}"#)
+check(foodless.energyTotals.map(\.name) == ["Resting", "Exercise", "Total burned"], "no net without food")
+let unknown = try resting(#"{"resting": null, "resting_since": null, "exercise": 410, "burned": null, "net": null}"#)
+check(unknown.energyTotals.map(\.text) == ["410 kcal"], "without a resting burn only the exercise")
 
 // Compared with the browser's color-mix in OKLCH, which the web page uses.
 func status(_ kind: String, _ fractions: [Double], dark: Bool = false) -> [Int] { fractions.map { Tone.status(kind, $0, dark: dark).hex } }
@@ -363,18 +376,20 @@ check(status("limit", [0, 0.6, 1], dark: true) == [0x3CB878, 0x8DBD53, 0xE85F55]
 
 let week = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
 {"start": "2026-03-09", "end": "2026-03-10", "days": 2, "days_with_records": 1,
- "per_day": [{"date": "2026-03-09", "weekday": "Monday", "has_records": false, \(nothing)},
+ "per_day": [{"date": "2026-03-09", "weekday": "Monday", "has_records": false, \(nothing), \(noEnergy)},
              {"date": "2026-03-10", "weekday": "Tuesday", "has_records": true, "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9,
-              "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1, "estimated": {"eaten": true, "burned": true, "net": true}}],
+              "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1, "estimated": {"eaten": true, "burned": true, "net": true},
+              "energy": {"resting": 1700, "resting_since": "2026-03-10", "exercise": 410, "burned": 2110, "net": -1640}}],
  "sums": {}, "averages": {"kcal_eaten": 470, "kcal_burned": 410, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1},
  "estimated": {"eaten": true, "burned": true, "net": true},
  "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}], "change": -0.5}}
 """.utf8))
 check(week.perDay.map(\.date.iso) == ["2026-03-09", "2026-03-10"] && week.perDay.map(\.hasRecords) == [false, true]
       && week.perDay[1].totals.fiberG == 8.1 && week.averages?.fatG == 18 && week.daysWithRecords == 1, "a period's days and averages")
+check(week.perDay.map(\.energy.net) == [nil, -1640] && week.perDay[1].energy.exercise == 410, "its days' exercise and net")
 check(week.weight.points.map(\.value) == [82.9, 82.4] && week.weight.change == -0.5, "its weight trend")
 let emptyPeriod = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
-{"start": "2026-03-10", "end": "2026-03-10", "days": 1, "days_with_records": 0, "per_day": [{"date": "2026-03-10", "has_records": false, \(nothing)}],
+{"start": "2026-03-10", "end": "2026-03-10", "days": 1, "days_with_records": 0, "per_day": [{"date": "2026-03-10", "has_records": false, \(nothing), \(noEnergy)}],
  "averages": null, "estimated": {"eaten": false, "burned": false, "net": false}, "weight": {"unit": null, "points": [], "change": null}}
 """.utf8))
 check(emptyPeriod.isEmpty && !week.isEmpty, "a period without records")

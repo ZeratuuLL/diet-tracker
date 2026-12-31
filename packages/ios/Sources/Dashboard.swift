@@ -59,8 +59,20 @@ func figure(_ value: Double, _ unit: String = "") -> String {
     return number + (unit.isEmpty || unit == "%" ? unit : " " + unit)
 }
 
+/// The same with its sign: "+120 kcal", or "−826 kcal" with a minus as wide as the plus.
+func signed(_ value: Double, _ unit: String = "") -> String {
+    (value < 0 ? "\u{2212}" : value > 0 ? "+" : "") + figure(abs(value), unit)
+}
+
 struct Totals: Decodable, Equatable {
-    let kcalEaten, kcalBurned, kcalNet, proteinG, fatG, carbsG, fiberG: Double
+    let kcalEaten, proteinG, fatG, carbsG, fiberG: Double
+}
+
+/// What a day's body and exercise burned, and eaten minus both, computed by the server.
+struct Energy: Decodable, Equatable {
+    let resting: Double?
+    let exercise: Double
+    let burned, net: Double?  // no net without food or without a resting burn
 }
 
 /// A day against its calorie budget or one of its targets, computed by the server.
@@ -188,7 +200,8 @@ struct DayRecords: Decodable, Equatable {
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
     let calories: CalorieParts
-    let targets: [TargetRow]?  // an older server sends none
+    let energy: Energy
+    let targets: [TargetRow]
     let food: [Food]
     let exercise: [Exercise]
     let weight: Weight?
@@ -198,15 +211,21 @@ struct DayRecords: Decodable, Equatable {
     /// Nothing was recorded; there can still be a budget or targets.
     var isEmpty: Bool { !hasRecords && weight == nil && summary == nil }
 
-    var budget: TargetRow? { targets?.first { $0.name == "kcal" } }
-    var nutrientTargets: [TargetRow] { (targets ?? []).filter { $0.name != "kcal" } }
+    var budget: TargetRow? { targets.first { $0.name == "kcal" } }
+    var nutrientTargets: [TargetRow] { targets.filter { $0.name != "kcal" } }
 
-    /// The totals that neither the calories nor a target show already.
-    var otherTotals: [(name: String, text: String)] {
-        let nutrients = [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG),
-                         ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
-        return [("Burned", figure(totals.kcalBurned, "kcal")), ("Net", figure(totals.kcalNet, "kcal"))]
-            + nutrients.filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { ($0.1, figure($0.2, "g")) }
+    typealias Named = (name: String, text: String)
+
+    /// Those that there are.
+    var energyTotals: [Named] {
+        [energy.resting.map { ("Resting", figure($0, "kcal")) }, ("Exercise", figure(energy.exercise, "kcal")),
+         energy.burned.map { ("Total burned", figure($0, "kcal")) }, energy.net.map { ("Net", signed($0, "kcal")) }].compactMap { $0 }
+    }
+
+    /// The nutrients that have no target, which would show them already.
+    var otherNutrients: [Named] {
+        [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG), ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
+            .filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { ($0.1, figure($0.2, "g")) }
     }
 
     /// "since Dec 29", with the year when the same date came again in between.
@@ -233,12 +252,14 @@ struct PeriodRecords: Decodable, Equatable {
         let date: Day
         let hasRecords: Bool
         let totals: Totals
+        let energy: Energy
 
-        private enum Keys: CodingKey { case date, hasRecords }
+        private enum Keys: CodingKey { case date, hasRecords, energy }
         init(from decoder: Decoder) throws {
             let own = try decoder.container(keyedBy: Keys.self)
             date = try own.decode(Day.self, forKey: .date)
             hasRecords = try own.decode(Bool.self, forKey: .hasRecords)
+            energy = try own.decode(Energy.self, forKey: .energy)
             totals = try Totals(from: decoder)  // beside them, not nested
         }
     }
