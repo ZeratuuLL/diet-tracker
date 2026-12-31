@@ -38,6 +38,15 @@ def _shown_weight(document: dict, day: str) -> dict | None:
     return {"value": calc.mass(weights[-1]["value"], weights[-1]["unit"], unit), "unit": unit}
 
 
+def weight_change(document: dict, day: str) -> dict | None:
+    """From the shown weight of the last earlier day with one to that of ``day``; None without both."""
+    shown = _shown_weight(document, day)
+    since = max((record["date"] for record in document["weight"] if record["date"] < day), default=None)
+    if shown is None or since is None:
+        return None
+    return {"value": calc.change(_shown_weight(document, since)["value"], shown["value"]), "since": since}
+
+
 def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)

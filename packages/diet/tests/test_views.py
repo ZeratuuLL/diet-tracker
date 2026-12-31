@@ -51,7 +51,8 @@ class Example(Views):
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
             "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
             "food": saved["food"][:3], "exercise": saved["exercise"][:1],
-            "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None})
+            "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
+            "weight_change": {"value": -0.5, "since": "2026-03-09"}})
         self.assertEqual([r["name"] for r in saved["food"][:3]], ["two boiled eggs", "a banana", "a protein bar"])
 
     def test_periods(self):
@@ -116,7 +117,8 @@ class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
             "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING, "split": None,
-            "food": [], "exercise": [], "weight": None, "weights": [], "summary": None})
+            "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
+            "weight_change": None})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
                                               **NOTHING})
@@ -150,6 +152,26 @@ class Edges(Views):
                                                    {"date": "2026-03-10", "value": 180}], "change": -1})
         self.records.add_many("weight", [{"date": "2026-03-11", "time": None, "value": 82, "unit": "kg"}])
         self.assertEqual(self.get("day/2026-03-10")["weight"], {"value": 81.6, "unit": "kg"})
+
+    def test_weight_change_since_the_last_earlier_day_with_a_weight(self):
+        def weight(day, value, unit="kg", time=None):
+            return {"date": f"2026-03-{day}", "time": time, "value": value, "unit": unit}
+        for name, weights, expected in (
+                ("the day before", [weight("09", 82.9), weight("10", 82.4)], {"value": -0.5, "since": "2026-03-09"}),
+                ("several days back", [weight("01", 84), weight("06", 82), weight("10", 82.4)],
+                 {"value": 0.4, "since": "2026-03-06"}),
+                ("none that day", [weight("09", 82.9), weight("11", 82.4)], None),
+                ("no earlier one", [weight("10", 82.4), weight("11", 82)], None),
+                ("several in a day", [weight("09", 83, time="21:00"), weight("09", 82, time="07:00"),
+                                      weight("10", 81, time="20:00"), weight("10", 82.5, time="06:00")],
+                 {"value": -2, "since": "2026-03-09"}),
+                ("equal", [weight("09", 82.4), weight("10", 82.4)], {"value": 0, "since": "2026-03-09"}),
+                # 82.1 and 81.9 kg show as 181 and 180.6 lb, so the change is that of these two.
+                ("in the shown unit", [weight("08", 82.1), weight("10", 81.9), weight("11", 180, "lb")],
+                 {"value": -0.4, "since": "2026-03-08"}),
+                ("from another unit", [weight("09", 180, "lb"), weight("10", 82)], {"value": 0.4, "since": "2026-03-09"})):
+            with self.subTest(name):
+                self.assertEqual(views.weight_change({"weight": weights}, "2026-03-10"), expected)
 
     def test_day_order_is_time_then_creation(self):
         run = {"date": "2026-03-10", "kcal": 100, "estimated": False}

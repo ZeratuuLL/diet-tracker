@@ -1,6 +1,6 @@
 """The dashboard's requests, answered from the saved records.
 
-- ``GET /v1/dashboard/day/{YYYY-MM-DD}`` -> ``views.day``
+- ``GET /v1/dashboard/day/{YYYY-MM-DD}`` -> ``views.day`` with ``views.weight_change``
 - ``GET /v1/dashboard/period/{end YYYY-MM-DD}/{days}`` -> ``views.period``
 - ``GET /v1/dashboard/scans`` -> ``views.scans``
 """
@@ -16,7 +16,8 @@ def handle(parts: list[str], home: Path) -> tuple[int, dict]:
     try:
         match parts:
             case ["day", day]:
-                return 200, views.day(records.read(), day)
+                document = records.read()
+                return 200, {**views.day(document, day), "weight_change": views.weight_change(document, day)}
             case ["period", end, days]:
                 return 200, views.period(records.read(), end, int(days) if days.isdecimal() and len(days) < 3 else None)
             case ["scans"]:

@@ -90,7 +90,7 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` |
 | `get_latest_weight` | The most recent weight record, for an exercise estimate |
 | `recap_day`, `save_day_summary` | The two steps of closing a day |
 
@@ -122,11 +122,14 @@ any other path 404 `not_found`. The examples are abbreviated.
  "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
  "food": ["the day's food records"], "exercise": ["its exercise records"],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
+ "weight_change": {"value": -0.5, "since": "2026-03-09"},
  "summary": {"text": "…", "totals": {}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 ```
 
 `split`, `weight` and `summary` are null when there is nothing to show. `has_records` means
 a food or exercise record; a day without one can still have a weight or a summary.
+`weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
+in the unit of `weight`. It is null when either is missing.
 
 `/period/{last day YYYY-MM-DD}/{days, 1 to 30}`
 
