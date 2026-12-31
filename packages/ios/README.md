@@ -126,8 +126,12 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Day begins with the calories and the weight side by side; they stack only at the accessibility
   text sizes. The ring shows the server's `calories`. A tap on a slice or its name below puts its
   figures in the middle, a tap elsewhere takes them away. A very small slice is drawn wide enough to see.
+- Below the ring stands how much of the budget is eaten, as "59% of 2199 kcal", and what is left or
+  over. The budget includes the day's exercise. Only when there was some, dots below the figure mark
+  it, and a tap shows the sum, such as "1800 + 399 exercise".
 - Beside the weight stands how it changed since the last earlier day with one; a tap shows that day.
-- Daily targets is folded until it is tapped. The app remembers the choice on the phone.
+- Daily targets is folded until it is tapped, and shows "50% of 130 g" for each target; open, also what
+  was eaten and what is left or over. The app remembers the choice on the phone.
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
   carbs have fixed colors that are none of these. The web page uses the same values; change both.
