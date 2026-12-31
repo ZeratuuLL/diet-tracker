@@ -120,7 +120,7 @@ private struct DayPage: View {
 
     @ViewBuilder private var rest: some View {
         if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets) }
-        if day.hasRecords { TotalsCard(totals: day.otherTotals) }
+        if day.hasRecords { TotalsCard(day: day) }
         if !day.food.isEmpty {
             Card(title: "Food") {
                 Rows(items: day.food) { item in
@@ -158,7 +158,7 @@ private struct PeriodPage: View {
                 Text("Average per day over \(period.daysWithRecords) \(period.daysWithRecords == 1 ? "day" : "days") with records")
                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                 Calories(caption: "Calories eaten", eaten: figure(averages.kcalEaten),
-                         burned: figure(averages.kcalBurned, "kcal"))
+                         exercise: figure(averages.kcalBurned, "kcal"))
                 Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG)
             } else { NoFoodOrExercise() }
             if !period.weight.points.isEmpty { weight }
@@ -295,7 +295,7 @@ private struct Tile: View {
 private struct Calories: View {
     let caption: String
     let eaten: String
-    let burned: String
+    let exercise: String
     @ScaledMetric(relativeTo: .largeTitle) private var size = 52
 
     var body: some View {
@@ -309,7 +309,7 @@ private struct Calories: View {
             }
             .accessibilityElement(children: .combine)
             Divider()
-            Tile(name: "Burned", value: burned, font: .system(.title2, design: .rounded).weight(.semibold))
+            Tile(name: "Exercise", value: exercise, font: .system(.title2, design: .rounded).weight(.semibold))
         }
     }
 }
@@ -661,24 +661,33 @@ private struct TargetBar: View {
     }
 }
 
-/// The day's other totals, two on a line, or all three.
+/// What was burned and the net, then the nutrients that no card above shows.
 private struct TotalsCard: View {
-    let totals: [(name: String, text: String)]
+    let day: DayRecords
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let columns = totals.count == 3 && textSize <= .xLarge ? 3 : 2
-        Card(title: totals.count > 2 ? "Totals" : nil) {
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                ForEach(Array(stride(from: 0, to: totals.count, by: columns)), id: \.self) { first in
-                    GridRow { ForEach(totals[first..<min(first + columns, totals.count)], id: \.name) { tile($0) } }
+        let energy = day.energyTotals, nutrients = day.otherNutrients, large = textSize > .xLarge
+        Card(title: "Totals") {
+            grid(energy, columns: textSize.isAccessibilitySize ? 1 : energy.count == 3 && !large ? 3 : 2) { total in
+                Tile(name: total.name, value: total.text,
+                     font: .system(.title3, design: .rounded).weight(total.name == "Net" ? .bold : .medium))
+            }
+            if !nutrients.isEmpty {
+                Divider()
+                grid(nutrients, columns: large ? 2 : 4) {
+                    Tile(name: $0.name, value: $0.text, font: .system(.body, design: .rounded).weight(.medium))
                 }
             }
         }
     }
 
-    private func tile(_ total: (name: String, text: String)) -> some View {
-        Tile(name: total.name, value: total.text, font: .system(.title3, design: .rounded).weight(.semibold))
+    private func grid(_ totals: [DayRecords.Named], columns: Int, @ViewBuilder tile: @escaping (DayRecords.Named) -> some View) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
+            ForEach(Array(stride(from: 0, to: totals.count, by: columns)), id: \.self) { first in
+                GridRow { ForEach(totals[first..<min(first + columns, totals.count)], id: \.name) { tile($0) } }
+            }
+        }
     }
 }
 
@@ -757,18 +766,20 @@ private struct RecordRow: View {
 
 private struct DayRow: View {
     let entry: PeriodRecords.Entry
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if entry.hasRecords {
             let totals = entry.totals
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.date.text()).font(.subheadline.weight(.semibold))
-                HStack(alignment: .top, spacing: 6) {
-                    cell("Eaten", totals.kcalEaten)
-                    cell("Burned", totals.kcalBurned)
-                    cell("Net", totals.kcalNet)
-                    cell("Protein", totals.proteinG)
-                    cell("Fat", totals.fatG)
+                let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
+                row {
+                    cell("Eaten", figure(totals.kcalEaten))
+                    cell("Exercise", figure(entry.energy.exercise))
+                    cell("Net", entry.energy.net.map { signed($0) })
+                    cell("Protein", figure(totals.proteinG))
+                    cell("Fat", figure(totals.fatG))
                 }
                 Text("Carbs \(figure(totals.carbsG)) · Fiber \(figure(totals.fiberG))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -785,10 +796,16 @@ private struct DayRow: View {
         }
     }
 
-    private func cell(_ name: String, _ value: Double) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(figure(value)).font(.system(.callout, design: .rounded).weight(.semibold))
-            Text(name).font(.caption2).foregroundStyle(.secondary)
+    /// A value above its name, or at the end of the name's line when the text is very large.
+    private func cell(_ name: String, _ value: String?) -> some View {
+        let value = Text(value ?? "–").font(.system(.callout, design: .rounded).weight(.semibold)).accessibilityLabel(value ?? "No")
+        let name = Text(name).font(.caption2).foregroundStyle(.secondary)
+        return Group {
+            if textSize.isAccessibilitySize {
+                HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); value }
+            } else {
+                VStack(alignment: .leading, spacing: 0) { value; name }
+            }
         }
         .lineLimit(1).minimumScaleFactor(0.6)
         .frame(maxWidth: .infinity, alignment: .leading)

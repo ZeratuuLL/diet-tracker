@@ -131,8 +131,12 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
   carbs have fixed colors that are none of these. The web page uses the same values; change both.
-- Totals leaves out what a card above it shows. Food and exercise are listed in the order of their
-  times, without the times.
+- Totals shows the day's `energy`: resting burn, exercise, both together, and Net, which is eaten minus
+  both. A figure that the server does not have is left out with its name. Below them stand the
+  nutrients without a target.
+- Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
+  only for older builds and means something else.
+- Food and exercise are listed in the order of their times, without the times.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
 - "Today" is the day on the phone. Day goes back from there, not forward.
