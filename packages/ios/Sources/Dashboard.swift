@@ -63,6 +63,25 @@ struct Totals: Decodable, Equatable {
     let kcalEaten, kcalBurned, kcalNet, proteinG, fatG, carbsG, fiberG: Double
 }
 
+/// A day against one of its targets, computed by the server.
+struct TargetRow: Decodable, Equatable, Identifiable {
+    let name, unit: String
+    let target, extra, budget, eaten, pct, left, over, scale: Double
+
+    var id: String { name }
+    var title: String {
+        ["kcal": "Calories", "protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"][name] ?? name
+    }
+    var ofTarget: String { "of \(figure(target, unit))" }
+    var rest: String { over > 0 ? "\(figure(over, unit)) over" : "\(figure(left, unit)) left" }
+    var exercise: String? { extra > 0 ? "Extra from exercise: \(figure(extra, unit))" : nil }
+
+    /// The row as VoiceOver reads it.
+    var spoken: String {
+        "\(title): \(figure(eaten)) \(ofTarget), \(figure(pct, "%")), \(rest)." + (exercise.map { " \($0)." } ?? "")
+    }
+}
+
 struct DayRecords: Decodable, Equatable {
     struct Split: Decodable, Equatable {
         let proteinPct, fatPct, carbsPct: Double
@@ -92,6 +111,7 @@ struct DayRecords: Decodable, Equatable {
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
     let split: Split?
+    let targets: [TargetRow]?  // an older server sends none
     let food: [Food]
     let exercise: [Exercise]
     let weight: Weight?

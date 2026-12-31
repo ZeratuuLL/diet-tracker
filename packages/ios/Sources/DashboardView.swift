@@ -100,6 +100,7 @@ private struct DayPage: View {
     let day: DayRecords
 
     var body: some View {
+        if !day.hasRecords, let targets { TargetCard(rows: targets) }
         if day.isEmpty { NoRecords() } else {
             if day.hasRecords { figures } else { NoFoodOrExercise() }
             if let weight = day.weight { WeightCard(day: day, weight: weight).id(day.date) }
@@ -130,12 +131,14 @@ private struct DayPage: View {
         }
     }
 
+    private var targets: [TargetRow]? { day.targets.flatMap { $0.isEmpty ? nil : $0 } }
+
     @ViewBuilder private var figures: some View {
         let totals = day.totals
         Calories(caption: "Calories eaten", eaten: figure(totals.kcalEaten),
                  others: [("Burned", figure(totals.kcalBurned, "kcal")), ("Net", figure(totals.kcalNet, "kcal"))])
         Nutrients(protein: totals.proteinG, fat: totals.fatG, carbs: totals.carbsG, fiber: totals.fiberG)
-        if let split = day.split { SplitCard(split: split) }
+        if let targets { TargetCard(rows: targets) } else if let split = day.split { SplitCard(split: split) }
     }
 }
 
@@ -328,6 +331,93 @@ private struct Nutrients: View {
 
     private func small(_ name: String, _ value: Double) -> some View {
         Tile(name: name, value: figure(value, "g"), font: .system(.body, design: .rounded).weight(.medium))
+    }
+}
+
+/// The day against its targets. It looks the same under and over them.
+private struct TargetCard: View {
+    let rows: [TargetRow]
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let large = textSize.isAccessibilitySize
+        Card(title: "Daily target") {
+            VStack(alignment: .leading, spacing: large ? 36 : 20) {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(row.title).fontWeight(.medium)
+                            if !large { Spacer(minLength: 12); rest(row) }
+                        }
+                        LineOrStack {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                Text(figure(row.eaten)).font(.system(.title2, design: .rounded).weight(.bold))
+                                Text(row.ofTarget).foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                        } value: {
+                            Text(figure(row.pct, "%")).font(.system(.title2, design: .rounded).weight(.bold))
+                        }
+                        if large { rest(row) }
+                        TargetBar(row: row, size: large ? 1.5 : 1)
+                        if let exercise = row.exercise {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                ExercisePiece().frame(width: 18, height: 11)
+                                Text(exercise.replacingOccurrences(of: " kcal", with: "\u{A0}kcal")).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .contentShape(.accessibility, Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.spoken)
+                }
+            }
+        }
+    }
+
+    private func rest(_ row: TargetRow) -> some View {
+        Text(row.rest).font(.subheadline).foregroundStyle(.secondary)
+    }
+}
+
+/// The target in gray, what exercise adds to it hatched, what was eaten as a thinner line over
+/// both, and a mark where the target ends.
+private struct TargetBar: View {
+    let row: TargetRow
+    let size: CGFloat
+
+    var body: some View {
+        GeometryReader { box in
+            let width = box.size.width, target = width * row.target / row.scale
+            ZStack(alignment: .leading) {
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.target).frame(width: target)
+                    if row.extra > 0 { ExercisePiece().frame(width: width * row.budget / row.scale - target).offset(x: target) }
+                }
+                .frame(width: width, height: 20 * size, alignment: .leading).clipShape(RoundedRectangle(cornerRadius: 4))
+                RoundedRectangle(cornerRadius: 2).fill(Color.accent).frame(width: width * row.eaten / row.scale, height: 9 * size)
+                Rectangle().fill(Color.primary).frame(width: 3 * size).offset(x: min(max(target - 1.5 * size, 0), width - 3 * size))
+            }
+        }
+        .frame(height: 28 * size)
+    }
+}
+
+private struct ExercisePiece: View {
+    var body: some View {
+        Hatch().stroke(Color(.systemGray), lineWidth: 1.5).clipped()
+            .overlay(Rectangle().strokeBorder(Color(.systemGray), lineWidth: 1))
+    }
+
+    private struct Hatch: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                for x in stride(from: rect.minX - rect.height, to: rect.maxX, by: 6) {
+                    path.move(to: CGPoint(x: x, y: rect.maxY))
+                    path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+                }
+            }
+        }
     }
 }
 
@@ -549,4 +639,5 @@ private extension Color {
     static let fat = pair(0xF47230, 0xE76624)
     static let carbs = pair(0x00B894, 0x00A888)
     static let trend = protein
+    static let target = pair(0xC7C7CC, 0x636366)
 }
