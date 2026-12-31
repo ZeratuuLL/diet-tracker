@@ -52,8 +52,10 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 `Dashboard.show(container)` and `Dashboard.hide()` and knows nothing else about it.
 
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
-- Day shows how the weight changed since the last earlier day with one. Its food and exercise are
-  listed in the order of their times, without the times.
+- Day shows how the weight changed since the last earlier day with one: an arrow up or down, or a
+  level mark, and the size without its sign, in one color for both directions. The day compared
+  with shows on hover, tap or focus. Calories by nutrient always gives both the calories and their
+  share. Food and exercise are listed in the order of their times, without the times.
 - Calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.

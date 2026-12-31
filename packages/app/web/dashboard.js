@@ -116,7 +116,7 @@ window.Dashboard = (() => {
     return card('Calories by nutrient', { testid: 'dash-split' }, bar,
       el('dl', { class: 'split-legend' }, SPLIT.map(([name, label]) =>
         el('div', {}, el('dt', {}, el('span', { class: `swatch ${name}` }), label),
-          el('dd', {}, amount(split[`${name}_pct`], '%'))))));
+          el('dd', {}, amount(split[`${name}_kcal`], 'kcal'), ' ', amount(split[`${name}_pct`], '%'))))));
   }
 
   // ---------- line chart ----------
@@ -241,19 +241,27 @@ window.Dashboard = (() => {
       el('p', { class: 'aside' }, `Confirmed ${format(at, { ...FULL, hour: 'numeric', minute: '2-digit' })}`));
   }
 
-  // "-0.5 kg since yesterday", or since a date, with its year when the same date came again in between.
+  // An arrow for the direction and the size of the change without its sign. The day it is
+  // compared with shows on hover, tap or focus, with its year when the same date came again
+  // in between.
   function weightChange({ date, weight, weight_change: change }) {
     if (!change) return null;
     const { value, since } = change;
-    const from = since === moved(date, -1) ? 'yesterday' : (since <= moved(date, -365) ? fullDate : shortDate)(since);
-    return el('p', { class: 'aside', testid: 'dash-weight-change' },
-      amount(`${value > 0 ? '+' : ''}${value}`, weight.unit), ` since ${from}`);
+    const from = (since <= moved(date, -365) ? fullDate : shortDate)(since);
+    const [way, shape] = value < 0 ? ['down', 'M10 3v14M4 11l6 6 6-6']
+      : value > 0 ? ['up', 'M10 17V3M4 9l6-6 6 6'] : ['level', 'M3 10h14'];
+    const size = Math.abs(value);
+    const words = `${value ? `${way} ${size} ${weight.unit}` : 'no change'} since ${from}`;
+    return el('button', { type: 'button', class: 'change', testid: 'dash-weight-change', 'data-way': way, 'aria-label': words },
+      svg('svg', { viewBox: '0 0 20 20', width: 26, height: 26, 'aria-hidden': 'true' }, svg('path', { d: shape })),
+      amount(size, weight.unit), el('span', { class: 'change-detail' }, words));
   }
 
   function drawDay(day) {
     if (!day.has_records && !day.weight && !day.summary) return [none()];
     const weight = card('Weight', { testid: 'dash-weight' },
-      day.weight ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)] : none());
+      day.weight ? el('div', { class: 'weight' },
+        el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)) : none());
     const summary = day.summary && summaryCard(day.summary);
     if (!day.has_records) return [card('Food and exercise', {}, none()), weight, summary];
     const split = splitCard(day.split);

@@ -166,7 +166,7 @@
 
 .pair {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 16px;
 }
 
@@ -224,6 +224,62 @@
 
 .weight-value .unit { font-size: 16px; }
 
+.weight {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+/* One color for both directions: the arrow says which way, not whether that is good. */
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 0;
+  border-radius: 12px;
+  cursor: help;
+}
+
+.change path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.change .unit { font-size: 16px; }
+
+/* Placed under the whole row, where it has the card's width. */
+.change-detail {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 8px;
+  visibility: hidden;
+}
+
+.change-detail::first-letter { text-transform: uppercase; }
+
+.change:hover .change-detail, .change:focus .change-detail { visibility: visible; }
+
 /* ---------- split ---------- */
 
 .split-bar {
@@ -239,17 +295,20 @@
 .gap { stroke: var(--surface); stroke-width: 2px; }
 
 .split-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 28px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
   padding-top: 12px;
 }
 
-.split-legend > div { display: flex; align-items: center; gap: 8px; }
+.split-legend dt { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 
-.split-legend dt { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+/* The calories, and under them their share. */
+.split-legend .amount { display: block; }
 
-.split-legend dd { font-weight: 650; }
+.split-legend .amount:first-child { font-size: 18px; font-weight: 650; }
+
+.split-legend .unit { font-size: 14px; }
 
 .swatch { width: 10px; height: 10px; border-radius: 3px; }
 .swatch.protein { background: var(--protein); }
@@ -412,13 +471,9 @@
 
   .range { flex-basis: 100%; }
 
-  .range-text { flex: 1; }
+  .range-text { flex: 1; min-width: 0; }
 
   .step[hidden] + .range-text { padding-left: 4px; }
-
-  .split-legend { gap: 4px 12px; font-size: 15px; }
-
-  .split-legend > div, .split-legend dt { gap: 6px; }
 
   .dash-body { padding: 12px 12px max(20px, env(safe-area-inset-bottom)); }
 
