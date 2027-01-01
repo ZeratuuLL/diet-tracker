@@ -59,11 +59,12 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   fourteen days up to the day shown, placed by date. It has no axis, figures or hover, and what it
   shows is in its label. Food and exercise are listed in the order of their times,
   without the times.
-- A food or exercise in the lists is the icon of its type and the words in `beside`. Where `more` has
-  what these leave out, the type of a food, hovering, focusing or tapping shows it in place of the
-  row's own nutrients, for one row at a time. Pressing the row again or Escape closes it, even under
-  the pointer. A row without `more` is no button.
-- The page has no list of types: `title`, `icon`, `beside`, `more` and `detail` come from the server.
+- Opened, the lists are two panels, Food and Exercise, each with its own background, its count and
+  its signed total of the day. Every item is its icon in a circle, the `title` small, the `detail`
+  larger below it, and the calories at the right edge. An exercise without a `detail` has its `title`
+  in that place. A food has its nutrients in four columns, in the same place in every item, so that
+  they compare down the list; with enlarged text two by two. Nothing in the panels takes a press.
+- The page has no list of types: `title`, `icon` and `detail` come from the server.
   What is read aloud is put together here from `title`, `detail` and the figure. `icon`
   is the id of a drawing in `icons.svg`, which the page reads once and the iPhone app copies. To
   swap a drawing, change it there; look at it at 18 px on a plain and on a sharp screen. All have

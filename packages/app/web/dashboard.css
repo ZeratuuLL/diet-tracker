@@ -15,6 +15,14 @@
   --level-red: #dc4a41;
   --gain: #27989a;
   --loss: #ea9891;  /* under 3 to 1 on purpose, see the README */
+  --food-panel: #e9f4f4;
+  --food-line: #c5dcdc;
+  --food-circle: #bfe0e0;
+  --food-icon: #0d5c5e;
+  --exercise-panel: #fdefed;
+  --exercise-line: #efd0cc;
+  --exercise-circle: #f7cdc8;
+  --exercise-icon: #8f3229;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,6 +39,14 @@
     --level-red: #e85f55;
     --gain: #28a09e;
     --loss: #e8a3a0;
+    --food-panel: #1b2e30;
+    --food-line: #31494b;
+    --food-circle: #1f5555;
+    --food-icon: #a3e3e0;
+    --exercise-panel: #35262a;
+    --exercise-line: #52393c;
+    --exercise-circle: #6b3c39;
+    --exercise-icon: #f8c9c4;
   }
 }
 
@@ -655,69 +671,89 @@ button.step-column { cursor: help; }
 
 .fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 
-.lists { display: grid; gap: 18px; padding-top: 4px; }
+/* The panels use some of the card's own edge, which leaves more width for the names. */
+.lists { display: grid; gap: 8px; margin: 0 -8px calc(8px - var(--end)); }
 
-.lists h4 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.lists > .aside { padding: 0 8px; }
 
+.points { margin: 0; padding: 0; list-style: none; }
 
-.entries, .points { margin: 0; padding: 0; list-style: none; }
+.record-panel { padding: 0 12px; background: var(--panel); border-radius: 10px; }
 
-.entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
-  align-items: baseline;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
+.record-panel.food { --panel: var(--food-panel); --line: var(--food-line); --circle: var(--food-circle); --icon: var(--food-icon); }
 
-.entry:first-child { padding-top: 0; border-top: 0; }
-.entry:last-child { padding-bottom: 0; }
+.record-panel.exercise { --panel: var(--exercise-panel); --line: var(--exercise-line); --circle: var(--exercise-circle); --icon: var(--exercise-icon); }
 
-.entry-name { overflow-wrap: anywhere; }
-
-.entry > .amount { font-weight: 650; }
-
-.entry-details {
+.panel-head {
   display: flex;
-  grid-column: 1 / -1;
   flex-wrap: wrap;
-  gap: 0 16px;
-  padding-left: 2.43em;  /* under the words */
-  font-size: 14px;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 7px 0 6px;
+  font-size: 13px;
+  line-height: 24px;
   color: var(--muted);
 }
 
-.entry-details .protein, .entry-details .fat { color: var(--text); }
+.panel-head h4, .panel-head .amount { font-size: 17px; font-weight: 700; color: var(--text); }
 
-/* As high as the whole row, for a finger. One color for every type: the shape says which it is. */
-.entry-type {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-  margin: -10px 0;
-  padding: 10px 0;
-  font-size: inherit;
-  text-align: left;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
+.panel-head h4 { margin: 0; }
+
+.panel-head .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.panel-head .unit { font-size: 13px; }
+
+.items { margin: 0; padding: 0; list-style: none; }
+
+/* The type and the calories on one line, and under them the whole width for the name. */
+.item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  font-size: 15px;
+  line-height: 20px;
+  border-top: 1px solid var(--line);
 }
 
-button.entry-type { cursor: help; }
+.item-icon {
+  display: grid;
+  grid-area: 1 / 1 / span 3;
+  place-items: center;
+  align-self: start;
+  width: 36px;
+  height: 36px;
+  margin-top: 2px;
+  color: var(--icon);
+  background: var(--circle);
+  border-radius: 50%;
+}
 
-/* Text of no width, for the calories to stand on one line with, whether words follow or not. */
-.entry-type::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
+.item-icon .type-icon { width: 22px; height: 22px; }
 
-.entry-type .type-icon { width: 1.75em; height: 1.75em; margin: -0.125em; }
+.item-type { grid-area: 1 / 2; font-size: 13px; line-height: 17px; color: var(--muted); }
 
-/* In the place of the nutrients of its own row. What it left of them would read as its own figure. */
-.entry-type .description { top: calc(100% - 10px); left: calc(2.43em - 10px); padding: 2px 10px; }
+.item > .amount { grid-area: 1 / 3; font-weight: 650; font-variant-numeric: tabular-nums; }
 
-.entry-type.open ~ .entry-details { opacity: 0; }
+.item-name { grid-area: 2 / 2 / auto / -1; font-weight: 500; overflow-wrap: anywhere; }
+
+/* One line beside the middle of the circle. */
+.item-name:nth-child(2) { grid-area: 1 / 2; margin: 10px 0 8px; }
+
+/* As wide in every item, so that each nutrient has its column down the list. */
+.nutrients {
+  display: grid;
+  grid-area: 3 / 2 / auto / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 400px;
+  padding-top: 4px;
+  font-size: 14px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nutrients dt { font-size: 12px; line-height: 15px; color: var(--muted); }
 
 .summary-text {
   margin-bottom: 6px;
@@ -793,9 +829,11 @@ button.entry-type { cursor: help; }
 
   .targets li:only-child { grid-column: 1 / -1; }
 
-  .entry { grid-template-columns: minmax(0, 1fr); }
+  .item-type, .item-name:nth-child(2) { grid-column: 2 / -1; }
 
-  .entry-type + .amount { justify-self: end; }
+  .item > .amount { grid-area: 3 / 2 / auto / -1; justify-self: end; }
+
+  .nutrients { grid-row: 4; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* ---------- line charts ---------- */
