@@ -112,6 +112,8 @@ addresses here.
 - The backend is fixed per chat. Model and effort changes apply to the next message. Switching away
   from a model that is no longer offered asks first, because there is no way back.
 - Each message carries the phone's time zone, so that "today" means the day where the phone is.
+- A chat opens at its end and stays there while a reply grows, and while the keyboard or a longer draft
+  takes room from it. After scrolling up it stays where it is; only sending a message goes to the end.
 - A tool call shows where it happened in the reply. Neighbouring calls of one tool with the same
   outcome share a bubble with their number.
 - Thinking that a model shares appears in small grey cards. The light bulb above a chat hides or

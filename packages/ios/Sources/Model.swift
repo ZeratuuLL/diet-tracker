@@ -288,6 +288,7 @@ struct Exchange: Identifiable {
     private(set) var info: Conversation
     private(set) var saved: Transcript?
     private(set) var live: LiveTurn?
+    private(set) var sent = 0  // messages sent from this screen
     private(set) var savingSettings = false
     private(set) var settingsNote: String?
     private(set) var settingsFailed = false
@@ -446,6 +447,7 @@ struct Exchange: Identifiable {
         let sending = LiveTurn(userText: text, model: info.model, effort: info.effort, after: saved?.messages.last?.turn ?? 0)
         let stream = sending.stream
         live = sending
+        sent += 1
         // Leaving the app gives a short grace period, enough for a reply that is nearly done.
         var background = UIBackgroundTaskIdentifier.invalid
         let release: @MainActor @Sendable () -> Void = {
