@@ -47,6 +47,15 @@ def energy(sums: dict, resting: int | None, ate: bool) -> dict:
             "net": sums["kcal_eaten"] - burned if ate and burned is not None else None}
 
 
+def levels(amounts: list[int | float]) -> list[tuple[int | float, int | float]]:
+    """Where each of these amounts starts and ends when they are added one after another from 0."""
+    spans, level = [], Decimal(0)
+    for amount in amounts:
+        start, level = level, level + _exact(amount)
+        spans.append((number(start), number(level)))
+    return spans
+
+
 def net_average(nets: list[int | None]) -> dict:
     """The average over the days that have a net, and how many they are."""
     known = [net for net in nets if net is not None]

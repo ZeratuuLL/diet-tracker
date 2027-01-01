@@ -9,6 +9,7 @@ from datetime import date
 from unittest import mock
 
 from packages.diet import http, records_cli, views
+from packages.diet.calc import NUTRIENTS
 from packages.diet.store import MEASURES, TARGETS, Records
 from packages.diet.tests import example
 from packages.paths import HOME_SETTING
@@ -22,6 +23,13 @@ TENTH = {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.
          "fiber_g": 8.1, "estimated": ESTIMATED}
 NINTH = {"kcal_eaten": 650, "kcal_burned": 140, "kcal_net": 510, "protein_g": 35, "fat_g": 20, "carbs_g": 80,
          "fiber_g": 4, "estimated": ESTIMATED}
+
+
+def flow(low, high, *steps):
+    """``steps`` are (kind, id, name, type, kcal, from, to); base and net have only the last three."""
+    full = [step if len(step) == 7 else (step[0], None, None, None, *step[1:]) for step in steps]
+    return {"low": low, "high": high,
+            "steps": [dict(zip(("kind", "id", "name", "type", "kcal", "from", "to"), step)) for step in full]}
 
 
 def energy(resting, since, exercise, burned, net):
@@ -62,6 +70,10 @@ class Example(Views):
             "targets": [],
             "food": saved["food"][:3], "exercise": saved["exercise"][:1],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
+            "flow": flow(-410, 60, ("exercise", "e1", "5 km run in 30 minutes", "running", -410, 0, -410),
+                         ("food", "f1", "two boiled eggs", None, 155, -410, -255),
+                         ("food", "f2", "a banana", None, 105, -255, -150),
+                         ("food", "f3", "a protein bar", None, 210, -150, 60)),
             "weight_change": {"value": -0.5, "since": "2026-03-09"},
             "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
                              "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]}})
@@ -150,7 +162,8 @@ class Example(Views):
     def test_resting_burn(self):
         before = self.get("day/2026-03-10")
         self.records.set_resting("2026-03-10", 1730)
-        self.assertEqual(self.get("day/2026-03-10"), {**before, "energy": energy(1730, "2026-03-10", 410, 2140, -1670)})
+        after = self.get("day/2026-03-10")
+        self.assertEqual(after, {**before, "energy": energy(1730, "2026-03-10", 410, 2140, -1670), "flow": after["flow"]})
         self.assertEqual(self.get("day/2026-03-09")["energy"], energy(None, None, 140, None, None))
         self.records.set_resting("2026-03-08", 500)   # backdated: the past days follow, the later entry stays
         self.assertEqual(self.get("day/2026-03-08")["energy"], energy(500, "2026-03-08", 0, 500, None))
@@ -175,7 +188,7 @@ class Example(Views):
         self.records.delete_resting("2026-03-10")
         after = self.get("day/2026-03-10")
         self.assertEqual((before["energy"]["net"], after["energy"]["net"]), (-1670, -1630))
-        self.assertEqual(after, {**before, "energy": after["energy"]})
+        self.assertEqual(after, {**before, "energy": after["energy"], "flow": after["flow"]})
 
     def test_days_with_a_net_and_days_with_records_are_counted_apart(self):
         self.records.set_resting("2026-03-01", 1700)
@@ -218,7 +231,7 @@ class Edges(Views):
             "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
-            "weight_change": None,
+            "flow": flow(0, 0), "weight_change": None,
             "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": None, "points": []}})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
@@ -315,6 +328,61 @@ class Edges(Views):
                          ("lb", [("s2", "kg", 181), ("s1", "lb", 180), ("s3", None, None)]))
         self.assertEqual(body["change"], {"from": "2026-01-01", "to": "2026-03-05", **dict.fromkeys(MEASURES)})
         self.assertIsNone(views.scans(self.records.read(), from_date="2026-04-01")["unit"])
+
+
+class Flow(Views):
+    """The day as steps. Each record is (kind, name, kcal, time) with, when it matters, its creation."""
+    DAY = "2026-03-10"
+    MONTH_END = [("food", "yogurt", 249, "08:00"), ("food", "poke bowl", 738, "12:30"),
+                 ("food", "milk tea", 319, "15:00"), ("exercise", "run", 399, "18:30")]
+
+    def shown(self, records, resting=None):
+        document = self.records.read()
+        document["resting"] = [{"date": "2026-03-01", "kcal": resting}]
+        for index, (kind, name, kcal, time, *created) in enumerate(records, 1):
+            document[kind].append({
+                "id": f"{kind[0]}{index}", "kind": kind, "date": self.DAY, "time": time, "name": name, "kcal": kcal,
+                "estimated": True, "created_at": f"2026-03-10T20:00:{created[0] if created else index:02}Z",
+                **({"type": "running"} if kind == "exercise" else dict.fromkeys(NUTRIENTS, 0))})
+        return views.day(document, self.DAY)
+
+    def spans(self, *given):
+        shown = self.shown(*given)
+        found = views.flow(shown)
+        return found["low"], found["high"], [(s["name"] or s["kind"], s["kcal"], s["from"], s["to"]) for s in found["steps"]]
+
+    def test_each_step_starts_where_the_one_before_ended(self):
+        no_food = self.MONTH_END[3:]
+        for name, records, resting, expected in (
+                ("all", self.MONTH_END, 1730, (-1730, 0, [
+                    ("base", -1730, 0, -1730), ("yogurt", 249, -1730, -1481), ("poke bowl", 738, -1481, -743),
+                    ("milk tea", 319, -743, -424), ("run", -399, -424, -823), ("net", -823, 0, -823)])),
+                ("no base burn", self.MONTH_END, None, (0, 1306, [
+                    ("yogurt", 249, 0, 249), ("poke bowl", 738, 249, 987), ("milk tea", 319, 987, 1306),
+                    ("run", -399, 1306, 907)])),
+                ("no food", no_food, 1730, (-2129, 0, [("base", -1730, 0, -1730), ("run", -399, -1730, -2129)])),
+                ("only exercise", no_food, None, (-399, 0, [("run", -399, 0, -399)])),
+                ("positive net", [("food", "a", 900, "08:00"), ("food", "b", 1100, "12:00")], 1730, (-1730, 270, [
+                    ("base", -1730, 0, -1730), ("a", 900, -1730, -830), ("b", 1100, -830, 270), ("net", 270, 0, 270)])),
+                ("0 kcal", [("food", "water", 0, "08:00"), ("exercise", "stretch", 0, "09:00")], 1730, (-1730, 0, [
+                    ("base", -1730, 0, -1730), ("water", 0, -1730, -1730), ("stretch", 0, -1730, -1730),
+                    ("net", -1730, 0, -1730)])),
+                ("no food or exercise", [], 1730, (0, 0, []))):
+            with self.subTest(name):
+                self.assertEqual(self.spans(records, resting), expected)
+
+    def test_order_is_time_then_creation_then_food_first(self):
+        records = [("food", "no time, created last", 1, None, 50), ("food", "no time", 2, None, 10),
+                   ("food", "same time, created later", 3, "12:00", 40), ("food", "tie", 4, "09:00", 30),
+                   ("food", "tie, second in its list", 5, "09:00", 30),
+                   ("exercise", "no time, in between", 6, None, 20), ("exercise", "same time, created first", 7, "12:00", 35),
+                   ("exercise", "tie, exercise", 8, "09:00", 30), ("exercise", "first", 9, "07:00", 60)]
+        shown = self.shown(records)
+        self.assertEqual([step["name"] for step in views.flow(shown)["steps"]], [
+            "first", "tie", "tie, second in its list", "tie, exercise", "same time, created first",
+            "same time, created later", "no time", "no time, in between", "no time, created last"])
+        self.assertEqual([record["name"] for record in shown["exercise"]], [
+            "first", "tie, exercise", "same time, created first", "no time, in between"])
 
 
 if __name__ == "__main__":

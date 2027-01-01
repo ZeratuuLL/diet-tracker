@@ -104,6 +104,28 @@ def day(document: dict, date_: str) -> dict:
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 
 
+def flow(shown: dict) -> dict:
+    """How the calories of ``shown``, an answer of ``day``, move step by step: the base burn, each
+    food and exercise in one order, and the net. Empty without food and exercise."""
+    resting, net = shown["energy"]["resting"], shown["energy"]["net"]
+    # The sort keeps equals in place: food before exercise, and each as in its list.
+    items = sorted([*shown["food"], *shown["exercise"]], key=lambda record: (*_clock(record), record["created_at"]))
+    if not items:
+        return {"low": 0, "high": 0, "steps": []}
+    steps = [{"kind": record["kind"], "id": record["id"], "name": record["name"], "type": record.get("type"),
+              "kcal": record["kcal"] if record["kind"] == "food" else -record["kcal"]} for record in items]
+    unnamed = {"id": None, "name": None, "type": None}
+    if resting is not None:
+        steps.insert(0, {"kind": "base", **unnamed, "kcal": -resting})
+    spans = calc.levels([step["kcal"] for step in steps])
+    if net is not None:
+        steps.append({"kind": "net", **unnamed, "kcal": net})
+        spans.append((0, net))
+    reached = [0, *(level for span in spans for level in span)]
+    return {"low": min(reached), "high": max(reached),
+            "steps": [{**step, "from": start, "to": end} for step, (start, end) in zip(steps, spans)]}
+
+
 def without_old_net(value):
     """``value`` without calories eaten minus exercise, which only older apps read: net is in ``energy``."""
     if isinstance(value, list):

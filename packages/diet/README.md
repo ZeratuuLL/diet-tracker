@@ -177,7 +177,7 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
 | `set_targets` | Set the calorie budget or targets from today or another day on, or with null none from then on |
 | `delete_targets` | Remove the entries of the budget or targets that start on a day |
 | `set_resting_burn` | Set the base burn from today or another day on, or with null none from then on |
@@ -225,6 +225,11 @@ any other path 404 `not_found`. The examples are abbreviated.
               "eaten": 470, "pct": 21, "left": 1740, "over": 0, "estimated": true},
              {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
               "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "estimated": true}],
+ "flow": {"low": -2140, "high": 0, "steps": [
+   {"kind": "base", "id": null, "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
+   {"kind": "exercise", "id": "e1", "name": "5 km run", "type": "running", "kcal": -410, "from": -1730, "to": -2140},
+   {"kind": "food", "id": "f1", "name": "eggs on toast", "type": null, "kcal": 470, "from": -2140, "to": -1670},
+   {"kind": "net", "id": null, "name": null, "type": null, "kcal": -1670, "from": 0, "to": -1670}]},
  "food": ["the day's food records"], "exercise": ["its exercise records"],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
@@ -241,6 +246,11 @@ is without food. `resting_since` is null only when no entry holds, not when the 
 `calories` has its slices in the order `protein`, `fat`, `carbs`, `other`, `left`, without those of
 0 kcal; `whole` is `eaten` without a budget or past it. `split` is only for iPhone builds from
 before `calories`; the tools leave it out.
+`flow` is the day's calories step by step, for a chart: `base`, the base burn, when there is one; each
+`food` (plus) and `exercise` (minus), starting where the step before ended; and `net`, from 0, when
+`energy.net` is not null. The last item ends at the net. Foods and exercises are in one order: by time,
+without a time last, among equals by creation, then food first. `low` and `high` are the lowest and
+highest level reached, 0 included. `steps` is empty on a day without food and exercise.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
 `weight_trend` covers the day and the 13 days before it. `points` has each of these days with a
