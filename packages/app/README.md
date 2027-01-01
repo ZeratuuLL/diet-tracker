@@ -11,7 +11,7 @@ which the [chat service](../agent/README.md) serves; `__init__.py` says where it
 | `app.js` | The chat, and which part of the page an address shows |
 | `dashboard.js`, `dashboard.css` | Everything inside the dashboard |
 | `icon.svg` | The browser tab's icon, drawn after the iPhone app's |
-| `exercise-icons.js` | The icon of each exercise type, from Material Symbols, with its license beside it |
+| `icons.svg` | The drawing of each type of food and exercise and of the base burn, with the licenses in `icons.LICENSE` |
 | `commonmark.min.js` | A vendored Markdown parser, with its license beside it |
 
 ## Rules the page keeps
@@ -59,16 +59,18 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   fourteen days up to the day shown, placed by date. It has no axis, figures or hover, and what it
   shows is in its label. Food and exercise are listed in the order of their times,
   without the times.
-- An exercise is an icon for its `type`, then its distance and minutes. Hovering, focusing or
-  tapping shows the type and the person's own words over the row above, for one row at a time.
-  Pressing the row again or Escape closes it, even under the pointer. For `other`, no type or a
-  type without an icon, the own words stand beside the icon of `other` instead. All icons have the
-  color of text.
+- A food or exercise in the lists is the icon of its type and the words in `beside`. Hovering,
+  focusing or tapping shows `detail` over the row above, for one row at a time. Pressing the row
+  again or Escape closes it, even under the pointer.
+- The page has no list of types: `title`, `icon`, `beside` and `detail` come from the server. `icon`
+  is the id of a drawing in `icons.svg`, which the page reads once and the iPhone app copies. To
+  swap a drawing, change it there; look at it at 18 px on a plain and on a sharp screen. All have
+  the color of the text around them. An icon that the file does not have is left out.
 - Beside the weight, a ring shows the `calories` of the day: what came from protein, fat, carbs and
   anything else, and in gray what is left of the budget. Without a budget, or past it, the whole
   ring is what was eaten. Its middle says what was eaten. Beside or under it stand the percentage
   "of" the budget and what is left or over. When exercise added to the budget, hovering, focusing
-  or tapping the budget shows its two parts, `target` and `extra`, in the way of an exercise's
+  or tapping the budget shows its two parts, `target` and `extra`, in the way of a record's
   description. Hovering over a part of the ring or picking it, there or in the legend, shows that
   part's own calories and share instead. The arcs are drawn from `kcal`; a very small one takes
   room from the others so that it can be seen.
@@ -78,8 +80,12 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - "Eaten and burned" draws the day step by step from `flow`: Base burn, every food and exercise in
   the order of the day, each from where the one before it ended, then Net. Order and levels are the
   server's, and no time is shown. Above it stands the net, when there is one. Pointing at a column,
-  focusing or tapping it shows its full name and figure over the chart, or lower where the top of
-  the page would cut that off, like every description in Day.
+  focusing or tapping it shows its `detail` and figure under the plot, over the icons, so that every
+  bar and figure stays in view. No description in Day is cut off by the top of the page: it stands
+  lower there.
+- Under a column stand the icon and the `title` of its type on one line, which is never cut. The
+  least width and the size of this text are made for the longest title, now "Swimming": measure a
+  longer one.
 - The columns share the card's width while each has at least 64 px. Otherwise only the chart scrolls
   sideways, and a half column that fades into the card shows that there is more. A change of day
   starts at the left again; the same day read again stays where it was. The width grows with the
@@ -87,7 +93,7 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - The chart's colors (`--gain`, `--loss`, `--outcome`) are kept apart from those of the nutrients
   and the levels, and the iPhone app uses the same. On a white card, `--loss` is only 2.2 to 1,
   under the usual 3 to 1, on purpose: every warm color dark enough for 3 to 1 and still unlike the
-  levels looked brown. Each bar has its signed figure and its name, so none depends on its color.
+  levels looked brown. Each bar has its signed figure and its type, so none depends on its color.
 - Under the chart, one button opens the nutrients without a target, the food and the exercise. The
   device remembers that (`diet-tracker.day-lists` in local storage).
 - Net is always `energy.net`, in the table of Week and Month too. The `kcal_net` that the API still
@@ -107,6 +113,7 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   still show.
 - The records are read when a view is opened, when the page is looked at again and on reload.
   Nothing is updated while it is only on screen. When a read fails, the page says so: the figures
-  of the same view stay, marked as possibly out of date, and those of another view are cleared.
+  of the same view stay, marked as possibly out of date, and those of another view are cleared. When
+  the records themselves cannot be read (`records_invalid`, `records_unconverted`), all are cleared.
 - Charts are SVG built with attributes, because of the page policy above. Each value in a chart
   is also in text beside it, except the earlier weigh-ins of the small line in Day.

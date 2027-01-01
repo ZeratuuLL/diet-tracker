@@ -593,21 +593,24 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
 
 .steps:has(.open) .step-column:not(.open) .bar { opacity: 0.35; }
 
-/* As high for one line as for two, so that the card is the same every day. */
-.step-name {
-  display: -webkit-box;
-  height: 2.5em;
+/* As high without an icon as with one, so that the words stand on one line. In em, like the least
+   width of a column, which is made for the longest word. */
+.step-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 2.85em;
   margin-top: 6px;
-  padding: 0 3px;
-  line-height: 1.25;
-  text-align: center;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  white-space: nowrap;
 }
 
-.step-column .description { padding: 5px 10px; font-size: 13px; line-height: 18px; text-align: center; }
+.step-type > span { font-size: calc(11em / 12); line-height: 1.45; }
+
+.type-icon { flex: none; width: 1.5em; height: 1.5em; fill: currentColor; }
+
+/* One line of it is as high as the types that it covers. */
+.step-column .description { padding: 8px 10px; font-size: 13px; line-height: 18px; text-align: center; }
 
 /* The whole width of the card, down to its edge while the lists are closed. */
 .fold {
@@ -656,6 +659,7 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 12px;
   align-items: baseline;
+  position: relative;
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
@@ -672,27 +676,19 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
   grid-column: 1 / -1;
   flex-wrap: wrap;
   gap: 0 16px;
+  padding-left: 2.43em;  /* under the words */
   font-size: 14px;
   color: var(--muted);
 }
 
 .entry-details .protein, .entry-details .fat { color: var(--text); }
 
-/* One color for every type: the shape says which it is. */
-.exercise-row {
+/* As high as the whole row, for a finger. One color for every type: the shape says which it is. */
+.entry-type {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-}
-
-/* Text of no width, for the calories to stand on one line with, whether an amount follows or not. */
-.exercise-row::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
-
-.exercise-icon { flex: none; width: 1.75em; height: 1.75em; margin: -0.125em; fill: currentColor; }
-
-/* The height of the whole row, for a finger. */
-button.exercise-row {
   margin: -10px 0;
   padding: 10px 0;
   font-size: inherit;
@@ -704,10 +700,13 @@ button.exercise-row {
   cursor: help;
 }
 
-.entry:has(> .exercise-row) { position: relative; }
+/* Text of no width, for the calories to stand on one line with, whether words follow or not. */
+.entry-type::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
+
+.entry-type .type-icon { width: 1.75em; height: 1.75em; margin: -0.125em; }
 
 /* In the place of the row above. */
-.exercise-row .description { bottom: calc(100% + 5px); }
+.entry-type .description { bottom: calc(100% + 5px); }
 
 .summary-text {
   margin-bottom: 6px;
@@ -783,9 +782,9 @@ button.exercise-row {
 
   .targets li:only-child { grid-column: 1 / -1; }
 
-  .entry:has(> .exercise-row) { grid-template-columns: minmax(0, 1fr); }
+  .entry { grid-template-columns: minmax(0, 1fr); }
 
-  .exercise-row + .amount { justify-self: end; }
+  .entry-type + .amount { justify-self: end; }
 }
 
 /* ---------- line charts ---------- */

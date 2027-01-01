@@ -1907,10 +1907,7 @@ if (typeof document !== 'undefined') (() => {
       if (route.name === 'home') refreshList();
     }
     renderList();
-    if (!coarse.matches) {
-      if (route.name === 'new' && !state.draft.model && !ui.model.disabled) ui.model.focus();
-      else if (route.name === 'new' || route.name === 'conv') ui.composer.focus();
-    }
+    if (!coarse.matches && (route.name === 'new' || route.name === 'conv')) ui.composer.focus();
   }
 
   // ---------- viewport (phone keyboard) ----------
@@ -1942,8 +1939,9 @@ if (typeof document !== 'undefined') (() => {
       updateComposer();
     });
     ui.newChat.addEventListener('click', () => {
-      if (location.hash === '#/new') onRoute();
-      else location.hash = '#/new';
+      // Opened at once, not at a later `hashchange`, so that the first key is already for the message.
+      if (location.hash !== '#/new') history.pushState(null, '', '#/new');
+      onRoute();
     });
     ui.runtime.addEventListener('change', onRuntimeChange);
     ui.effort.addEventListener('change', () => {

@@ -28,7 +28,6 @@ window.Dashboard = (() => {
     limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
     reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
   };
-  const STEPS = { base: 'Base burn', net: 'Net' };  // the steps of a day that are not records
   const LISTS_KEY = 'diet-tracker.day-lists';  // 'open' or 'folded', on this device only
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
@@ -42,6 +41,7 @@ window.Dashboard = (() => {
   let drawn = '';     // which view the body holds
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
+  let drawings = new Map();  // the symbols of icons.svg by name, once it is read
   let told = null;    // the button whose description shows; one at a time
   let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
 
@@ -71,6 +71,13 @@ window.Dashboard = (() => {
   }
 
   const none = () => el('p', { class: 'none' }, 'No records');
+
+  // The drawing of a type, or nothing for a name that the file does not have.
+  function typeIcon(name) {
+    const drawing = drawings.get(name);
+    return drawing && svg('svg', { class: 'type-icon', viewBox: drawing.getAttribute('viewBox'), 'aria-hidden': 'true' },
+      [...drawing.children].map((shape) => document.importNode(shape, true)));
+  }
 
   // An open description that would be cut off at the top of the page moves down, within its card.
   function keepInView() {
@@ -289,49 +296,47 @@ window.Dashboard = (() => {
 
   // ---------- eaten and burned ----------
 
-  const typeName = (type) => type[0].toUpperCase() + type.slice(1);
-
-  // What a step is, in full: an exercise with its type, unless that is "other" or not known.
-  const stepWords = ({ kind, type, name }) => (STEPS[kind] ? [STEPS[kind]]
-    : type && type !== 'other' ? [typeName(type), name] : [name]);
+  // No new line begins with the dot between two parts.
+  const tied = (detail) => detail.replaceAll(' \u00b7 ', '\u00a0\u00b7 ');
 
   // The day step by step: each food and exercise from where the one before it ended, between the
   // base burn and the net. `flow` has the steps in their order with their levels; what is worked
-  // out here is only where they are drawn. Each column is a button over its bar and the name, and
+  // out here is only where they are drawn. Each column is a button over its bar and its type, and
   // the lines are one drawing behind all of them. Too many columns for the card scroll sideways.
   function flowChart({ low, high, steps }) {
     if (!steps.length) return null;
     const columns = steps.map((step) => {
-      const { kind, kcal } = step;
-      const words = stepWords(step);
+      const { kind, kcal, title, icon, detail } = step;
       const bar = kcal !== 0 && svg('rect', { class: `bar ${kind}`, rx: 3 });
       const value = svg('text', { x: '50%' }, sign(kcal));
       const plot = svg('svg', { class: 'step-plot', 'aria-hidden': 'true' }, bar, value);
       return { ...step, bar, value, plot, button: describing(
-        { class: 'step-column', testid: 'dash-step', 'data-kind': kind, 'aria-label': `${words.join(', ')}, ${sign(kcal)} kcal` },
-        plot, el('span', { class: 'step-name' }, STEPS[kind] ?? step.name),
-        el('span', { class: 'description' }, `${words.join(' \u00b7 ')}\u00a0\u00b7 ${sign(kcal)}\u00a0kcal`)) };
+        { class: 'step-column', testid: 'dash-step', 'data-kind': kind, 'aria-label': `${detail}, ${sign(kcal)} kcal` },
+        plot, el('span', { class: 'step-type' }, typeIcon(icon), el('span', {}, title)),
+        el('span', { class: 'description' }, `${tied(detail)}\u00a0\u00b7 ${sign(kcal)}\u00a0kcal`)) };
     });
     const lines = svg('svg', { class: 'flow-lines', 'aria-hidden': 'true' });
     const track = el('div', { class: 'flow-track' }, lines, el('div', { class: 'steps' }, columns.map(({ button }) => button)));
     const scroller = el('div', { class: 'flow', role: 'group', 'aria-label': 'The day step by step', testid: 'dash-flow' }, track);
     const root = el('div', { class: 'flow-frame' }, scroller);
 
-    // The description stands over the chart, as near its column as the card allows. A column that is
-    // tapped or reached with the keyboard is brought into view first, because scrolling closes the
-    // description; one that is only pointed at stays under the pointer.
+    // The description stands under the plot, over the types, as near its column as the card allows,
+    // so that every bar and figure stays in view. A column that is tapped or reached with the
+    // keyboard is brought into view first, because scrolling closes the description; one that is
+    // only pointed at stays under the pointer.
     let opened = 0;
     const place = ({ currentTarget: button, type, pointerType }) => {
       if (told !== button) return;
-      if (type === 'focus' ? button.matches(':focus-visible') : pointerType === 'touch') {
-        button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
+      const bring = type === 'focus' ? button.matches(':focus-visible') : pointerType === 'touch';
+      if (bring) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       opened = scroller.scrollLeft;
       const words = button.querySelector('.description');
-      const [outer, frame, column] = [root.parentNode, root, button].map((node) => node.getBoundingClientRect());
+      const [frame, column] = [root, button].map((node) => node.getBoundingClientRect());
       const left = column.left + column.width / 2 - frame.left - words.offsetWidth / 2;
       words.style.left = `${Math.max(0, Math.min(left, frame.width - words.offsetWidth))}px`;
-      words.style.top = `${Math.max(-words.offsetHeight - 1, outer.top + 2 - frame.top)}px`;
+      words.style.top = `${button.querySelector('.step-type').getBoundingClientRect().top - frame.top}px`;
+      const below = words.getBoundingClientRect().bottom - page.body.getBoundingClientRect().bottom;
+      if (bring && below > 0) page.body.scrollTop += below + 4;
       keepInView();
     };
     for (const { button } of columns) {
@@ -395,7 +400,7 @@ window.Dashboard = (() => {
     const lists = el('div', { class: 'lists', id: 'dash-lists' },
       others.length > 0 && el('p', { class: 'aside', testid: 'dash-others' }, others.flatMap(({ key, label, unit }, index) =>
         [index > 0 && ' \u00b7 ', el('span', { class: 'amount' }, `${label} ${totals[key]} ${unit}`)])),
-      entries('Food', 'dash-food', food, foodRow), entries('Exercise', 'dash-exercise', exercise, exerciseRow));
+      entries('Food', 'dash-food', food, nutrients), entries('Exercise', 'dash-exercise', exercise));
 
     let open = false;
     try { open = localStorage.getItem(LISTS_KEY) === 'open'; } catch { /* storage unavailable */ }
@@ -518,33 +523,18 @@ window.Dashboard = (() => {
 
   // ---------- the four views ----------
 
-  // `describe` gives what stands in a row beside its calories, and under them.
-  const entries = (title, testid, records, describe) => records.length > 0 && el('section', { testid },
-    el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) => {
-      const [what, under] = describe(record);
-      return el('li', { class: 'entry', 'data-id': record.id }, what, amount(record.kcal, 'kcal'), under);
-    })));
+  // The icon of a record's type and the words the server gives to stand beside it; its type and all
+  // that is known of it show on hover, focus or tap. `under` gives the line below.
+  const entries = (title, testid, records, under = () => null) => records.length > 0 && el('section', { testid },
+    el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) =>
+      el('li', { class: 'entry', 'data-id': record.id },
+        describing({ class: 'entry-type', 'data-type': record.type, 'aria-label': record.detail },
+          typeIcon(record.icon), el('span', { class: 'entry-name' }, record.beside),
+          el('span', { class: 'description' }, tied(record.detail))),
+        amount(record.kcal, 'kcal'), under(record)))));
 
-  const foodRow = (food) => [
-    el('span', { class: 'entry-name' }, food.name),
-    el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
-      el('span', { class: name }, `${label} `, amount(food[key], unit)))),
-  ];
-
-  // The icon of the type with the distance and minutes; type and own words show on hover, focus or
-  // tap. For "other", and without a type that this page knows, the own words stand beside the icon.
-  function exerciseRow({ type, name, minutes, distance, distance_unit: unit }) {
-    const known = type !== 'other' && Object.hasOwn(EXERCISE_ICONS, type ?? '');
-    const icon = svg('svg', { class: 'exercise-icon', viewBox: '0 -960 960 960',
-      ...(known ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': 'Other' }) },
-      svg('path', { d: EXERCISE_ICONS[known ? type : 'other'] }));
-    if (!known) return [el('span', { class: 'exercise-row' }, icon, el('span', { class: 'entry-name' }, name))];
-    const label = typeName(type);
-    const amounts = [distance && amount(distance, unit), minutes && amount(minutes, 'min')].filter(Boolean);
-    return [describing({ class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}` },
-      icon, el('span', {}, amounts[0], amounts.length > 1 && ' \u00b7 ', amounts[1]),
-      el('span', { class: 'description' }, `${label} \u00b7 ${name}`))];
-  }
+  const nutrients = (food) => el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
+    el('span', { class: name }, `${label} `, amount(food[key], unit))));
 
   function summaryCard(summary) {
     const at = new Date(summary.confirmed_at);
@@ -678,8 +668,19 @@ window.Dashboard = (() => {
       throw new Error('Cannot reach the Diet Tracker server. Check that it is still running.');
     }
     const body = await response.json().catch(() => null);
-    if (!response.ok || !body) throw new Error(body?.error?.message || `The server refused the request (${response.status}).`);
+    if (!response.ok || !body) {
+      const error = new Error(body?.error?.message || `The server refused the request (${response.status}).`);
+      throw Object.assign(error, { code: body?.error?.code });
+    }
     return body;
+  }
+
+  // Once for the page. Without them the words stand alone, and the next reading tries again.
+  async function readDrawings() {
+    if (drawings.size) return;
+    const text = await fetch('ui/icons.svg').then((response) => response.text(), () => '');
+    const file = new DOMParser().parseFromString(text, 'image/svg+xml');
+    drawings = new Map([...file.querySelectorAll('symbol')].map((symbol) => [symbol.id, symbol]));
   }
 
   function drawBar(date) {
@@ -712,8 +713,10 @@ window.Dashboard = (() => {
     page.body.setAttribute('aria-busy', 'true');
     let nodes = null;
     let failure = '';
+    let unreadable = false;  // the records themselves, so nothing drawn from them stands any more
     try {
-      const data = await read(tab === 'day' ? `day/${date}` : tab === 'scans' ? 'scans' : `period/${now}/${PERIODS[tab]}`);
+      const [data] = await Promise.all([
+        read(tab === 'day' ? `day/${date}` : tab === 'scans' ? 'scans' : `period/${now}/${PERIODS[tab]}`), readDrawings()]);
       if (token !== latest) return;
       resizes.disconnect();
       unpick = null;
@@ -721,12 +724,13 @@ window.Dashboard = (() => {
     } catch (error) {
       if (token !== latest) return;
       failure = error.message;
+      unreadable = ['records_invalid', 'records_unconverted'].includes(error.code);
     }
     page.body.removeAttribute('aria-busy');
-    page.failure.textContent = failure && key === drawn ? `${failure} The figures below may be out of date.` : failure;
+    page.failure.textContent = failure && key === drawn && !unreadable ? `${failure} The figures below may be out of date.` : failure;
     page.notice.hidden = !failure;
     // Figures of another view or day never stay under the name of this one.
-    if (nodes || key !== drawn) {
+    if (nodes || key !== drawn || unreadable) {
       const flow = () => page.content.querySelector('.flow');
       const across = key === drawn && flow()?.scrollLeft;
       page.content.replaceChildren(...(nodes || []).filter(Boolean));
