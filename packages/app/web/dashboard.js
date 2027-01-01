@@ -72,11 +72,22 @@ window.Dashboard = (() => {
 
   const none = () => el('p', { class: 'none' }, 'No records');
 
+  // An open description that would be cut off at the top of the page moves down, within its card.
+  function keepInView() {
+    const words = told?.querySelector('.description');
+    if (!words) return;
+    words.style.translate = '';
+    const [area, outer, now] = [page.body, told.closest('.card'), words].map((node) => node.getBoundingClientRect());
+    const down = Math.min(area.top + 2 - now.top, outer.bottom - 2 - now.bottom);
+    if (down > 0) words.style.translate = `0 ${down}px`;
+  }
+
   function tell(button, keep) {
     told?.classList.remove('open');
     button?.classList.add('open');
     told = button;
     kept = keep;
+    keepInView();
   }
 
   // A button with a `.description` in it that shows on hover, keyboard focus or press. Pressed a
@@ -321,6 +332,7 @@ window.Dashboard = (() => {
       const left = column.left + column.width / 2 - frame.left - words.offsetWidth / 2;
       words.style.left = `${Math.max(0, Math.min(left, frame.width - words.offsetWidth))}px`;
       words.style.top = `${Math.max(-words.offsetHeight - 1, outer.top + 2 - frame.top)}px`;
+      keepInView();
     };
     for (const { button } of columns) {
       for (const event of ['pointerenter', 'focus', 'click']) button.addEventListener(event, place);
@@ -715,7 +727,13 @@ window.Dashboard = (() => {
     page.notice.hidden = !failure;
     // Figures of another view or day never stay under the name of this one.
     if (nodes || key !== drawn) {
+      const flow = () => page.content.querySelector('.flow');
+      const across = key === drawn && flow()?.scrollLeft;
       page.content.replaceChildren(...(nodes || []).filter(Boolean));
+      if (across && flow()) {
+        flow().parentNode.redraw(flow().clientWidth);  // it needs its width to be scrolled
+        flow().scrollLeft = across;
+      }
       page.content.dataset.testid = tab === 'scans' ? 'dash-scans' : 'dash-content';
       if (key !== drawn) page.body.scrollTop = 0;
       drawn = nodes ? key : '';
@@ -765,6 +783,7 @@ window.Dashboard = (() => {
     page = { container, tabs, steps, range, title, sub, today: back, failure, notice, content, body };
     container.replaceChildren(
       el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), range), body);
+    body.addEventListener('scroll', keepInView);
     document.addEventListener('visibilitychange', comeBack);
     document.addEventListener('pointerdown', letGo);
     document.addEventListener('keydown', escape);

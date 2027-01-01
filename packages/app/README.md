@@ -78,10 +78,12 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - "Eaten and burned" draws the day step by step from `flow`: Base burn, every food and exercise in
   the order of the day, each from where the one before it ended, then Net. Order and levels are the
   server's, and no time is shown. Above it stands the net, when there is one. Pointing at a column,
-  focusing or tapping it shows its full name and figure over the chart.
+  focusing or tapping it shows its full name and figure over the chart, or lower where the top of
+  the page would cut that off, like every description in Day.
 - The columns share the card's width while each has at least 64 px. Otherwise only the chart scrolls
   sideways, and a half column that fades into the card shows that there is more. A change of day
-  starts at the left again. The width grows with the size of the text.
+  starts at the left again; the same day read again stays where it was. The width grows with the
+  size of the text.
 - The chart's colors (`--gain`, `--loss`, `--outcome`) are kept apart from those of the nutrients
   and the levels, and the iPhone app uses the same. On a white card, `--loss` is only 2.2 to 1,
   under the usual 3 to 1, on purpose: every warm color dark enough for 3 to 1 and still unlike the
