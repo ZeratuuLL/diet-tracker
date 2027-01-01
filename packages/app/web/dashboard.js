@@ -810,7 +810,8 @@ window.Dashboard = (() => {
           bar.style.background = levelColor({ kind: 'limit', eaten: eaten.kcal, budget });
         }
         const marks = [el('span', { class: 'week-net' }, goal?.note),
-          el('span', { class: 'week-plot' }, bar, eaten && !goal && el('span', { class: 'week-dash' }),
+          el('span', { class: 'week-plot' }, bar, eaten && !goal && el('span', { class: 'week-dash' },
+            el('span', { class: 'sr-only' }, `${weekday(day.date, 'long')}, no calorie target`)),
             none(!eaten && day.state !== 'future' && 'no food'), line(),
             index === 0 && el('span', { 'aria-hidden': 'true' }, tick('100%', 10000 / highPct)))];
         return column(day, goal ? describing({ class: 'week-aim', 'aria-label': `${weekday(day.date, 'long')}, ${goal.spoken}` }, marks,

@@ -1109,6 +1109,9 @@ div.week-column .week-plot:has(.week-stack) {
 
 .week-none { position: absolute; bottom: 4px; left: 50%; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
 
+/* A day far above its budget brings the line down to the words: it stops beside them. */
+[data-shows="goal"] .week-none { z-index: 1; bottom: 0; padding: 4px 1px; background: var(--surface); }
+
 [data-testid="dash-week-calories"] .week-day { display: grid; place-items: center; min-height: 30px; padding: 0; font-size: 13px; }
 
 button.week-day { width: 100%; font-weight: 600; color: var(--accent); background: none; border: 0; border-radius: 6px; outline-offset: -2px; cursor: pointer; }
