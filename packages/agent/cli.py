@@ -1,7 +1,7 @@
-"""Command-line entry: ``bin/diet serve`` and ``bin/diet records``.
+"""Command-line entry: ``bin/diet serve``, ``bin/diet records`` and ``bin/diet convert``.
 
-``serve`` runs the one server for a storage folder, when its records can be read. ``records`` hands its arguments to
-``packages.diet.records_cli``.
+``serve`` runs the one server for a storage folder, when its records can be read. ``records`` and
+``convert`` hand their arguments to ``packages.diet.records_cli`` and ``packages.diet.convert``.
 """
 import argparse
 import sys
@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from . import server
 from .. import paths
-from ..diet import records_cli
+from ..diet import convert, records_cli
 from ..diet.store import Records, Unusable
 
 
@@ -34,8 +34,10 @@ def main(argv: list[str]) -> int:
                        help="also answer requests addressed to this host name on any port, for a private proxy "
                             "on this desktop; the server still listens on 127.0.0.1 only")
     commands.add_parser("records", help="Print the saved records as JSON.", add_help=False)
-    if argv[:1] == ["records"]:
-        return records_cli.main(argv[1:])
+    commands.add_parser("convert", help="Convert older saved records to this version.", add_help=False)
+    for command, run in (("records", records_cli.main), ("convert", convert.main)):
+        if argv[:1] == [command]:
+            return run(argv[1:])
     args = parser.parse_args(argv)
     try:
         Records(paths.home()).read()
