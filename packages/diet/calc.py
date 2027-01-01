@@ -138,10 +138,10 @@ def against(target: int | float, eaten: int | float, extra: int | float = 0) -> 
 def week(days: list[dict], before: dict | None, food: dict[str, list[dict]], exercise: dict[str, list[dict]]) -> dict:
     """Every figure of a week that is not one day's own.
 
-    Each of the seven ``days`` has its ``state``, ``net``, ``weight`` (``date`` and shown ``value``) and, in
-    ``items``, the ``amount``, ``goal`` and ``pct`` of calories and each nutrient; what it does not have is None.
-    Only days that are ``counted`` are summed. ``before`` is the last weigh-in before the week. ``food`` and
-    ``exercise`` are the records that count, by type in the order of the types.
+    Each of the seven ``days`` has its ``state``, ``burned``, ``net``, ``weight`` (``date`` and shown ``value``) and,
+    in ``items``, the ``amount``, ``goal``, ``pct`` and ``over`` of calories and each nutrient; what it does not have
+    is None. Only days that are ``counted`` are summed. ``before`` is the last weigh-in before the week. ``food``
+    and ``exercise`` are the records that count, by type in the order of the types.
     """
     counted = [day for day in days if day["state"] == "counted"]
     nets = [day["net"] for day in counted if day["net"] is not None]
@@ -157,6 +157,11 @@ def week(days: list[dict], before: dict | None, food: dict[str, list[dict]], exe
                        "goal": rounded(goals / len(aimed), step) if aimed else None, "goal_days": len(aimed),
                        "high": max(item[key] or 0 for item in every for key in ("amount", "goal")) or 1,
                        "high_pct": max(100, *(item["pct"] or 0 for item in every))}
+
+    drawn = [day["burned"] or 0 for day in days]   # and, on a day with food, what was eaten and the budget
+    drawn += [item[key] or 0 for day in days for item in [day["items"]["kcal"]] if item["amount"] is not None
+              for key in ("amount", "goal")]
+    calories = {"on_goal": sum(day["items"]["kcal"]["over"] == 0 for day in counted), "high": max(drawn) or 1}
 
     by_type = {kind: sorted(({"type": name, **summed(kind, records)} for name, records in types.items()),
                             key=lambda row: -row["kcal"]) for kind, types in (("food", food), ("exercise", exercise))}
@@ -176,6 +181,7 @@ def week(days: list[dict], before: dict | None, food: dict[str, list[dict]], exe
         scale = {"low": number(low / 2), "high": number(high / 2), "ticks": [number(Decimal(half) / 2) for half in ticks]}
 
     return {"counted": len(counted), "net": {"value": sum(nets) if nets else None, "days": len(nets)}, "items": items,
+            "calories": calories,
             "food_kcal": eaten, "food": [{**row, "pct": shares.get(row["type"])} for row in by_type["food"]],
             "exercise_kcal": sum(row["kcal"] for row in by_type["exercise"]), "exercise": by_type["exercise"],
             "weight": weights[-1] if weights else None, "scale": scale,

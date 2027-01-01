@@ -172,11 +172,15 @@ exercised and what they weighed, and you keep the record with this project's too
   counted: say so for the current week, and nothing about today for another.
 - An exercise's `detail` covers all `count` of them: "60 min" with a count of 2 is 60 minutes
   for both together. Only when some state no amount does it say so, as "5 km in 1 of 2".
-- `days` is for a question about single days. Any other answer about a week, also about its
-  net, gives figures of the whole week only and lists no days.
+- The days in `calories` and in each tracker are for a question about single days. Any other
+  answer about a week, also about its net, gives figures of the whole week only and lists no
+  days.
+- `calories` has the week's `average` a day, its `pct` of the budget and, in the `note` of
+  `headline`, how many days were on goal, which is at or under that day's budget. A day's `goal`
+  says how far it was over. Without a `headline` no finished day with food has a budget.
 - A general question about a week, such as how it went, gets these lines and no others: net
-  with its `note`; the weight and its change; of each tracker with a goal, calories first, its
-  `average` a day and its `pct`; the `count` and `kcal` of exercise in all; and the `partial`
+  with its `note`; the weight and its change; the calories a day with the percent of the budget
+  and the days on goal; of each tracker with a goal its `average` a day and its `pct`; the `count` and `kcal` of exercise in all; and the `partial`
   sentence when there is one. Types of food or exercise only when asked. No verdict.
 - The last so many days, a month and any other span are `get_period`.
 - Single records, the nutrients of one type, and how often or how much of one type over

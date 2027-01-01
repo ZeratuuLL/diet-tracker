@@ -350,20 +350,26 @@ null `change`; `change` needs two points.
 {"start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31", "title": "Last week",
  "previous": "2026-12-14", "next": "2026-12-28", "empty": false, "counted": 6,
  "partial": "6 of 7 days counted: 1 without food.",
- "days": [{"date": "2026-12-21", "state": "counted", "kcal": 1852,
-           "food_types": [{"type": "breakfast", "title": "Breakfast", "icon": "breakfast", "kcal": 251}],
-           "energy": {"resting": 1740, "exercise": 269, "burned": 2009, "net": -157}}],
+ "days": [{"date": "2026-12-21", "state": "counted"}],
  "net": {"value": -1283, "unit": "kcal", "days": 6, "note": "6 of 7 days"},
  "weight": {"value": 82.1, "unit": "kg", "date": "2026-12-27", "note": "82.1 kg on Dec 27",
             "change": {"value": -0.7, "since": "2026-12-20"}},
  "weight_line": {"unit": "kg", "low": 81.5, "high": 82.5,
                  "ticks": [{"value": 81.5, "label": "81.5"}, {"value": 82, "label": "82.0"}, {"value": 82.5, "label": "82.5"}],
                  "points": [null, null, {"value": 82.4, "label": "82.4 kg"}]},
+ "calories": {"average": 1687, "pct": 86, "goal_days": 6, "high": 2173,
+              "headline": {"met": 5, "days": 6, "note": "5 of 6 days on goal"},
+              "days": [{"date": "2026-12-23", "state": "counted", "net": 179, "budget": 1800, "note": null,
+                        "burned": {"kcal": 1740, "parts": [{"type": "base", "title": "Base burn", "icon": "base",
+                                                            "kcal": 1740, "detail": "Base burn, 1740 kcal"}]},
+                        "eaten": {"kcal": 1919, "parts": [{"type": "lunch", "title": "Lunch", "icon": "lunch",
+                                                           "kcal": 704, "detail": "Lunch, 704 kcal"}]},
+                        "goal": {"over": 119, "note": "119 over", "spoken": "119 kcal over"}}]},
  "no_goals": null,
- "trackers": [{"name": "kcal", "title": "Calories", "unit": "kcal", "kind": "limit", "no_goal": null,
-               "average": 1687, "pct": 86, "pct_note": null, "goal": 1960, "goal_days": 6, "high": 2173, "high_pct": 107,
-               "days": [{"amount": 1852, "goal": 2069, "pct": 90, "detail": "90% · 1852 of 2069 kcal"},
-                        {"amount": null, "goal": 1800, "pct": null, "detail": ""}]}],
+ "trackers": [{"name": "protein_g", "title": "Protein", "unit": "g", "kind": "reach", "no_goal": null,
+               "average": 100.9, "pct": 78, "pct_note": null, "goal": 130, "goal_days": 6, "high": 130, "high_pct": 100,
+               "days": [{"amount": 100, "goal": 130, "pct": 77, "detail": "77% · 100 of 130 g"},
+                        {"amount": null, "goal": 130, "pct": null, "detail": ""}]}],
  "food_types": {"kcal": 10119, "rows": [{"type": "dinner", "title": "Dinner", "icon": "dinner", "count": 6, "kcal": 3784, "pct": 38}]},
  "exercise": {"count": 3, "kcal": 962, "rows": [{"type": "swimming", "title": "Swimming", "icon": "swimming", "count": 2,
                                                   "kcal": 589, "detail": "60 min"}]}}
@@ -371,22 +377,25 @@ null `change`; `change` needs two points.
 
 - `title` is "This week", "Last week" or null. `next` is null for the current week. `empty` means no food, exercise or
   weigh-in. `partial` says which days are not counted, and is null when all seven are.
-- `days`, the `points` of `weight_line` and the `days` of a tracker each have seven entries, Monday first. A day's
-  `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Only counted days are in a sum,
-  an average or a share. Today has its amounts so far. A future day has its goals and `resting`, and null for the
-  rest of `energy`.
-- `kcal` and a tracker's `amount` are null on a day without a food record, and 0 when the foods add up to 0.
+- `days`, those of `calories` and of a tracker, and the `points` of `weight_line` each have seven entries, Monday
+  first. A day's `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Only counted days
+  are in a sum, an average or a share. Today has its amounts so far, and a future day only the goals of the trackers.
 - `net.value` is null when `net.days` is 0; `note` then says why. `weight.value` and
   `weight_line` are null without a weigh-in, `change` also without an earlier one.
-- `trackers` has `kcal`, `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food.
-  A `goal` is the target in force that day, for calories the day's budget with its exercise, and null without one.
+- `calories` is for a card with two bars a day, and null when no day up to today has food or exercise. `burned` is the
+  day's base burn, then each type of exercise, and null without a base burn. `eaten` is each type of food, and null
+  without food. Their `parts` are in the order of the types and add up to `kcal`. `budget` is the day's with its
+  exercise, null without food or a calorie target. `goal`, for a counted day with a budget, says how far the day was
+  over it, 0 when it was not. `headline` counts these days, and is null without one. `high` is the largest `burned`,
+  `eaten` or `budget`. `average`, `pct` and `goal_days` are as in a tracker, for the chat.
+- `trackers` has `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food. An
+  `amount` is null on a day without food, and 0 when the foods add up to 0. A `goal` is the target in force that day.
   `average` is null without a counted day. The week's `goal` is the average of those of the `goal_days` counted days
   with one; it and `pct` are null when that is 0. `pct_note` ("4 days") is there when only some counted days have a goal.
   `high` is the largest amount or goal of the seven days, and `high_pct` the largest percent, at least 100.
 - `no_goal` is the words for a tracker without a goal on any of the seven days, and `no_goals` those for a week
-  without any goal; else they are null.
-- A day's `food_types` are in the order of the types and add up to its `kcal`; the week's `food_types` and `exercise`
-  have the largest calories first. Every `pct` is null when their sum is 0. An exercise's `detail` has the summed
+  in which no tracker has one; else they are null.
+- `food_types` and `exercise` have the largest calories first. Every `pct` is null when their sum is 0. An exercise's `detail` has the summed
   distance and minutes, "5 km in 1 of 2" when not all state it, and `""` when none does.
 
 `/scans`

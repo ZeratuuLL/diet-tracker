@@ -12,7 +12,7 @@ from .store import in_force, on_day
 MOST_DAYS = 30
 MOST_RECORD_DAYS, MOST_RECORDS = 366, 100   # of ``records``
 TREND_DAYS = 14
-_ITEMS = {"kcal": "Calories", "protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"}
+_TRACKERS = {"protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"}
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
 
 
@@ -246,24 +246,22 @@ def week(document: dict, day: str, today: str) -> dict:
     foods = [record for one in days if one["state"] == "counted" for record in one["food"]]
     exercises = [record for one in days if one["date"] < today for record in one["exercise"]]
     sums = calc.week(days, _weight_before(document, days[0]["date"]), _by_type("food", foods), _by_type("exercise", exercises))
-    aimed = {name for name in _ITEMS if any(one["items"][name]["goal"] is not None for one in days)}
+    aimed = {name for name in _TRACKERS if any(one["items"][name]["goal"] is not None for one in days)}
     return {"start": days[0]["date"], "end": days[-1]["date"], "today": today,
             "title": {0: "This week", 7: "Last week"}.get((this_monday - monday).days),
             "previous": (monday - timedelta(days=7)).isoformat(),
             "next": (monday + timedelta(days=7)).isoformat() if monday < this_monday else None,
             "empty": not any(one["food"] or one["exercise"] or one["weight"] for one in days),
             "counted": sums["counted"], "partial": _partial(sums["counted"], [one["state"] for one in days]),
-            "days": [{"date": one["date"], "state": one["state"], "kcal": one["items"]["kcal"]["amount"],
-                      "food_types": [{"type": name, **_title_and_icon("food", name), "kcal": calc.summed("food", some)["kcal"]}
-                                     for name, some in _by_type("food", one["food"]).items()],
-                      "energy": one["energy"]} for one in days],
+            "days": [{"date": one["date"], "state": one["state"]} for one in days],
             "net": {"value": sums["net"]["value"], "unit": "kcal", "days": sums["net"]["days"],
                     "note": f"{sums['net']['days']} of 7 days" if sums["net"]["days"] else
                     "No base burn on days with food" if sums["counted"] else "No finished day with food"},
             **_week_weight(document, days, sums, monday == this_monday),
+            "calories": _calories_card(days, sums) if any(one["food"] or one["exercise"] for one in days) else None,
             "no_goals": None if aimed else "No goals set, so there are no percentages to show. You can set one in chat.",
             "trackers": [_tracker(name, name in aimed, sums["items"][name], sums["counted"], [one["items"][name] for one in days])
-                         for name in _ITEMS] if any(one["food"] for one in days) else [],
+                         for name in _TRACKERS] if any(one["food"] for one in days) else [],
             "food_types": {"kcal": sums["food_kcal"], "rows": [
                 {"type": row["type"], **_title_and_icon("food", row["type"]), **{key: row[key] for key in ("count", "kcal", "pct")}}
                 for row in sums["food"]]},
@@ -273,7 +271,7 @@ def week(document: dict, day: str, today: str) -> dict:
 
 
 def _week_day(document: dict, date_: str, today: str) -> dict:
-    """A day of a week: its records and figures. A day after ``today`` has its base burn and goals only."""
+    """A day of a week: its records and figures. A day after ``today`` has its goals only."""
     future = date_ > today
     food, exercise = ([], []) if future else (_on(document, kind, date_) for kind in ("food", "exercise"))
     weight = None if future else _shown_weight(document, date_)
@@ -281,14 +279,13 @@ def _week_day(document: dict, date_: str, today: str) -> dict:
     energy = _energy(document, date_, food, totals)
     against = {row["name"]: row for row in _targets(document, date_, totals)}
     items = {}
-    for name in _ITEMS:
-        row = against.get(name, {"budget": None, "pct": None})
+    for name in ("kcal", *_TRACKERS):
+        row = against.get(name, {"budget": None, "pct": None, "over": None})
         items[name] = {"amount": totals["kcal_eaten" if name == "kcal" else name] if food else None,
-                       "goal": row["budget"], "pct": row["pct"] if food else None}
+                       "goal": row["budget"], **{key: row[key] if food else None for key in ("pct", "over")}}
     return {"date": date_, "state": "future" if future else "today" if date_ == today else "counted" if food else "empty",
             "food": food, "exercise": exercise, "weight": weight and {"date": date_, "value": weight["value"]}, "items": items,
-            "net": energy["net"], "energy": {"resting": energy["resting"], **{
-                key: None if future else energy[key] for key in ("exercise", "burned", "net")}}}
+            "resting": energy["resting"], "burned": None if future else energy["burned"], "net": energy["net"]}
 
 
 def _partial(counted: int, states: list[str]) -> str | None:
@@ -299,6 +296,10 @@ def _partial(counted: int, states: list[str]) -> str | None:
     left_out += ["today is still open"] if "today" in states else []
     left_out += [f"{states.count('future')} to come"] if "future" in states else []
     return f"{f'{counted} of 7 days counted' if counted else 'No day counted yet'}: {', '.join(left_out)}."
+
+
+def _days(number: int) -> str:
+    return "1 day" if number == 1 else f"{number} days"
 
 
 def _week_weight(document: dict, days: list[dict], sums: dict, current: bool) -> dict:
@@ -317,8 +318,34 @@ def _week_weight(document: dict, days: list[dict], sums: dict, current: bool) ->
                                        for one in days]}}
 
 
+def _calories_card(days: list[dict], sums: dict) -> dict:
+    """What was burned and eaten on each day of a week, in parts, and how the day stands against its budget."""
+    def parts(kind: str, records: list[dict]) -> list[dict]:
+        return [part(kind, name, calc.summed(kind, some)["kcal"]) for name, some in _by_type(kind, records).items()]
+
+    def part(kind: str, type_: str, kcal: int) -> dict:
+        words = _title_and_icon(kind, type_)
+        return {"type": type_, **words, "kcal": kcal, "detail": f"{words['title']}, {kcal} kcal"}
+
+    def shown(one: dict) -> dict:
+        eaten, over = one["items"]["kcal"]["amount"], one["items"]["kcal"]["over"]
+        return {"date": one["date"], "state": one["state"], "net": one["net"],
+                "budget": None if eaten is None else one["items"]["kcal"]["goal"],
+                "note": "no food" if one["state"] == "empty" else None,
+                "burned": None if one["burned"] is None else {
+                    "kcal": one["burned"], "parts": [part("steps", "base", one["resting"]), *parts("exercise", one["exercise"])]},
+                "eaten": None if eaten is None else {"kcal": eaten, "parts": parts("food", one["food"])},
+                "goal": None if over is None or one["state"] != "counted" else {
+                    "over": over, "note": f"{over} over" if over else None, "spoken": f"{over} kcal over" if over else "on goal"}}
+
+    week, met = sums["items"]["kcal"], sums["calories"]["on_goal"]
+    return {**{key: week[key] for key in ("average", "pct", "goal_days")}, "high": sums["calories"]["high"],
+            "headline": {"met": met, "days": week["goal_days"], "note": f"{met} of {_days(week['goal_days'])} on goal"}
+            if week["goal_days"] else None, "days": [shown(one) for one in days]}
+
+
 def _tracker(name: str, aimed: bool, sums: dict, counted: int, days: list[dict]) -> dict:
-    """One item of a week: its figures, and each day's with what a tap on it says."""
+    """One nutrient of a week: its figures, and each day's with what a tap on it says."""
     form = _unit_and_kind(name)
 
     def detail(item: dict) -> str:
@@ -327,9 +354,9 @@ def _tracker(name: str, aimed: bool, sums: dict, counted: int, days: list[dict])
         return (f"{item['amount']} {form['unit']}" if item["goal"] is None else
                 f"{item['pct']}% · {item['amount']} of {item['goal']} {form['unit']}")
     some = 0 < sums["goal_days"] < counted
-    return {"name": name, "title": _ITEMS[name], **form, "no_goal": None if aimed else "No goal set", **sums,
-            "pct_note": f"{sums['goal_days']} day{'' if sums['goal_days'] == 1 else 's'}" if some else None,
-            "days": [{**item, "detail": detail(item)} for item in days]}
+    return {"name": name, "title": _TRACKERS[name], **form, "no_goal": None if aimed else "No goal set", **sums,
+            "pct_note": _days(sums["goal_days"]) if some else None,
+            "days": [{**{key: item[key] for key in ("amount", "goal", "pct")}, "detail": detail(item)} for item in days]}
 
 
 def _stated(row: dict) -> str:

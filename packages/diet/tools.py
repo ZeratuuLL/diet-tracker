@@ -154,9 +154,9 @@ DEFINITIONS: list[dict] = [
     _tool("get_week", "Week",
           "One calendar week, Monday to Sunday, as the Week view shows it, for this week, last week or the week of a date: "
           "net summed over the finished days that have one, the weight and its change, for each day and for the week what was "
-          "eaten of calories, protein, fat, carbs and fiber against that day's budget and targets, the calories of each type of "
-          "food with its share, and each type of exercise with how many, its amounts and its calories. Today is not counted in "
-          "a sum or an average; partial says which days are.",
+          "eaten of calories, protein, fat, carbs and fiber against that day's budget and targets, the days on goal, the calories "
+          "of each type of food with its share, and each type of exercise with how many, its amounts and its calories. Today is "
+          "not counted in a sum or an average; partial says which days are.",
           {"date": {"type": "string", "description": "Any day of the week, YYYY-MM-DD. Not together with weeks_ago."},
            "weeks_ago": {"type": "integer", "minimum": 0,
                          "description": "0 for this week, 1 for last week. With neither, this week."}}, read_only=True),
