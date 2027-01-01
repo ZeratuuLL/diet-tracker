@@ -68,8 +68,8 @@ and replaces the file whole, so a reader needs no lock.
 
 `types.json` is the only list of types: each has an `id`, the `name` people read, what it `covers`, which
 the assistant chooses by, and the `icon`, the name of a drawing of the clients. `steps` has the same for
-the chart's columns that are no record. Clients have no list of types: they show the `title`, `icon`,
-`beside`, `detail` and `more` the API gives. A new type is an entry there and its drawing.
+the chart's columns that are no record. Clients have no list of types: they show the `title`, `icon`
+and `detail` the API gives. A new type is an entry there and its drawing.
 
 `schema.py` states every field of the file once: its form, range, step, allowed values and whether it may be
 null. The tools' inputs, the store's checks and the conversion are built from it, so a field is added or changed
@@ -270,10 +270,8 @@ any other path 404 `not_found`, and records that cannot be used 503 with the mes
    {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "eggs on toast",
     "kcal": 470, "from": -2140, "to": -1670},
    {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "kcal": -1670, "from": 0, "to": -1670}]},
- "food": [{"id": "f1", "title": "Breakfast", "icon": "breakfast", "beside": "eggs on toast", "detail": "eggs on toast",
-           "more": "Breakfast"}],
- "exercise": [{"id": "e1", "title": "Running", "icon": "running", "beside": "Running · 5 km · 28 min · 152 bpm",
-               "detail": "5 km · 28 min · 152 bpm", "more": ""}],
+ "food": [{"id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "eggs on toast"}],
+ "exercise": [{"id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 28 min · 152 bpm"}],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
  "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
@@ -292,11 +290,8 @@ before `calories`; the tools leave it out.
 Each `food` and `exercise` is the record as saved, with the words to show, which never say one thing twice:
 
 - `title` is the type's name, and `icon` its drawing.
-- `detail` is what the chart does not show: a food's name; all of an exercise's measurements, else its note; for
+- `detail` names it without repeating the type: a food's name; all of an exercise's measurements, else its note; for
   `other` its note and then its measurements.
-- `beside` stands beside the icon in a list: a food's name; an exercise's `title` and then its `detail`; for
-  `other` its `detail` alone.
-- `more` is what the list row does not show: a food's `title`, and `""` for an exercise, whose row says all.
 
 `detail` is `""` when nothing was stated. A note beside measurements is shown only for `other`; the
 chat has it. A step of `flow` has `title`, `icon` and `detail` too. The detail of `base` is the base

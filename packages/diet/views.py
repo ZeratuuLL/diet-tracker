@@ -119,8 +119,8 @@ def _measured(record: dict) -> list[str]:
 
 
 def _in_words(record: dict) -> dict:
-    """A food or exercise with the words a dashboard writes: ``title`` and ``icon`` of its type; ``detail``, what
-    the chart does not show; ``beside`` the icon in the list; and ``more``, what that list row does not show.
+    """A food or exercise with the words a dashboard writes: ``title`` and ``icon`` of its type, and ``detail``,
+    which names it without repeating the type.
 
     An exercise's own words stand there only without a measurement, which they often repeat; those of ``other``
     say what it was and always do. It also has the ``name`` and distance that earlier iPhone builds read."""
@@ -128,13 +128,11 @@ def _in_words(record: dict) -> dict:
     type_ = schema.type_of(kind, record["type"])
     words = {"title": type_["name"], "icon": type_["icon"]}
     if kind == "food":
-        return {**record, **words, "beside": record["name"], "detail": record["name"], "more": type_["name"]}
+        return {**record, **words, "detail": record["name"]}
     measured, note, km = _measured(record), record["note"], record["distance_km"]
-    other = record["type"] == "other"
-    said = [note, *measured] if other else measured or ([note] if note else [])
-    return {**record, **words, "beside": " · ".join(said if other else [type_["name"], *said]), "detail": " · ".join(said),
-            "more": "", "name": note or type_["name"], "distance": None if km is None else calc.rounded(km, calc.HUNDREDTH),
-            "distance_unit": None if km is None else "km"}
+    said = [note, *measured] if record["type"] == "other" else measured or ([note] if note else [])
+    return {**record, **words, "detail": " · ".join(said), "name": note or type_["name"],
+            "distance": None if km is None else calc.rounded(km, calc.HUNDREDTH), "distance_unit": None if km is None else "km"}
 
 
 def on_screen(shown: dict) -> dict:
