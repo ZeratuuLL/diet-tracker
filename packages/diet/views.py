@@ -9,6 +9,7 @@ from . import calc
 from .store import MASSES, MEASURES, Invalid, completed, in_force, on_day, targets, valid_date
 
 MOST_DAYS = 30
+TREND_DAYS = 14
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
 
 
@@ -46,6 +47,19 @@ def weight_change(document: dict, day: str) -> dict | None:
     if shown is None or since is None:
         return None
     return {"value": calc.change(_shown_weight(document, since)["value"], shown["value"]), "since": since}
+
+
+def weight_trend(document: dict, day: str) -> dict:
+    """The shown weight of each day that has one, in the ``TREND_DAYS`` days up to and including ``day``."""
+    start = date.fromisoformat(day) - timedelta(days=TREND_DAYS - 1)
+    points, unit = [], None
+    for after in range(TREND_DAYS):
+        date_ = (start + timedelta(days=after)).isoformat()
+        weight = _shown_weight(document, date_)
+        if weight:
+            unit = weight["unit"]
+            points.append({"date": date_, "value": weight["value"]})
+    return {"days": TREND_DAYS, "start": start.isoformat(), "end": day, "unit": unit, "points": points}
 
 
 def _targets(document: dict, day: str, totals: dict) -> list[dict]:

@@ -62,7 +62,9 @@ class Example(Views):
             "targets": [],
             "food": saved["food"][:3], "exercise": saved["exercise"][:1],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
-            "weight_change": {"value": -0.5, "since": "2026-03-09"}})
+            "weight_change": {"value": -0.5, "since": "2026-03-09"},
+            "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
+                             "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]}})
         self.assertEqual([r["name"] for r in saved["food"][:3]], ["two boiled eggs", "a banana", "a protein bar"])
 
     def test_periods(self):
@@ -216,7 +218,8 @@ class Edges(Views):
             "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
-            "weight_change": None})
+            "weight_change": None,
+            "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": None, "points": []}})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
                                               **NOTHING, "energy": energy(None, None, 0, None, None)})
@@ -270,6 +273,23 @@ class Edges(Views):
                 ("from another unit", [weight("09", 180, "lb"), weight("10", 82)], {"value": 0.4, "since": "2026-03-09"})):
             with self.subTest(name):
                 self.assertEqual(views.weight_change({"weight": weights}, "2026-03-10"), expected)
+
+    def test_weight_trend_is_the_fourteen_days_up_to_the_day(self):
+        def weight(day, value, unit="kg", time=None):
+            return {"date": day, "time": time, "value": value, "unit": unit}
+        before, first, on, after = "2026-02-24", "2026-02-25", "2026-03-10", "2026-03-11"
+        for name, weights, unit, expected in (
+                ("skipped days and both ends", [weight(before, 84), weight(first, 83.5), weight("2026-03-02", 83), weight(on, 82.4),
+                                                weight(after, 82)], "kg", [(first, 83.5), ("2026-03-02", 83), (on, 82.4)]),
+                ("one, not on the day", [weight("2026-03-04", 83)], "kg", [("2026-03-04", 83)]),
+                ("none in the window", [weight(before, 84), weight(after, 82)], None, []),
+                ("the last of a day", [weight(on, 82.5, time="21:00"), weight(on, 82, time="07:00")], "kg", [(on, 82.5)]),
+                ("in the unit of the latest", [weight(first, 82.1), weight(on, 81.9), weight(after, 180, "lb")], "lb",
+                 [(first, 181), (on, 180.6)])):
+            with self.subTest(name):
+                self.assertEqual(views.weight_trend({"weight": weights}, on), {
+                    "days": 14, "start": first, "end": on, "unit": unit,
+                    "points": [{"date": day, "value": value} for day, value in expected]})
 
     def test_day_order_is_time_then_creation(self):
         run = {"date": "2026-03-10", "kcal": 100, "estimated": False, "type": "running"}

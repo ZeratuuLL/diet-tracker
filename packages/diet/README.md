@@ -174,7 +174,7 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` and `split` but with `target_starts`, and none with `kcal_net` |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
 | `set_targets` | Set the calorie budget or targets from today or another day on, or with null none from then on |
 | `delete_targets` | Remove the entries of the budget or targets that start on a day |
 | `set_resting_burn` | Set the resting burn from today or another day on, or with null none from then on |
@@ -224,6 +224,8 @@ any other path 404 `not_found`. The examples are abbreviated.
  "food": ["the day's food records"], "exercise": ["its exercise records"],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
+ "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
+                  "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]},
  "summary": {"text": "…", "totals": {}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 ```
 
@@ -237,6 +239,8 @@ is without food. `resting_since` is null only when no entry holds, not when the 
 before `calories`; the tools leave it out.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
+`weight_trend` covers the day and the 13 days before it. `points` has each of these days with a
+weigh-in, oldest first, with the figure `weight` shows on that day. `unit` is null without points.
 
 `targets` has one entry for the calorie budget and one for each target set for that day, in the
 order `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, and is empty when none is set. `kind`
