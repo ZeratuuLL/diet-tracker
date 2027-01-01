@@ -28,6 +28,10 @@ def weight(day, value, unit="kg"):
     return {"date": day, "time": None, "value": value, "unit": unit}
 
 
+def saved_weight(day, kg):
+    return {"kind": "weight", "date": day, "time": None, "kg": kg}
+
+
 def rows(part):
     return [(row["title"], row["count"], row["kcal"], row.get("pct", row.get("detail"))) for row in part["rows"]]
 
@@ -360,11 +364,11 @@ class FewRecords(Views):
         for values, ticks in (((82.5,), ["82.0", "82.5", "83.0"]), ((82.4,), ["82.0", "82.5"]),
                               ((80, 82), ["80.0", "80.5", "81.0", "81.5", "82.0"]), ((79.9, 82.3), ["80.0", "81.0", "82.0"])):
             with self.subTest(values):
-                document = {**schema.empty(), "weight": [weight(f"2026-03-{9 + index:02}", value) for index, value in enumerate(values)]}
+                document = {**schema.empty(), "weight": [saved_weight(f"2026-03-{9 + index:02}", value) for index, value in enumerate(values)]}
                 self.assertEqual([tick["label"] for tick in views.week(document, "2026-03-11", "2026-03-11")["weight_line"]["ticks"]], ticks)
 
     def test_the_year_of_a_weigh_in(self):
-        document = {**schema.empty(), "weight": [weight("2026-12-20", 82), weight("2026-12-30", 81)]}
+        document = {**schema.empty(), "weight": [saved_weight("2026-12-20", 82), saved_weight("2026-12-30", 81)]}
         self.assertEqual(views.week(document, "2026-12-30", "2027-01-07")["weight"]["note"], "81 kg on Dec 30, 2026")
 
     def test_a_bad_day(self):

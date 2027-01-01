@@ -170,31 +170,39 @@ class Records:
             self.written = document
 
     def add_many(self, kind: str, items: list[dict]) -> list[dict]:
-        """Save every item, or none when one is ``Invalid``; returns the saved records."""
-        given = []
-        for index, item in enumerate(items):
-            try:
-                given.append(schema.given(kind, item))
-            except Invalid as error:
-                error.index = index
-                raise
+        """Save every item, or none when one is ``Invalid``; returns the saved records. A weight and a scan's
+        masses come with their unit, as ``schema.in_kilograms`` takes them."""
         now = _now()
         with self._writing() as document:
             saved = []
-            for fields in given:
+            for index, item in enumerate(items):
+                try:
+                    fields = schema.given(kind, self._in_kilograms(document, kind, item))
+                except Invalid as error:
+                    error.index = index
+                    raise
                 saved.append({"id": f"{kind[0]}{document['next'][kind]}", "kind": kind, **fields,
                               "created_at": now, "updated_at": now})
                 document["next"][kind] += 1
             document[kind].extend(saved)
         return saved
 
+    @staticmethod
+    def _in_kilograms(document: dict, kind: str, item: dict) -> dict:
+        """Settled with the setting in the document being written, so that no change of it comes in between."""
+        return schema.in_kilograms(kind, item, document["preferences"]["weight_unit"])
+
     def change(self, record_id: str, changes: dict) -> dict:
-        """Change some of a record's own fields; returns the record as it is now saved."""
+        """Change some of a record's own fields, given as in ``add_many``; returns the record as it is now saved."""
         with self._writing() as document:
             records, index = _find(document, record_id)
             record = records[index]
             if not changes:
                 raise Invalid("changes", "changes must name at least one field.")
+            masses = schema.BODY_MASSES.get(record["kind"], {})
+            if masses and "unit" in changes and not masses.keys() & changes.keys():
+                raise Invalid("unit", f"unit goes with the number it is for; give {' or '.join(masses)} too.")
+            changes = self._in_kilograms(document, record["kind"], changes)
             own = {field: value for field, value in record.items() if field not in _FIXED}
             records[index] = {**record, **schema.given(record["kind"], {**own, **changes}), "updated_at": _now()}
             return records[index]
@@ -204,6 +212,13 @@ class Records:
         with self._writing() as document:
             records, index = _find(document, record_id)
             return records.pop(index)
+
+    def set_weight_unit(self, unit: str) -> str:
+        """Set the unit in which weights are shown, and taken when they come without one. No record changes."""
+        unit = schema.WEIGHT_UNIT.given("unit", unit)
+        with self._writing() as document:
+            document["preferences"]["weight_unit"] = unit
+            return unit
 
     def open_close(self, date: str, turn: str) -> None:
         """Note that ``turn`` shows the recap of ``date`` as its records are now."""

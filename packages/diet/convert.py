@@ -1,8 +1,10 @@
-"""``bin/diet convert``: bring a version 1 records file to version 2, all of it or nothing.
+"""``bin/diet convert``: bring an older records file to this version, all of it or nothing.
 
-This is the only code that knows version 1. What version 1 does not say, the type of a food and of
-some exercises, comes from a file that the person fills in: ``--list`` prints it with every ``type``
-empty. Each refusal comes before anything is written and names what is wrong.
+This is the only code that knows versions 1 and 2. Version 1 goes through version 2 in memory. What
+version 1 does not say, the type of a food and of some exercises, comes from a file that the person
+fills in: ``--list`` prints it with every ``type`` empty. Version 2 has weights and a scan's masses as
+entered, in kg or lb; version 3 has them in kilograms, and one unit to show them in. Each refusal comes
+before anything is written and names what is wrong.
 """
 import argparse
 import json
@@ -13,7 +15,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from . import calc, schema
+from . import calc, schema, views
 from ..paths import home, write_private
 from .schema import KINDS, TARGETS
 from .store import Records, Unusable, checked, read_bytes, replace
@@ -21,8 +23,16 @@ from .store import Records, Unusable, checked, read_bytes, replace
 _EXERCISE_TYPES = {**{same: same for same in ("walking", "running", "cycling", "swimming", "strength", "other")},
                    "hiking": "walking", "cardio": "other", "yoga": "other", "sports": "other"}
 _LATER = ("type", "minutes", "distance", "distance_unit")   # an exercise from before them has none of them
-# Per kind, the fields of a version 1 record: those of now, but for the types and an exercise's words and length.
-_OLD = {**schema.RECORDS, "food": {name: field for name, field in schema.RECORDS["food"].items() if name != "type"},
+_PARTS = tuple(part for part in schema.empty() if part != "preferences")   # of a file of version 1 or 2
+_UNIT, _MASS = schema.Choice(("kg", "lb")), schema.Amount(calc.HUNDREDTH, null=True)
+# Per kind, the fields of a version 2 record: those of now, but for a weight's and a scan's masses.
+_V2 = {**schema.RECORDS,
+       "weight": {"date": schema.Date(), "time": schema.Time(null=True), "value": schema.Amount(calc.HUNDREDTH, 0.01), "unit": _UNIT},
+       "scan": {"date": schema.Date(), "method": schema.Text(null=True), "unit": schema.Choice(("kg", "lb"), null=True),
+                **dict.fromkeys(schema.MEASURES, _MASS), "body_fat_pct": schema.Amount(calc.HUNDREDTH, 0, 100, null=True),
+                "note": schema.Text(null=True)}}
+# And of a version 1 record: those of version 2, but for the types and an exercise's words and length.
+_V1 = {**_V2, "food": {name: field for name, field in schema.RECORDS["food"].items() if name != "type"},
         "exercise": {**{name: schema.RECORDS["exercise"][name] for name in ("date", "time", "minutes", "kcal", "estimated")},
                      "name": schema.Text(), "type": schema.Choice(tuple(_EXERCISE_TYPES), null=True),
                      "distance": schema.Amount(calc.HUNDREDTH, 0.01, null=True),
@@ -34,17 +44,32 @@ class Refused(Exception):
     """Why nothing was converted."""
 
 
-def _old_faults(old: dict) -> Iterator[str]:
+def _across_2(kind: str, record: dict) -> schema.Invalid | None:
+    """``schema.across`` for version 2."""
+    if kind != "scan":
+        return schema.across(kind, record)
+    if all(record[field] is None for field in schema.MEASURES):
+        return schema.Invalid("total_mass", f"A scan needs at least one of {', '.join(schema.MEASURES)}.")
+    if (record["unit"] is None) == any(record[field] is not None for field in schema.MASSES):
+        return schema.Invalid("unit", "unit must be kg or lb with a mass, and null without one.")
+    return None
+
+
+def _fault_2(document: dict) -> str | None:
+    return schema.fault(document, 2, _V2, _across_2, _PARTS)
+
+
+def _faults_1(old: dict) -> Iterator[str]:
     """What is not as version 1 saved it. It is checked before anything is changed, so that nothing
     is lost, repaired or read as something else."""
-    yield from schema.object_faults("the file", dict.fromkeys(schema.empty()), {"targets": [], "resting": [], **old})
+    yield from schema.object_faults("the file", dict.fromkeys(_PARTS), {"targets": [], "resting": [], **old})
     for kind in KINDS:
         if not isinstance(old[kind], list):
             yield f"{kind} must be a list."
         for place, record in enumerate(old[kind], 1):
             if kind == "exercise" and isinstance(record, dict):
                 record = {**dict.fromkeys(_LATER), **record}
-            yield from schema.record_faults(kind, place, _OLD[kind], record)
+            yield from schema.record_faults(kind, place, _V1[kind], record)
             if kind == "exercise" and (record["distance"] is None) != (record["distance_unit"] is None):
                 yield f"{schema.named(kind, place, record)}: distance and distance_unit must go together."
     if not isinstance(old.get("targets"), dict) and "targets" in old:
@@ -106,12 +131,48 @@ def _food(record: dict, type_: str) -> dict:
             for field in ("id", "kind", *schema.RECORDS["food"], "created_at", "updated_at")}
 
 
-def converted(old: dict, types: dict[str, str]) -> dict:
-    """The version 2 document; ``types`` is from ``chosen``."""
-    return {**schema.empty(), **old, "version": schema.VERSION,
+def typed(old: dict, types: dict[str, str]) -> dict:
+    """The version 2 document of a version 1 one; ``types`` is from ``chosen``."""
+    return {"version": 2, **{part: old.get(part, []) for part in _PARTS[1:]},
             "food": [_food(record, types[record["id"]]) for record in old["food"]],
             "exercise": [_exercise(record, types.get(record["id"])) for record in old["exercise"]],
             "targets": _series(old.get("targets", []))}
+
+
+def _shown_unit(old: dict) -> str:
+    """The unit in which version 2 shows weights, so that the screens stay as they are; without one, that of its scans."""
+    weight = views.latest(old["weight"])
+    scan = max((scan for scan in reversed(old["scan"]) if scan["unit"]), key=lambda scan: scan["date"], default=None)
+    return (weight or scan or {"unit": "kg"})["unit"]
+
+
+def _in_kilograms(record: dict) -> dict:
+    fields = schema.BODY_MASSES[record["kind"]]
+    return {fields.get(name, name): calc.kilograms(value, record["unit"]) if name in fields and value is not None else value
+            for name, value in record.items() if name != "unit"}
+
+
+def in_kilograms(old: dict) -> dict:
+    """The version 3 document of a version 2 one."""
+    return {**old, "version": 3, "preferences": {"weight_unit": _shown_unit(old)},
+            **{kind: [_in_kilograms(record) for record in old[kind]] for kind in schema.BODY_MASSES}}
+
+
+def _compare_masses(old: dict, new: dict) -> None:
+    """Every mass gives the figure it had, in the unit it had, and nothing else differs."""
+    for kind, fields in schema.BODY_MASSES.items():
+        if len(old[kind]) != len(new[kind]):
+            raise Refused(f"The number of {kind} records would change.")
+        for before, after in zip(old[kind], new[kind]):
+            for name in set(before) - {"unit"}:
+                value = after[fields.get(name, name)]
+                if name in fields and value is not None:
+                    value = calc.rounded(calc.converted(value, "kg", before["unit"]), calc.HUNDREDTH)
+                if value != before[name]:
+                    raise Refused(f"{kind} {before['id']}: {name} would change.")
+    for part in set(old) - {"version", *schema.BODY_MASSES}:
+        if old[part] != new[part]:
+            raise Refused(f"{part} would change.")
 
 
 def _compare(old: dict, new: dict) -> None:
@@ -130,22 +191,23 @@ def _compare(old: dict, new: dict) -> None:
 
 
 def _old(raw: bytes) -> dict | None:
-    """The version 1 document in the file, or None when it is a valid file of this version."""
+    """The older document in the file, valid in its version, or None when it is a valid file of this version."""
     try:
         document = json.loads(raw)
     except ValueError as error:
         raise Refused(f"The records file is not JSON ({error}).") from None
-    if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
+    version = document.get("version") if isinstance(document, dict) else None
+    if type(version) is not int or version not in (1, 2):
         checked(raw)
         return None
-    wrong = next(_old_faults(document), None)
+    wrong = next(_faults_1(document), None) if version == 1 else _fault_2(document)
     if wrong:
-        raise Refused(f"The version 1 records are not valid: {wrong}")
+        raise Refused(f"The version {version} records are not valid: {wrong}")
     return document
 
 
-def _result(raw: bytes, answers) -> dict | None:
-    """The checked version 2 document, or None when the file is one already."""
+def _result(raw: bytes, answers) -> tuple[int, dict] | None:
+    """The version of the file and its checked document in this one, or None when it is in this one already."""
     old = _old(raw)
     if old is None:
         return None
@@ -155,12 +217,18 @@ def _result(raw: bytes, answers) -> dict | None:
                   if (count := sum(entry["kind"] == kind for entry in needed.values()))]
         raise Refused(f"These records need a type from you: {', '.join(counts)}. `bin/diet convert --list` prints them. Save that "
                       "list beside the records, fill in every type, and run `bin/diet convert --types FILE`.")
-    new = converted(old, chosen(old, answers) if answers is not None else {})
-    _compare(old, new)
-    wrong = schema.fault(new)
+    types, second = chosen(old, answers) if answers is not None else {}, old
+    if old["version"] == 1:
+        second = typed(old, types)
+        _compare(old, second)
+    wrong = _fault_2(second)
+    if not wrong:
+        new = in_kilograms(second)
+        _compare_masses(second, new)
+        wrong = schema.fault(new)
     if wrong:
         raise Refused(f"The result would not be valid: {wrong}")
-    return new
+    return old["version"], new
 
 
 def convert(folder: Path, answers) -> str:
@@ -174,10 +242,11 @@ def convert(folder: Path, answers) -> str:
     try:
         with FileLock(folder / "server.lock", mode=0o600, timeout=0), FileLock(records.folder / "records.lock", mode=0o600):
             raw = read_bytes(records.path)
-            new = _result(raw, answers)
-            if new is None:
+            result = _result(raw, answers)
+            if result is None:
                 return done
-            backup = records.path.with_name(f"records.v1-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json")
+            version, new = result
+            backup = records.path.with_name(f"records.v{version}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json")
             try:
                 write_private(backup, raw)
             except OSError as error:

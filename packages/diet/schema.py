@@ -1,4 +1,4 @@
-"""What the records file may hold, version 2: the one definition of every saved field.
+"""What the records file may hold, version 3: the one definition of every saved field.
 
 ``RECORDS`` and the fields below it state each field once: its form, step, range, allowed values
 and whether it may be null. The tools build their inputs from them, the store checks with them and
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import calc
 
-VERSION = 2
+VERSION = 3
 TYPES = json.loads(Path(__file__).with_name("types.json").read_text(encoding="utf-8"))
 STAMP = "%Y-%m-%dT%H:%M:%SZ"   # UTC
 _DECIMALS = {calc.WHOLE: "", calc.TENTH: " with at most one decimal", calc.HUNDREDTH: " with at most two decimals",
@@ -158,7 +158,11 @@ def _one_of(kind: str, hint: str) -> Choice:
 MASSES = ("total_mass", "fat_mass", "lean_mass", "bone_mineral_content", "visceral_fat")
 MEASURES = ("total_mass", "body_fat_pct", *MASSES[1:])   # of a scan
 TARGETS = ("kcal", *calc.NUTRIENTS)   # the calorie budget and the daily targets
-_KCAL, _GRAMS, _MASS = Amount(calc.WHOLE), Amount(calc.TENTH), Amount(calc.HUNDREDTH, null=True)
+WEIGHT_UNIT, NOT_STATED = Choice(("kg", "lb")), "not_stated"   # the second is given for a number without a unit
+PREFERENCES = {"weight_unit": WEIGHT_UNIT}
+# A weight's and a scan's amounts as they are given and shown, in a unit beside them, and the fields that hold them.
+BODY_MASSES = {"weight": {"value": "kg"}, "scan": {name: f"{name}_kg" for name in MASSES}}
+_KCAL, _GRAMS, _MASS = Amount(calc.WHOLE), Amount(calc.TENTH), Amount(calc.THOUSANDTH, unit="kg", null=True)
 
 # Per kind, a record's own fields in the order they are saved.
 RECORDS: dict[str, dict[str, Field]] = {
@@ -178,10 +182,10 @@ RECORDS: dict[str, dict[str, Field]] = {
         "intensity": Choice(("easy", "moderate", "hard"), null=True),
         "avg_heart_rate": Amount(calc.WHOLE, 30, 250, null=True),
         "note": Text(null=True), "kcal": _KCAL, "estimated": Flag()},
-    "weight": {"date": Date(), "time": Time(null=True), "value": Amount(calc.HUNDREDTH, 0.01), "unit": Choice(("kg", "lb"))},
-    "scan": {"date": Date(), "method": Text(null=True), "unit": Choice(("kg", "lb"), null=True),
-             **dict.fromkeys(MEASURES, _MASS), "body_fat_pct": Amount(calc.HUNDREDTH, 0, 100, null=True),
-             "note": Text(null=True)},
+    "weight": {"date": Date(), "time": Time(null=True), "kg": Amount(calc.THOUSANDTH, 0.001, unit="kg")},
+    "scan": {"date": Date(), "method": Text(null=True), "total_mass_kg": _MASS,
+             "body_fat_pct": Amount(calc.HUNDREDTH, 0, 100, null=True),
+             **{f"{name}_kg": _MASS for name in MASSES[1:]}, "note": Text(null=True)},
 }
 KINDS = tuple(RECORDS)
 # The fields of an exercise that a tool takes under another name, and the units it takes them in.
@@ -197,7 +201,7 @@ _TOTALS = {**dict.fromkeys(("kcal_eaten", "kcal_burned", "kcal_net"), Amount(cal
 
 
 def empty() -> dict:
-    return {"version": VERSION, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
+    return {"version": VERSION, "preferences": {"weight_unit": "kg"}, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
             "day_summary": [], "targets": {name: [] for name in TARGETS}, "resting": [], "closes": {}}
 
 
@@ -210,16 +214,32 @@ def valid_date(value, parameter: str = "date") -> str:
     return Date().given(parameter, value)
 
 
-def _across(kind: str, record: dict) -> Invalid | None:
+def across(kind: str, record: dict) -> Invalid | None:
     """What is wrong between the fields of a record when each of them is right."""
     if kind == "exercise" and record["type"] == "other" and record["note"] is None:
         return Invalid("note", "other needs note: what it was, in the person's own words.")
-    if kind == "scan":
-        if all(record[field] is None for field in MEASURES):
-            return Invalid("total_mass", f"A scan needs at least one of {', '.join(MEASURES)}.")
-        if (record["unit"] is None) == any(record[field] is not None for field in MASSES):
-            return Invalid("unit", "unit must be kg or lb with a mass, and null without one.")
+    if kind == "scan" and all(record[BODY_MASSES["scan"].get(field, field)] is None for field in MEASURES):
+        return Invalid("total_mass", f"A scan needs at least one of {', '.join(MEASURES)}.")
     return None
+
+
+def in_kilograms(kind: str, item: dict, set_unit: str) -> dict:
+    """``item`` with the amounts of ``BODY_MASSES`` in it under their saved names, in kilograms. They come in its
+    ``unit``, which is ``set_unit`` when it was not stated."""
+    if kind not in BODY_MASSES:
+        return item
+    saved = dict(item)
+    unit = saved.pop("unit", None)
+    for name, field in BODY_MASSES[kind].items():
+        if name not in saved:
+            continue
+        value, definition = saved.pop(name), RECORDS[kind][field]
+        if value is not None and unit not in (*WEIGHT_UNIT.values, NOT_STATED):
+            raise Invalid("unit", f"unit must be {', '.join(WEIGHT_UNIT.values)} or {NOT_STATED}, and goes with {name}.")
+        if type(value) in (int, float) and abs(value) <= definition.most:
+            value = calc.kilograms(value, set_unit if unit == NOT_STATED else unit)
+        saved[field] = definition.given(name, value)
+    return saved
 
 
 def given(kind: str, item: dict) -> dict:
@@ -228,17 +248,16 @@ def given(kind: str, item: dict) -> dict:
         if name not in RECORDS[kind]:
             raise Invalid(name, f"A record of {kind} has no {name}.")
     record = {name: field.given(name, item.get(name)) for name, field in RECORDS[kind].items()}
-    if kind == "scan" and all(record[field] is None for field in MASSES):
-        record["unit"] = None   # nothing in this scan is in a unit
-    wrong = _across(kind, record)
+    wrong = across(kind, record)
     if wrong:
         raise wrong
     return record
 
 
-def fault(document) -> str | None:
-    """The first thing in ``document`` that is not as defined here, and where; None when all is."""
-    return next(_faults(document), None)
+def fault(document, version: int = VERSION, records: dict = RECORDS, between=across, parts=tuple(empty())) -> str | None:
+    """The first thing in ``document`` that is not as defined here, and where; None when all is. The
+    conversion gives what was different in an older ``version``."""
+    return next(_faults(document, version, records, between, parts), None)
 
 
 # Only the first fault is taken from these generators, so what follows a check can rely on it.
@@ -280,10 +299,12 @@ def named(kind: str, place: int, record) -> str:
     return f"{kind} {record['id']}" if usable else f"{kind} number {place} in the list"
 
 
-def _faults(document) -> Iterator[str]:
-    yield from object_faults("the file", dict.fromkeys(empty()), document)
-    if type(document["version"]) is not int or document["version"] != VERSION:
-        yield f"version must be {VERSION}."
+def _faults(document, version: int, records: dict, between, parts: tuple[str, ...]) -> Iterator[str]:
+    yield from object_faults("the file", dict.fromkeys(parts), document)
+    if type(document["version"]) is not int or document["version"] != version:
+        yield f"version must be {version}."
+    if "preferences" in parts:
+        yield from object_faults("preferences", PREFERENCES, document["preferences"])
     yield from object_faults("next", dict.fromkeys(KINDS, _COUNTER), document["next"])
     for name in (*KINDS, "day_summary"):
         if not isinstance(document[name], list):
@@ -292,14 +313,14 @@ def _faults(document) -> Iterator[str]:
         ids, below = set(), document["next"][kind]
         for place, record in enumerate(document[kind], 1):
             what = named(kind, place, record)
-            yield from record_faults(kind, place, RECORDS[kind], record)
+            yield from record_faults(kind, place, records[kind], record)
             number = re.fullmatch(rf"{kind[0]}([1-9][0-9]*)", record["id"])
             if not number or int(number[1]) >= below:
                 yield f"{what}: id must be {kind[0]} and a number below {below}."
             if record["id"] in ids:
                 yield f"{what}: id is used twice."
             ids.add(record["id"])
-            if wrong := _across(kind, record):
+            if wrong := between(kind, record):
                 yield f"{what}: {wrong.message}"
     yield from object_faults("targets", dict.fromkeys(TARGETS), document["targets"])
     for name in TARGETS:

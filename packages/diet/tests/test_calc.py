@@ -133,10 +133,19 @@ class Calc(unittest.TestCase):
             with self.subTest(flags=flags):
                 self.assertEqual(tuple(calc.totals(eaten, burned)["estimated"].values()), flags)
 
-    def test_masses_convert_between_units(self):
-        self.assertEqual(calc.mass(180, "lb", "kg"), 81.6)
-        self.assertEqual(str(calc.mass(82.1, "kg", "lb")), "181")
-        self.assertEqual(calc.mass(82.45, "kg", "kg"), 82.5)
+    def test_masses_are_saved_to_a_gram_and_shown_to_a_tenth(self):
+        for value, unit, saved, kg, lb in (
+                (180.2, "lb", 81.737, 81.7, 180.2), (180.4, "lb", 81.828, 81.8, 180.4), (39.6, "lb", 17.962, 18, 39.6),
+                (133.5, "lb", 60.555, 60.6, 133.5), (82, "kg", 82, 82, 180.8), (82.5, "kg", 82.5, 82.5, 181.9),
+                (18.2, "kg", 18.2, 18.2, 40.1), (82.45, "kg", 82.45, 82.5, 181.8)):
+            with self.subTest(value=value, unit=unit):
+                self.assertEqual(calc.kilograms(value, unit), saved)
+                self.assertEqual((calc.mass(saved, "kg"), calc.mass(saved, "lb")), (kg, lb))
+        self.assertEqual(str(calc.mass(82.1, "lb")), "181")
+
+    def test_every_tenth_of_a_pound_comes_back(self):
+        for tenths in range(1, 7001):
+            self.assertEqual(calc.mass(calc.kilograms(tenths / 10, "lb"), "lb"), tenths / 10)
 
     def test_lengths_convert_to_metric(self):
         for value, unit, into, step, expected in ((3.1, "mi", "km", calc.THOUSANDTH, 4.989), (6, "mi", "km", calc.THOUSANDTH, 9.656),
@@ -149,6 +158,9 @@ class Calc(unittest.TestCase):
         self.assertEqual(calc.change(82.9, 82.4), -0.5)
         self.assertEqual(str(calc.change(82.4, 82.4)), "0")
         self.assertIsNone(calc.change(None, 82.4))
+        for unit, before, after, change in (("kg", 83.8, 82.9, -0.9), ("lb", 184.7, 182.8, -1.9)):   # of the shown numbers
+            shown = calc.mass(83.8, unit), calc.mass(82.9, unit)
+            self.assertEqual((*shown, calc.change(*shown)), (before, after, change))
 
 
 if __name__ == "__main__":

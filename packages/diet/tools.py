@@ -65,13 +65,15 @@ _EXERCISE = _input("exercise", {
     "intensity": f"How hard it was, {_STATED}.",
     "avg_heart_rate": f"Average heart rate in beats per minute, {_STATED}."})
 _EXERCISE_REQUIRED = ("type", "kcal", "estimated")
-_WEIGHT = _input("weight", {"value": "The body weight, exactly as stated.", "unit": "The unit the person used."})
-_SCAN = _input("scan", {
-    "method": "The kind of scan as the person named it, such as DEXA.",
-    "unit": "The unit of every mass of this scan. Required with a mass.",
-    "body_fat_pct": "Body fat in percent.",
-    **{field: f"{field.replace('_', ' ').capitalize()}, in unit." for field in MASSES},
-    "note": "Other figures of the scan that have no field here."})
+_UNIT = {"type": "string", "enum": [*schema.WEIGHT_UNIT.values, schema.NOT_STATED],
+         "description": f"The unit the person used. {schema.NOT_STATED} when they gave none: the app's unit is then used. "
+                        "Never guess one."}
+_WEIGHT = {"value": {"type": "number", "description": "The body weight, exactly as stated."}, "unit": _UNIT}
+_SCAN = {
+    **_input("scan", {"method": "The kind of scan as the person named it, such as DEXA.", "body_fat_pct": "Body fat in percent."}),
+    "unit": {**_UNIT, "description": f"{_UNIT['description']} Required with a mass, and the same for every mass in this call."},
+    **{field: {"type": "number", "description": f"{field.replace('_', ' ').capitalize()}, as stated, in unit."} for field in MASSES},
+    **_input("scan", {"note": "Other figures of the scan that have no field here."})}
 
 
 def _nullable(form: dict) -> dict:
@@ -88,7 +90,8 @@ _CHANGES = _object({
     "kcal": {**_FOOD["kcal"], "description": "Food or exercise: calories eaten or burned."},
     **{field: _FOOD[field] for field in (*calc.NUTRIENTS, "estimated")},
     **{field: _nullable(form) for field, form in _EXERCISE.items() if field not in _EXERCISE_REQUIRED},
-    **_WEIGHT, **{field: _nullable(form) for field, form in _SCAN.items() if field != "unit"},
+    **_WEIGHT, "unit": {**_UNIT, "description": f"{_UNIT['description']} Required with value or a mass, and only with them."},
+    **{field: _nullable(form) for field, form in _SCAN.items() if field != "unit"},
     "note": {"type": ["string", "null"], "description": "Exercise: the person's own words. Scan: other figures of it."},
 }, [])
 _CHANGES["description"] = ("Only the fields to change, with their new values; type alone moves an entry to another type and "
@@ -188,7 +191,12 @@ DEFINITIONS: list[dict] = [
           {"from_date": {"type": "string", "description": "Leave out scans before this date, YYYY-MM-DD."},
            "to_date": {"type": "string", "description": "Leave out scans after this date, YYYY-MM-DD."}}, read_only=True),
     _tool("get_latest_weight", "Latest weight",
-          "The most recent body-weight record of any day, or null when none was ever saved.", {}, read_only=True),
+          "The most recent body-weight record of any day, or null when none was ever saved, and weight_unit, the unit "
+          "set in the app.", {}, read_only=True),
+    _tool("set_weight_unit", "Set weight unit",
+          "Set the unit in which the app shows body weight and a scan's masses, and in which a weight without a unit is "
+          "taken. Only when the person asks to change it. No record changes.",
+          {"unit": {**schema.WEIGHT_UNIT.json(), "description": "The unit they asked for."}}, ("unit",)),
     _tool("set_targets", "Set budget and targets",
           "Set, change or end the person's own daily calorie budget and daily targets for protein, fat, carbs and "
           "fiber from a start day on, only as they asked. The day can be in the past: each holds until its own next "
@@ -276,6 +284,11 @@ def _when(arguments: dict, zone: str | None) -> dict:
     return {"date": day, "time": time}
 
 
+def _saved(records: Records, saved: list[dict]) -> list[dict]:
+    """What was written, in the unit set in the same document."""
+    return [views.in_shown_unit(records.written, record) for record in saved]
+
+
 def _written(records: Records, data: dict, *days: str) -> dict:
     """The answer of a write that changed what a recap of ``days`` shows; it says when one is open."""
     return {**data, "close_open": True} if any(day in records.written["closes"] for day in days) else data
@@ -316,12 +329,12 @@ def _log_one(kind: str):
     def run(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
         when = _when(arguments, zone)
         saved = records.add_many(kind, [{**_metric(_fields(arguments)), **when}])
-        return _written(records, {"saved": saved}, when["date"])
+        return _written(records, {"saved": _saved(records, saved)}, when["date"])
     return run
 
 
 def _log_scan(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"saved": records.add_many("scan", [{**_fields(arguments), "date": _day(arguments, zone)}])}
+    return {"saved": _saved(records, records.add_many("scan", [{**_fields(arguments), "date": _day(arguments, zone)}]))}
 
 
 def _update_record(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -339,12 +352,13 @@ def _update_record(arguments: dict, records: Records, zone: str | None, turn: st
             error.parameter = f"changes.{error.parameter}"
         raise
     days = [] if updated["kind"] == "scan" else [*before, updated["date"]]
-    return _written(records, {"updated": updated}, *days)
+    return _written(records, {"updated": views.in_shown_unit(records.written, updated)}, *days)
 
 
 def _delete_record(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     deleted = records.delete(arguments["id"])
-    return _written(records, {"deleted": deleted}, *([] if deleted["kind"] == "scan" else [deleted["date"]]))
+    return _written(records, {"deleted": views.in_shown_unit(records.written, deleted)},
+                    *([] if deleted["kind"] == "scan" else [deleted["date"]]))
 
 
 def _day_view(document: dict, day: str) -> dict:
@@ -386,7 +400,11 @@ def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -
 
 
 def _get_latest_weight(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"weight": views.latest_weight(records.read())}
+    return views.latest_weight(records.read())
+
+
+def _set_weight_unit(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    return {"weight_unit": records.set_weight_unit(arguments["unit"])}
 
 
 def _set_targets(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -418,6 +436,7 @@ def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn:
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
         "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
         "get_week": _get_week, "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
+        "set_weight_unit": _set_weight_unit,
         "set_targets": _set_targets, "delete_targets": _delete_targets, "set_resting_burn": _set_resting_burn,
         "delete_resting_burn": _delete_resting_burn, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
 

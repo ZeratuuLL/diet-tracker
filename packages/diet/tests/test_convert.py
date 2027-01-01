@@ -1,4 +1,4 @@
-"""Version 1 records become version 2, whole, or the file stays as it is."""
+"""Older records become version 3, whole, or the file stays as it is."""
 import contextlib
 import io
 import json
@@ -9,7 +9,7 @@ from unittest import mock
 
 from filelock import FileLock
 
-from packages.diet import convert, schema
+from packages.diet import calc, convert, schema
 from packages.diet.store import CloseRefused, Records
 from packages.paths import HOME_SETTING
 from packages.testing import scratch
@@ -29,17 +29,38 @@ def exercise(number, name, *later):
             **STAMPS, **dict(zip(LATER, later))}
 
 
+def weight(number, value, unit, date=DAY):
+    return {"id": f"w{number}", "kind": "weight", "date": date, "time": "07:30", "value": value, "unit": unit, **STAMPS}
+
+
+def scan(number, unit, date=DAY, **measures):
+    return {"id": f"s{number}", "kind": "scan", "date": date, "method": "DEXA", "unit": unit, **dict.fromkeys(schema.MEASURES),
+            **measures, "note": None, **STAMPS}
+
+
+def second(**changes):
+    """Version 2, with weights and scans in both units."""
+    return {"version": 2, "next": {"food": 2, "exercise": 2, "weight": 9, "scan": 9},
+            "food": [{**food(1, "yogurt"), "type": "breakfast"}],
+            "exercise": [{"id": "e1", "kind": "exercise", **dict.fromkeys(schema.RECORDS["exercise"]), "date": DAY, "type": "walking",
+                          "kcal": 400, "pack_weight_kg": 9.1, "estimated": False, **STAMPS}],
+            "weight": [weight(1, 82.41, "kg"), weight(2, 180.2, "lb", "2026-03-11"), weight(3, 181.65, "lb", "2026-03-01")],
+            "scan": [scan(1, "lb", total_mass=180.4, fat_mass=39.6, lean_mass=133.5, visceral_fat=1.09, body_fat_pct=22),
+                     scan(2, "kg", "2026-03-20", total_mass=82.81), scan(3, None, body_fat_pct=21.55)],
+            "day_summary": [], "targets": {**schema.empty()["targets"], "kcal": [{"date": DAY, "value": 1800}]},
+            "resting": [{"date": DAY, "kcal": 1700}], "closes": {DAY: {"turn": "chat:1", "digest": "0f"}}, **changes}
+
+
 def old():
-    """One exercise of each old type, one without a type and two from before there were types."""
+    """Version 1: one exercise of each old type, one without a type and two from before there were types."""
     types = ("walking", "running", "cycling", "swimming", "strength", "other", "hiking", "cardio", "yoga", "sports")
     return {"version": 1, "next": {"food": 4, "exercise": 14, "weight": 2, "scan": 2},
             "food": [food(1, "yogurt"), food(3, "奶茶", None)],
             "exercise": [*(exercise(n, f"some {type_}", type_, 30, None, None) for n, type_ in enumerate(types, 1)),
                          exercise(11, "3 mile run", "running", None, 3.1, "mi"), exercise(12, "a class"),
                          exercise(13, "stairs", None, 12, None, None)],
-            "weight": [{"id": "w1", "kind": "weight", "date": DAY, "time": "07:30", "value": 82.41, "unit": "kg", **STAMPS}],
-            "scan": [{"id": "s1", "kind": "scan", "date": DAY, "method": "DEXA", "unit": "lb", **dict.fromkeys(schema.MEASURES),
-                      "total_mass": 185.2, "note": None, **STAMPS}],
+            "weight": [weight(1, 82.41, "kg")],
+            "scan": [scan(1, "lb", total_mass=185.2)],
             "day_summary": [], "closes": {DAY: {"turn": "chat:1", "digest": "0f"}},
             "targets": [{"date": "2026-03-01", "kcal": 1800, "protein_g": None, "fat_g": None, "carbs_g": None, "fiber_g": 30},
                         {"date": "2026-03-05", "kcal": 1800, "protein_g": None, "fat_g": 60, "carbs_g": None, "fiber_g": 30},
@@ -100,8 +121,10 @@ class Convert(unittest.TestCase):
         self.assertEqual((backup.read_bytes(), backup.stat().st_mode & 0o777), (raw, 0o600))
         new = self.records.read()
         self.assertEqual(new["food"], [{**record, "type": TYPES[record["id"]]} for record in document["food"]])
-        for key in ("next", "weight", "scan", "day_summary", "closes"):
+        for key in ("next", "day_summary", "closes"):
             self.assertEqual(new[key], document[key])
+        self.assertEqual((new["version"], new["preferences"], new["weight"][0]["kg"], new["scan"][0]["total_mass_kg"]),
+                         (3, {"weight_unit": "kg"}, 82.41, 84.005))
         self.assertEqual([record["type"] for record in new["exercise"]],
                          ["walking", "running", "cycling", "swimming", "strength", "other", "walking", "other", "other", "other",
                           "running", "other", "strength"])
@@ -118,7 +141,65 @@ class Convert(unittest.TestCase):
             self.records.save_summary(DAY, "Yogurt.", "chat:2")
         self.assertEqual(raised.exception.reason, "records_changed")
         status, text = self.run_()
-        self.assertEqual((status, text), (0, "These records are version 2 already and valid.\n"))
+        self.assertEqual((status, text), (0, "These records are version 3 already and valid.\n"))
+
+    def test_version_2(self):
+        document = second()
+        self.write(document)
+        raw, replaced, replace = self.records.path.read_bytes(), [], os.replace
+        with mock.patch("os.replace", lambda source, target: (replaced.append(target.name), replace(source, target))):
+            status, text = self.run_()
+        self.assertEqual(status, 0, text)
+        backup, = self.records.folder.glob("records.v2-*.json")
+        self.assertIn("Converted 1 food, 1 exercise, 3 weight, 3 scan.", text)
+        self.assertIn(backup.name, text)
+        self.assertEqual((backup.read_bytes(), replaced[0], replaced.count("records.json")), (raw, backup.name, 1))
+        new = self.records.read()
+        for part in ("next", "food", "exercise", "day_summary", "targets", "resting", "closes"):
+            self.assertEqual(new[part], document[part])
+        self.assertEqual(new["preferences"], {"weight_unit": "lb"})
+        self.assertEqual([record["kg"] for record in new["weight"]], [82.41, 81.737, 82.395])
+        self.assertEqual({**new["weight"][1], "value": 180.2, "unit": "lb"}, {**document["weight"][1], "kg": 81.737})
+        self.assertEqual([[record[field] for field in ("total_mass_kg", "fat_mass_kg", "lean_mass_kg", "visceral_fat_kg", "body_fat_pct")]
+                          for record in new["scan"]],
+                         [[81.828, 17.962, 60.555, 0.494, 22], [82.81, None, None, None, None], [None, None, None, None, 21.55]])
+        self.assertEqual(self.run_(), (0, "These records are version 3 already and valid.\n"))
+        self.assertEqual(len(list(self.records.folder.glob("records.v*"))), 1)
+
+    def test_the_unit_shown_after_it(self):
+        pct = scan(3, None, "2026-03-25", body_fat_pct=21)
+        for weights, scans, unit in (
+                ([weight(1, 180, "lb"), weight(2, 82, "kg", "2026-03-11")], [scan(1, "lb", "2026-03-20", total_mass=180)], "kg"),
+                ([weight(1, 180, "lb")], [scan(1, "kg", "2026-03-20", total_mass=82)], "lb"),
+                ([], [scan(1, "kg", total_mass=82), scan(2, "lb", "2026-03-20", fat_mass=40), pct], "lb"),
+                ([], [pct], "kg"), ([], [], "kg")):
+            with self.subTest(unit=unit, weights=len(weights), scans=len(scans)):
+                self.write(second(weight=weights, scan=scans))
+                self.assertEqual(self.run_()[0], 0)
+                self.assertEqual(self.records.read()["preferences"], {"weight_unit": unit})
+
+        self.write({**old(), "next": dict.fromkeys(schema.KINDS, 3), "food": [], "exercise": [],
+                    "weight": [weight(1, 82, "kg"), weight(2, 180.2, "lb", "2026-03-11")]})
+        self.assertEqual(self.run_()[0], 0)   # both steps at once, for a version 1 file in which nothing needs a type
+        new = self.records.read()
+        self.assertEqual((new["preferences"], [record["kg"] for record in new["weight"]]), ({"weight_unit": "lb"}, [82, 81.737]))
+
+    def test_every_figure_of_version_2_comes_back(self):
+        for hundredths in range(1, 70000, 7):
+            kg = calc.kilograms(hundredths / 100, "lb")
+            self.assertEqual(calc.rounded(calc.converted(kg, "kg", "lb"), calc.HUNDREDTH), hundredths / 100)
+
+    def test_what_version_2_does_not_know_is_refused(self):
+        for changes, words in (({"weight": [{**weight(1, 82, "kg"), "kg": 82}]}, "weight w1: kg is not a field"),
+                               ({"weight": [weight(1, 82.123, "kg")]}, "weight w1: value must be"),
+                               ({"weight": [weight(1, 82, "stone")]}, "weight w1: unit must be one of kg, lb"),
+                               ({"scan": [scan(1, None, total_mass=82)]}, "scan s1: unit must be kg or lb with a mass"),
+                               ({"scan": [scan(1, "kg")]}, "scan s1: A scan needs at least one"),
+                               ({"preferences": {"weight_unit": "kg"}}, "the file: preferences is not a field"),
+                               ({"targets": []}, "targets must be an object"), ({"resting": None}, "base burn must be a list")):
+            with self.subTest(words=words):
+                self.write(second(**changes))
+                self.refused("The version 2 records are not valid: " + words)
 
     def test_other_old_shapes(self):
         series = {**schema.empty()["targets"], "kcal": [{"date": DAY, "value": 1800}]}
@@ -209,8 +290,8 @@ class Convert(unittest.TestCase):
     def test_other_files(self):
         self.write({**schema.empty(), "food": [{}]})
         self.refused("food number 1 in the list: id is missing")
-        self.write({"version": 3})
-        self.refused("version 3", "Update the app")
+        self.write({"version": 4})
+        self.refused("version 4", "Update the app")
         self.records.path.write_text("{")
         self.refused("not JSON")
         self.records.path.write_text("")

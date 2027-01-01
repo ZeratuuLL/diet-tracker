@@ -201,9 +201,14 @@ def converted(value: int | float, unit: str, into: str) -> Decimal:
     return _exact(value) if unit == into else _exact(value) * _UNITS[unit] / _UNITS[into]
 
 
-def mass(value: int | float, unit: str, shown: str) -> int | float:
-    """A mass saved in ``unit`` as it is shown in ``shown``, to one decimal."""
-    return rounded(converted(value, unit, shown), TENTH)
+def kilograms(value: int | float, unit: str) -> int | float:
+    """A body weight or a scan's mass given in ``unit``, as it is saved: to a gram, which keeps a tenth of a pound."""
+    return rounded(converted(value, unit, "kg"), THOUSANDTH)
+
+
+def mass(kg: int | float, unit: str) -> int | float:
+    """A saved body weight or mass as it is shown in ``unit``, to one decimal."""
+    return rounded(converted(kg, "kg", unit), TENTH)
 
 
 def change(first: int | float | None, last: int | float | None) -> int | float | None:
