@@ -73,8 +73,8 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   part's own calories and share instead. The arcs are drawn from `kcal`; a very small one takes
   room from the others so that it can be seen.
 - Daily targets has one bar for each nutrient with a target, and the percentage "of" that target,
-  which is never cut off. Open, it also has what was eaten and what is left or over. The device
-  remembers whether it is open (`diet-tracker.targets` in local storage).
+  which is never cut off. What is left or over is in the text for assistive technology. Nothing in
+  the card can be pressed.
 - Totals has the day's `energy`: resting burn, exercise, both together and Net, each only when
   there is one, and then the nutrients without a target. Net always has its sign, and the same
   color above and below zero.

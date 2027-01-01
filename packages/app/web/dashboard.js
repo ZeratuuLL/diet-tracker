@@ -29,7 +29,6 @@ window.Dashboard = (() => {
     limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
     reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
   };
-  const TARGETS_KEY = 'diet-tracker.targets';  // 'open' or 'folded', on this device only
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
   const SCAN_COLUMNS = [SCAN_MASSES[0], ['body_fat_pct', 'Body fat'], ...SCAN_MASSES.slice(1)];
@@ -164,7 +163,8 @@ window.Dashboard = (() => {
     `${pct}% of ${budget} ${unit}, ${over > 0 ? `${over} ${unit} over` : `${left} ${unit} left`}`;
 
   // The bar's frame rounds its ends; the first square of it is a circle, so a small amount is a dot.
-  function levelBar(row, height) {
+  function levelBar(row) {
+    const height = 8;
     const fill = levelColor(row);
     return svg('svg', { class: 'level-bar', width: '100%', height, 'aria-hidden': 'true' }, row.eaten > 0 && [
       svg('rect', { fill, width: height, height, rx: height / 2 }),
@@ -272,42 +272,17 @@ window.Dashboard = (() => {
           [...parts.values()].map(({ button }) => button))]));
   }
 
-  // Folded, how much of each target is used; open, the amounts too. One button opens and folds
-  // it, and the compact row can be pressed as well.
   function targetsCard(rows) {
     if (!rows.length) return null;
-    const label = ({ name }) => NUTRIENTS.find(({ key }) => key === name).label;
-    const button = el('button', { type: 'button', testid: 'dash-targets-toggle', 'aria-controls': 'dash-target-rows' },
-      'Daily targets', svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' },
-        svg('path', { d: 'M5 8l5 5 5-5' })));
-    const share = (row) => el('span', { class: 'target-share' },
-      el('span', { class: 'target-pct' }, amount(row.pct, '%')), ' ', el('span', { class: 'target-of' }, ofBudget(row)));
-    const compact = el('ul', { class: 'targets-compact' }, rows.map((row) =>
-      el('li', { testid: `dash-target-short-${row.name}` },
-        el('span', { class: 'sr-only' }, `${label(row)}, ${spoken(row)}`),
-        el('div', { 'aria-hidden': 'true' }, el('span', { class: 'target-name' }, label(row)), ' ', share(row), levelBar(row, 8)))));
-    const full = el('ul', { class: 'targets', id: 'dash-target-rows' }, rows.map((row) =>
-      el('li', { class: 'target', testid: `dash-target-${row.name}` },
-        el('span', { class: 'target-name' }, label(row)), ' ',
-        el('span', { class: 'target-amount' }, amount(row.eaten, row.unit), ' eaten'), ' ', share(row), ' ',
-        el('span', { class: 'target-rest' }, rest(row)), levelBar(row, 12))));
-
-    let open = false;
-    try { open = localStorage.getItem(TARGETS_KEY) === 'open'; } catch { /* storage unavailable */ }
-    const draw = () => {
-      button.setAttribute('aria-expanded', String(open));
-      compact.hidden = open;
-      full.hidden = !open;
-    };
-    const toggle = () => {
-      open = !open;
-      try { localStorage.setItem(TARGETS_KEY, open ? 'open' : 'folded'); } catch { /* storage unavailable */ }
-      draw();
-    };
-    button.addEventListener('click', toggle);
-    compact.addEventListener('click', toggle);
-    draw();
-    return el('section', { class: 'card targets-card', testid: 'dash-targets' }, el('h3', {}, button), compact, full);
+    return card('Daily targets', { testid: 'dash-targets' }, el('ul', { class: 'targets' }, rows.map((row) => {
+      const { label } = NUTRIENTS.find(({ key }) => key === row.name);
+      return el('li', { testid: `dash-target-${row.name}` },
+        el('span', { class: 'sr-only' }, `${label}, ${spoken(row)}`),
+        el('div', { 'aria-hidden': 'true' }, el('span', { class: 'target-name' }, label), ' ',
+          el('span', { class: 'target-share' },
+            el('span', { class: 'target-pct' }, amount(row.pct, '%')), ' ', el('span', { class: 'target-of' }, ofBudget(row))),
+          levelBar(row)));
+    })));
   }
 
   // ---------- line chart ----------

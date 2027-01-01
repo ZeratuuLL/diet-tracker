@@ -476,93 +476,35 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
   border-radius: 999px;
 }
 
-/* The whole head of the card is its button. */
-.dash .targets-card { padding-top: 0; }
-
-.targets-card h3 { margin: 0; }
-
-.targets-card h3 button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 48px;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.targets-card h3 path {
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 2.2px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.targets-card h3 svg { transition: transform 0.15s; }
-
-.targets-card [aria-expanded="true"] svg { transform: rotate(180deg); }
-
-.targets, .targets-compact { margin: 0; padding: 0; list-style: none; }
-
-.targets-compact { display: flex; flex-wrap: wrap; gap: 14px 28px; cursor: pointer; }
+.targets { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 0; padding: 0; list-style: none; }
 
 /* Equal widths, unless a long target needs more. One or two keep the size of a row of four. */
-.targets-compact li { position: relative; flex: 1 1 0; max-width: 260px; }
+.targets li { position: relative; flex: 1 1 0; max-width: 260px; }
 
-.targets-compact li > div {
+.targets li > div {
   display: grid;
   grid-template-columns: auto auto;
   gap: 6px;
   align-items: baseline;
 }
 
-.targets-compact .target-name { font-size: 14px; font-weight: 400; color: var(--muted); }
+.targets .level-bar { grid-column: 1 / -1; }
 
-.targets-compact .target-pct { font-size: 17px; }
+.target-name { font-size: 14px; color: var(--muted); }
 
 .target-share { display: flex; align-items: baseline; justify-content: end; gap: 4px; white-space: nowrap; }
 
-.target-of { color: var(--muted); }
+.target-pct { font-size: 17px; font-weight: 650; }
 
-.targets-compact .target-of { font-size: 14px; }
-
-/* The rows share the columns, so the percentages stand under each other. */
-.targets {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 18px 16px;
-}
-
-.target {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  row-gap: 6px;
-  align-items: baseline;
-}
-
-.targets-card .level-bar { grid-column: 1 / -1; }
-
-.target-name { font-weight: 650; }
-
-.target-pct { font-size: 20px; font-weight: 650; }
-
-.target-rest { text-align: right; }
+.target-of { font-size: 14px; color: var(--muted); }
 
 /* Beside the sidebar or on a phone, name and share stand under each other. */
 @container (max-width: 859.98px) {
-  .targets-compact li > div { grid-template-columns: auto; gap: 1px; }
+  .targets li > div { grid-template-columns: auto; gap: 1px; }
 
-  .targets-compact .target-share { justify-content: start; }
+  .target-share { justify-content: start; }
 
-  .targets-compact .level-bar { margin-top: 5px; }
+  .targets .level-bar { margin-top: 5px; }
 }
 
 /* ---------- food and exercise ---------- */
@@ -651,23 +593,12 @@ button.exercise-row {
 
   .figure.exercise dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
 
-  /* Name and amount, then the percentage and what is left. */
-  .targets { grid-template-columns: minmax(0, 1fr) auto; }
-
-  .target { row-gap: 2px; }
-
-  .target-amount { text-align: right; }
-
-  .target .target-share { justify-content: start; }
-
-  .target .level-bar { margin-top: 4px; }
-
-  .targets-compact { gap: 12px; }
+  .targets { gap: 12px; }
 
   /* In every column, so that the bars stay on one line. */
-  .targets-compact .target-share { flex-direction: column; gap: 0; }
+  .target-share { flex-direction: column; gap: 0; }
 
-  .targets-compact .target-of { font-size: 13px; line-height: 18px; }
+  .target-of { font-size: 13px; line-height: 18px; }
 
   /* The ring, under it the figures and the legend, beside the weight. */
   .calories { grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
@@ -710,9 +641,9 @@ button.exercise-row {
 @container (max-width: 17.5em) {
   .top { grid-template-columns: minmax(0, 1fr); }
 
-  .targets-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-  .targets-compact li:only-child { grid-column: 1 / -1; }
+  .targets li:only-child { grid-column: 1 / -1; }
 
   .entry:has(> .exercise-row) { grid-template-columns: minmax(0, 1fr); }
 
