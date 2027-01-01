@@ -627,7 +627,8 @@ private struct EnergyCard: View {
     let day: DayRecords
     @Binding var selected: String?
     @AppStorage("showRecords") private var open = false
-    @State private var head = 0.0  // its height
+    @State private var head = 0.0  // the height of the line on top
+    @State private var height = 0.0  // and of the card
     @ScaledMetric(relativeTo: .subheadline) private var unit = 14.0
 
     var body: some View {
@@ -639,9 +640,11 @@ private struct EnergyCard: View {
                 }
                 .onGeometryChange(for: Double.self) { $0.size.height } action: { head = $0 }
                 if let flow = day.flow, !flow.steps.isEmpty {
-                    FlowChart(flow: flow, overhead: head + 24, selected: $selected).id(day.date)  // each day from its start
+                    // Each day from its start. A detail keeps 2 from the edges of the card.
+                    FlowChart(flow: flow, room: (head + 24, height - head - 28), selected: $selected).id(day.date)
                 }
             }
+            .zIndex(1)  // a detail may reach over the lists
             Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
                 HStack {
                     Text(day.counts).font(.subheadline)
@@ -656,6 +659,7 @@ private struct EnergyCard: View {
             .accessibilityAddTraits(.isButton)
             if open { Group { records }.simultaneousGesture(deselect) }
         }
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
     }
 
     private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
@@ -692,13 +696,14 @@ private struct EnergyCard: View {
 /// The day step by step. Where it does not fit, it scrolls sideways; a tap on a column shows its full name.
 private struct FlowChart: View {
     let flow: Flow
-    let overhead: Double  // the room above it in the card
+    let room: (above: Double, below: Double)  // in the card, from the top of the chart
     @Binding var selected: String?
     @State private var offset = 0.0
     @State private var opened: Double?  // where it stood with the detail open
     @ScaledMetric(relativeTo: .caption) private var scale = 1.0
 
-    private var shown: Int? { flow.steps.indices.first { Self.id($0) == selected } }
+    private var shown: Int? { shown(in: flow) }
+    private func shown(in flow: Flow) -> Int? { flow.steps.indices.first { Self.id($0) == selected } }
     private static func id(_ at: Int) -> String { "step \(at)" }
 
     var body: some View {
@@ -731,13 +736,16 @@ private struct FlowChart: View {
                 }
                 .overlay {
                     if let shown {
-                        Over(middle: layout.column(shown) + layout.share / 2 - offset, room: overhead) { detail(flow.steps[shown].details) }
+                        Over(middle: layout.column(shown) + layout.share / 2 - offset, room: room,
+                             seen: box.bounds(of: .scrollView(axis: .vertical))?.minY ?? -room.above) { detail(flow.steps[shown].details) }
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
             }
             name("A\nA").hidden()  // as high as every name
         }
+        // Read again with other records, a place in the order may be another one's.
+        .onChange(of: flow) { before, _ in if shown(in: before) != nil { selected = nil } }
     }
 
     /// Brings a column into view first, because scrolling closes its detail.
@@ -819,16 +827,18 @@ private struct FlowChart: View {
         Text(text).font(.caption).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
     }
 
-    /// On top of the chart, as near the column as the card allows.
+    /// On top of the chart, as near the column as the card and the top of what is in view allow.
     private struct Over: Layout {
-        let middle, room: CGFloat
+        let middle: CGFloat
+        let room: (above: Double, below: Double)
+        let seen: CGFloat
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
 
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             let size = subviews[0].sizeThatFits(.init(width: bounds.width, height: nil))
             let left = max(0, min(middle - size.width / 2, bounds.width - size.width))
-            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY - min(size.height + 1, room)), proposal: .init(size))
+            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + FlowLayout.detail(size.height, room: room, seen: seen)), proposal: .init(size))
         }
     }
 
