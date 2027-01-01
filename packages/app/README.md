@@ -55,7 +55,8 @@ weight unit, kg or lb, from [`/v1/preferences`](../diet/README.md#preferences).
   keeps no unit in the browser. It is read each time the dialog opens, since a chat or another
   device can change it.
 - A choice is sent at once, one after the other, and the dashboard then reads its view again. When
-  the server refuses it, the control goes back and the server's sentence stands below.
+  the server refuses it, the control goes back and the server's sentence stands below until the
+  next choice or until the dialog opens again. Nothing is read while a choice is on its way.
 - When no answer came, the choice may still have been saved. The page reads the unit until the
   server says what is set, and marks neither unit before that.
 

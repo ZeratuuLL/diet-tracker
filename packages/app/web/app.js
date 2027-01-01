@@ -1917,25 +1917,28 @@ if (typeof document !== 'undefined') (() => {
 
   // The weight unit, which the server keeps and every weight of its answers is in. `unit` is what it
   // last said, '' while that is not known. `chosen` is a choice still on its way, and `doubt` one
-  // that got no answer, until a read says what is set.
-  const weight = { unit: '', chosen: '', doubt: '', note: '', choices: 0, timer: 0 };
+  // that got no answer, until a read says what is set. `refused` says why the last choice does not
+  // hold, until the next one or until the dialog opens again, and `note` what is wrong with reading.
+  const weight = { unit: '', chosen: '', doubt: '', refused: '', note: '', choices: 0, timer: 0 };
 
   function renderWeightUnit() {
     const shown = weight.chosen || weight.unit;
     for (const input of ui.weightUnits) input.checked = input.value === shown;
     ui.weightUnit.setAttribute('aria-busy', String(!!weight.chosen));
-    if (ui.weightNote.textContent !== weight.note) ui.weightNote.textContent = weight.note;
+    const note = [weight.refused, weight.note].filter(Boolean).join(' ');
+    if (ui.weightNote.textContent !== note) ui.weightNote.textContent = note;
   }
 
   async function readWeightUnit() {
+    if (weight.chosen) return;  // the answer to the choice says what is set
     clearTimeout(weight.timer);
     const { choices } = weight;
     try {
       const { weight_unit: unit } = await read('v1/preferences');
       if (choices !== weight.choices) return;  // what was chosen since then counts
       const { doubt } = weight;
-      if (doubt) weight.note = doubt === unit ? '' : `${doubt} was not saved. Choose it again.`;
-      else if (!weight.unit) weight.note = '';
+      if (doubt && doubt !== unit) weight.refused = `${doubt} was not saved. Choose it again.`;
+      weight.note = '';
       if (doubt || (weight.unit && weight.unit !== unit)) window.Dashboard.refresh();
       weight.unit = unit;
       weight.doubt = '';
@@ -1955,14 +1958,15 @@ if (typeof document !== 'undefined') (() => {
   async function saveWeightUnit(unit) {
     const controller = new AbortController();
     const silence = watchSilence(controller);
-    weight.note = weight.doubt = '';
+    weight.refused = weight.note = weight.doubt = '';
+    renderWeightUnit();
     try {
       const response = await request('v1/preferences', { weight_unit: unit }, controller.signal);
       if (!response.ok) throw await errorFrom(response);
       weight.unit = (await response.json()).weight_unit;
       window.Dashboard.refresh();
     } catch (error) {
-      if (answered(error)) weight.note = error.message;
+      if (answered(error)) weight.refused = error.message;
       else [weight.unit, weight.doubt] = ['', unit];
     } finally {
       silence.stop();
@@ -1974,8 +1978,7 @@ if (typeof document !== 'undefined') (() => {
     weight.chosen = unit;
     weight.choices += 1;
     clearTimeout(weight.timer);
-    renderWeightUnit();
-    if (saving) return;
+    if (saving) { renderWeightUnit(); return; }
     // One after the other, so that the last choice is also the last one saved.
     for (let sent = ''; sent !== weight.chosen;) {
       sent = weight.chosen;
@@ -1987,6 +1990,7 @@ if (typeof document !== 'undefined') (() => {
   }
 
   function openPreferences() {
+    weight.refused = '';
     if (!weight.doubt) weight.note = '';
     renderWeightUnit();
     ui.preferences.showModal();
@@ -2054,7 +2058,7 @@ if (typeof document !== 'undefined') (() => {
     const comeBack = () => {
       if (document.visibilityState !== 'visible') return;
       refreshList({ quiet: true });
-      if (ui.preferences.open && !weight.chosen) readWeightUnit();
+      if (ui.preferences.open) readWeightUnit();
       if (state.route.name === 'conv') recover(state.route.id);
     };
     document.addEventListener('visibilitychange', comeBack);
