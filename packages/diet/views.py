@@ -255,8 +255,8 @@ def week(document: dict, day: str, today: str) -> dict:
             "counted": sums["counted"], "partial": _partial(sums["counted"], [one["state"] for one in days]),
             "days": [{"date": one["date"], "state": one["state"]} for one in days],
             "net": {"value": sums["net"]["value"], "unit": "kcal", "days": sums["net"]["days"],
-                    "note": None if sums["net"]["days"] == sums["counted"] else f"{sums['net']['days']} of 7 days" if sums["net"]["days"]
-                    else "No base burn on days with food"},
+                    "note": f"{sums['net']['days']} of 7 days" if sums["net"]["days"] else
+                    "No base burn on days with food" if sums["counted"] else "No finished day with food"},
             **_week_weight(document, days, sums, monday == this_monday),
             "calories": _calories_card(days, sums) if any(one["food"] or one["exercise"] for one in days) else None,
             "no_goals": None if aimed else "No goals set, so there are no percentages to show. You can set one in chat.",

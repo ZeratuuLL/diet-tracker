@@ -351,7 +351,7 @@ null `change`; `change` needs two points.
  "previous": "2026-12-14", "next": "2026-12-28", "empty": false, "counted": 6,
  "partial": "6 of 7 days counted: 1 without food.",
  "days": [{"date": "2026-12-21", "state": "counted"}],
- "net": {"value": -1283, "unit": "kcal", "days": 6, "note": null},
+ "net": {"value": -1283, "unit": "kcal", "days": 6, "note": "6 of 7 days"},
  "weight": {"value": 82.1, "unit": "kg", "date": "2026-12-27", "note": "82.1 kg on Dec 27",
             "change": {"value": -0.7, "since": "2026-12-20"}},
  "weight_line": {"unit": "kg", "low": 81.5, "high": 82.5,
@@ -382,8 +382,7 @@ null `change`; `change` needs two points.
   first. A day's `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Sums,
   averages and shares of food are over the counted days, and the totals of `exercise` over every day before today.
   Today has its amounts so far, and a future day only the goals of the trackers.
-- `net.value` is null when `net.days` is 0. `net.note` is null when the net covers the days that `partial` speaks of,
-  the counted ones; else it says which it covers, or why there is none. `weight.value` and
+- `net.value` is null when `net.days` is 0; `note` then says why. `weight.value` and
   `weight_line` are null without a weigh-in, `change` also without an earlier one.
 - `calories` is for a card with two views, of each day's parts and of its budget, and null when no day up to today has food or exercise. `burned` is the
   day's base burn, then each type of exercise, and null without a base burn. `eaten` is each type of food, and null
