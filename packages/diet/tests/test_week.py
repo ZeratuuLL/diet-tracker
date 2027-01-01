@@ -73,7 +73,7 @@ class Month(Views):
             "start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31", "title": "Last week",
             "previous": "2026-12-14", "next": "2026-12-28", "empty": False, "counted": 6,
             "partial": "6 of 7 days counted: 1 without food.",
-            "net": {"value": -1283, "unit": "kcal", "days": 6, "note": None},
+            "net": {"value": -1283, "unit": "kcal", "days": 6, "note": "6 of 7 days"},
             "weight": {"value": 82.1, "unit": "kg", "date": "2026-12-27", "note": "82.1 kg on Dec 27",
                        "change": {"value": -0.7, "since": "2026-12-20"}},
             "weight_line": {
@@ -151,7 +151,7 @@ class Month(Views):
     def test_the_current_week(self):
         week = self.week("2026-12-28")
         self.assertEqual((week["title"], week["next"], week["partial"], week["net"]["value"], week["net"]["note"]),
-                         ("This week", None, "3 of 7 days counted: today is still open, 3 to come.", -2229, None))
+                         ("This week", None, "3 of 7 days counted: today is still open, 3 to come.", -2229, "3 of 7 days"))
         self.assertEqual(week["weight"], {"value": 81.2, "unit": "kg", "date": "2026-12-30", "note": "now 81.2 kg",
                                           "change": {"value": -0.9, "since": "2026-12-27"}})
         self.assertEqual([tick["value"] for tick in week["weight_line"]["ticks"]], [81, 81.5, 82])
@@ -191,9 +191,9 @@ class Month(Views):
             ((-0.5, "2026-11-30"), (0, "2026-12-06"), (-0.5, "2026-12-13"), (-0.7, "2026-12-20"), (-0.9, "2026-12-27"))])
         first, second = weeks[:2]
         self.assertEqual((first["partial"], first["net"]["value"], first["net"]["note"], first["title"]),
-                         (None, -1398, None, None))
+                         (None, -1398, "7 of 7 days", None))
         self.assertEqual([tick["label"] for tick in first["weight_line"]["ticks"]], ["82.5", "83.0", "83.5", "84.0"])
-        self.assertEqual((second["weight"]["note"], second["net"]["note"]), ("83.3 kg on Dec 13", None))
+        self.assertEqual((second["weight"]["note"], second["net"]["note"]), ("83.3 kg on Dec 13", "6 of 7 days"))
         self.assertEqual([week["calories"]["headline"]["note"] for week in weeks[:3]],
                          ["6 of 7 days on goal", "6 of 6 days on goal", "7 of 7 days on goal"])
         self.assertEqual([day["date"] for day in first["calories"]["days"] if day["goal"]["over"] == 74], ["2026-12-05"])
@@ -289,7 +289,7 @@ class FewRecords(Views):
         week = self.week()
         self.assertEqual(week["weight"], {"value": 80, "unit": "kg", "date": "2026-03-11", "note": "first weigh-in", "change": None})
         self.assertEqual([tick["label"] for tick in week["weight_line"]["ticks"]], ["79.5", "80.0", "80.5"])
-        self.assertEqual((week["net"], week["empty"]), ({"value": None, "unit": "kcal", "days": 0, "note": None}, False))
+        self.assertEqual((week["net"], week["empty"]), ({"value": None, "unit": "kcal", "days": 0, "note": "No finished day with food"}, False))
         self.assertEqual((week["calories"], week["trackers"], week["food_types"]["rows"], week["exercise"]["rows"]), (None, [], [], []))
 
         self.eat("11", 450, 30, 15, 45, 4)
@@ -331,7 +331,7 @@ class FewRecords(Views):
                          (("0%", "0 of 1800 kcal · 1800 left"), "1 of 1 day on goal", "0% of budget", 100))
         self.assertEqual(self.week()["trackers"][FIBER]["days"][1]["detail"], "0% · 0 of 28 g")
         self.records.set_resting("2026-03-10", 1700)
-        self.assertEqual(self.week()["net"], {"value": -1700, "unit": "kcal", "days": 1, "note": None})
+        self.assertEqual(self.week()["net"], {"value": -1700, "unit": "kcal", "days": 1, "note": "1 of 7 days"})
 
     def test_a_base_burn_that_starts_after_the_first_food(self):
         self.eat("02", 1500)
