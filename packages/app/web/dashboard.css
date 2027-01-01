@@ -9,6 +9,7 @@
   --other: #454853;
   --left: #dcdee4;
   --track: #e4e6eb;
+  --switch: #e4e6eb;
   --level-green: #2fa866;
   --level-yellow: #e3b01c;
   --level-orange: #ee8130;
@@ -23,6 +24,10 @@
   --exercise-line: #efd0cc;
   --exercise-circle: #f7cdc8;
   --exercise-icon: #8f3229;
+  --base-burn: #f8d9d5;
+  --on-loss: #6b1f17;
+  --on-gain: #ffffff;
+  --no-goal: #a9acb7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -33,6 +38,7 @@
     --other: #d3d5dd;
     --left: #3f414b;
     --track: #363842;
+    --switch: #26272e;
     --level-green: #3cb878;
     --level-yellow: #e5b93a;
     --level-orange: #f08d45;
@@ -47,6 +53,10 @@
     --exercise-line: #52393c;
     --exercise-circle: #6b3c39;
     --exercise-icon: #f8c9c4;
+    --base-burn: #70494a;
+    --on-loss: #4a1712;
+    --on-gain: #05292a;
+    --no-goal: #6d707c;
   }
 }
 
@@ -130,7 +140,9 @@
 
 .step { color: var(--accent); font-size: 28px; }
 
-.step:hover { background: var(--surface-2); }
+.step:hover:not(:disabled) { background: var(--surface-2); }
+
+.step:disabled { color: var(--muted); opacity: 0.4; cursor: default; }
 
 .range > .button { margin-left: auto; }
 
@@ -834,6 +846,398 @@ button.step-column { cursor: help; }
   .item > .amount { grid-area: 3 / 2 / auto / -1; justify-self: end; }
 
   .nutrients { grid-row: 4; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- the week ---------- */
+
+.week-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.week-half { position: relative; }
+
+.week-half + .week-half { padding-left: var(--side); border-left: 1px solid var(--border); }
+
+.week-half .aside { margin-top: 6px; text-wrap: balance; }
+
+/* Over the line below the figure: it stays in this card, off the next one. */
+.week-half .change-detail {
+  top: auto;
+  bottom: calc(4px - var(--end));
+  left: var(--side);
+  max-width: calc(100% - var(--side));
+}
+
+p.change { cursor: auto; }
+
+.change.alone { padding-left: 14px; }
+
+/* The names beside the chart, or over it where there is no room. The chart's own left edge is for
+   its scale, so the seven days begin at the same place in every card. */
+.week-card {
+  --gutter: 36px;
+  --plot: 64px;
+  --over: 26px;
+  --goal: color-mix(in srgb, var(--text) 80%, var(--surface));
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  column-gap: 12px;
+  padding-top: 10px;
+  padding-bottom: 12px;
+}
+
+.week-head { grid-column: 1; padding-top: 8px; }
+
+.week-head h3 { margin: 0; }
+
+.week-figure { font-size: 20px; font-weight: 650; line-height: 26px; }
+
+.week-figure .unit { font-size: 14px; line-height: 1; }
+
+.week-chart, .week-missing { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
+
+.week-chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: start;
+  padding: var(--over) 0 0 var(--gutter);
+  font-size: 12px;
+}
+
+.week-card .description { top: 0; max-width: calc(100% - 8px); padding: 2px 10px; border-radius: 7px; }
+
+.week-card .description.under { top: calc(100% + 2px); bottom: auto; }
+
+.week-column {
+  min-width: 0;
+  padding: 0;
+  font-size: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  outline-offset: -1px;
+}
+
+button.week-column { cursor: pointer; }
+
+.week-plot { position: relative; display: block; height: var(--plot); border-bottom: 1px solid var(--no-goal); }
+
+.week-back { position: absolute; top: var(--over); right: 0; left: 0; height: var(--plot); pointer-events: none; }
+
+.week-back svg, .week-grid { position: absolute; right: 0; left: var(--gutter); }
+
+.week-back svg { top: 0; width: calc(100% - var(--gutter)); overflow: visible; }
+
+.week-grid { height: 1px; margin-bottom: -0.5px; background: var(--border); }
+
+.week-tick {
+  position: absolute;
+  right: calc(100% - var(--gutter) + 5px);
+  line-height: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transform: translateY(50%);
+}
+
+.week-day { display: block; padding-top: 3px; line-height: 17px; text-align: center; }
+
+.week-day > :last-child { display: none; }
+
+.is-today .week-day { font-weight: 700; color: var(--text); }
+
+/* The drawing behind has the grid of the weigh-ins. */
+.week-card[data-testid="dash-week-line"] .week-plot { border: 0; }
+
+.week-card[data-testid="dash-week-line"] .week-day { padding-top: 8px; }
+
+.week-line line { stroke: var(--muted); stroke-width: 2px; stroke-linecap: round; }
+
+.week-point {
+  position: absolute;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  background: var(--text);
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  box-sizing: content-box;
+  transform: translate(-50%, 50%);
+}
+
+.open .week-point { box-shadow: 0 0 0 3px var(--no-goal); }
+
+.trackers { display: grid; gap: 10px; }
+
+.week-bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: min(56%, 36px);
+  min-height: 2px;
+  background: var(--no-goal);
+  border-radius: 3px 3px 0 0;
+  transform: translateX(-50%);
+}
+
+.week-dash { position: absolute; bottom: 6px; left: 50%; width: 10px; height: 2px; margin-left: -5px; background: var(--muted); }
+
+.week-goal { position: absolute; right: 0; left: 0; height: 2px; margin-bottom: -1px; background: var(--goal); }
+
+.week-rise { position: absolute; left: -1px; width: 2px; background: var(--goal); }
+
+/* What is pointed at stands out, and the unfinished day is lighter. */
+.week-bar, .week-fill { transition: opacity 0.12s; }
+
+.is-today .week-bar, .is-today .week-fill { opacity: 0.5; }
+
+.trackers .week-chart:has(.open) .week-column:not(.open) .week-bar,
+.week-chart:has(.week-part.open) .week-part:not(.open) .week-fill { opacity: 0.45; }
+
+.week-missing { position: relative; }
+
+.week-missing .week-chart { visibility: hidden; }
+
+.week-missing .none { position: absolute; inset: 0; display: grid; place-items: center; }
+
+/* The switch over the trackers. Its notice stands on the first of them, so that nothing moves. */
+.week-switch { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+
+.week-switch h3 { margin: 0; font-size: 16px; font-weight: 650; }
+
+.week-switch .tabs { flex: none; background: var(--switch); }
+
+.week-switch .tabs button { min-width: 92px; min-height: 38px; font-size: 14px; white-space: nowrap; }
+
+.week-notice {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  max-width: 360px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 10px;
+}
+
+.week-notice:empty { padding: 0; }  /* there before its words, for screen readers */
+
+/* ---------- the week's calories ---------- */
+
+.week-card[data-testid="dash-week-calories"] { --plot: 190px; }
+
+.week-card[data-testid="dash-week-calories"] .week-figure { font-size: 15px; }
+
+.week-net { display: block; margin-bottom: 4px; line-height: 18px; font-weight: 600; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+
+.week-net:empty::before { content: "\200b"; }
+
+.week-net-name { position: absolute; top: 0; left: 0; line-height: 18px; color: var(--muted); }
+
+/* Nothing between a part and the chart is positioned, so that the part's words stand over the chart.
+   What lies over the eaten bar has a box of its own, in the same place. */
+div.week-column .week-plot:has(.week-stack) {
+  position: static;
+  display: grid;
+  grid-template: 100% / repeat(2, min(39%, 32px));
+  justify-content: center;
+  gap: 2px;
+}
+
+.week-stack { display: flex; flex-direction: column-reverse; grid-area: 1 / 1; min-width: 0; }
+
+.week-stack.eaten { grid-column: 2; }
+
+.week-over { position: relative; grid-area: 1 / 2; pointer-events: none; }
+
+.week-part { flex: none; width: 100%; min-height: 2px; padding: 1px 0 0; background: none; border: 0; outline-offset: 0; cursor: pointer; }
+
+.week-fill { container-type: size; display: grid; place-items: center; height: 100%; color: var(--on-gain); background: var(--gain); border-radius: 2px; }
+
+.burned .week-fill { color: var(--on-loss); background: var(--loss); }
+
+.base .week-fill { color: var(--exercise-icon); background: var(--base-burn); }
+
+/* A part is its own container here: the icon is left out where the part is too low for it. */
+.week-fill .type-icon { display: none; width: min(18px, 100cqw - 2px); height: auto; }
+
+@container (min-height: 20px) { .week-fill .type-icon { display: block; } }
+
+@container (max-width: 18px) and (min-height: 15px) { .week-fill .type-icon { display: block; } }
+
+/* Across the bar and a little past it, with an edge that keeps it apart from the bar's color. */
+.week-over .week-goal { right: -4px; left: -4px; box-shadow: 0 0 0 1px var(--surface); }
+
+.week-none { position: absolute; bottom: 4px; left: 50%; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
+
+[data-testid="dash-week-calories"] .week-day { display: grid; place-items: center; min-height: 30px; padding: 0; font-size: 13px; }
+
+button.week-day { width: 100%; font-weight: 600; color: var(--accent); background: none; border: 0; border-radius: 6px; outline-offset: -2px; cursor: pointer; }
+
+button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.is-today button.week-day { color: var(--accent); }
+
+.week-mark { display: block; width: 100%; min-height: 20px; padding: 0; font-size: 12px; font-weight: 600; line-height: 14px; text-align: center; color: var(--level-green); background: none; border: 0; border-radius: 6px; outline-offset: -2px; }
+
+button.week-mark { cursor: pointer; }
+
+.week-mark.over { color: var(--danger); }
+
+.week-mark path { fill: none; stroke: currentColor; stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+
+.week-mark svg { display: block; margin: 0 auto; }
+
+.week-legend { display: flex; flex-wrap: wrap; align-content: end; gap: 0 14px; margin: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--muted); list-style: none; }
+
+.week-legend li { display: flex; align-items: center; gap: 6px; }
+
+.week-legend li::before { content: ""; width: 10px; height: 10px; background: var(--loss); border-radius: 2px; }
+
+.week-legend .eaten::before { background: var(--gain); }
+
+.week-legend .goal::before { width: 14px; height: 2px; background: var(--text); border-radius: 0; }
+
+/* ---------- the week's types ---------- */
+
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+
+.types { padding-bottom: 8px; }
+
+.types.food { --line: var(--food-line); --circle: var(--food-circle); --icon: var(--food-icon); --share: var(--gain); }
+
+.types.exercise { --line: var(--exercise-line); --circle: var(--exercise-circle); --icon: var(--exercise-icon); }
+
+.types-head { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 8px; }
+
+.types-head h3 { margin: 0; }
+
+/* One set of columns for all rows, so that the bars compare. */
+.types .items { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 10px; }
+
+.types-head .amount { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.type {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px 0;
+  font-size: 15px;
+  line-height: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.type .item-icon { grid-area: 1 / 1 / span 2; align-self: center; width: 32px; height: 32px; margin: 0; }
+
+.type .type-icon { width: 20px; height: 20px; }
+
+.type-name { grid-area: 1 / 2; font-weight: 500; }
+
+.type-detail { grid-area: 2 / 2; font-size: 13px; line-height: 17px; color: var(--muted); }
+
+.type > .amount { grid-area: 1 / 3; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+
+.type-pct { grid-area: 2 / 3; font-size: 13px; line-height: 17px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.type-share { grid-area: 2 / 2; height: 6px; overflow: hidden; background: var(--track); border-radius: 3px; }
+
+.type-share > span { display: block; height: 100%; background: var(--share); border-radius: 3px; }
+
+/* A half is too narrow for the box: it has the card's width, from its right edge. */
+@container (max-width: 40em) {
+  .week-summary { position: relative; }
+
+  .week-half { position: static; }
+
+  .week-half .change-detail { right: var(--side); bottom: 4px; left: auto; max-width: calc(100% - 2 * var(--side)); }
+}
+
+@container (max-width: 639.98px) {
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+  .week-card { --gutter: 34px; --plot: 56px; --over: 6px; display: block; }
+
+  .week-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; min-height: 24px; padding: 0; }
+
+  .week-figure { font-size: 17px; line-height: 24px; }
+
+  .week-switch .tabs { flex: 1 1 0; min-width: min-content; }
+
+  .week-chart { font-size: 11px; }
+
+  .week-net { letter-spacing: -0.03em; }
+
+  .week-card .description:not(.under) { top: auto; bottom: calc(100% + 1px); }
+
+  /* The figure of the day takes the place of the week's. */
+  .week-card:has(.open > .description:not(.under)) .week-figure { visibility: hidden; }
+
+  .week-card[data-testid="dash-week-line"] { --over: 12px; }
+
+  .week-card[data-testid="dash-week-calories"] { --plot: 150px; }
+
+  div.week-column .week-plot:has(.week-stack) { gap: 1px; }
+
+  .week-over .week-goal { right: -3px; left: -3px; }
+
+  .week-mark { min-height: 28px; font-size: 11px; line-height: 13px; }
+
+  [data-testid="dash-week-calories"] .week-day { font-size: 12px; }
+
+  .week-legend { padding-top: 6px; justify-content: center; }
+}
+
+/* The narrowest phones: a net of four digits in its column. */
+@container (max-width: 310px) {
+  .week-net { font-size: 10px; }
+}
+
+/* Enlarged text on a phone: one letter for a weekday, and upright what is wider than a day. */
+@container (max-width: 17.5em) {
+  /* Still side by side, as the net and the weight are read together: the figures wrap instead. */
+  .week-summary { grid-template-rows: auto auto 1fr; }
+
+  .week-half { display: grid; grid-row: span 3; grid-template-rows: subgrid; place-items: start; padding-right: 6px; }
+
+  .week-half + .week-half { padding: 0 0 0 10px; }
+
+  .week-half .change { flex-wrap: wrap; align-items: baseline; gap: 0 4px; max-width: 100%; padding: 6px 5px; text-align: left; }
+
+  .week-half .change .unit { display: block; }
+
+  .week-card { --gutter: 2.6em; }
+
+  .week-day > :first-child { display: none; }
+
+  .week-day > :last-child { display: inline; }
+
+  .week-column { display: flex; flex-direction: column; align-items: stretch; }
+
+  .week-net, .week-mark.over > span:first-child { align-self: center; writing-mode: vertical-rl; transform: rotate(180deg); }
+
+  .week-net { height: 3.2em; }
+
+  .week-net:empty { visibility: hidden; }
+
+  .week-mark.over > span:first-child { display: inline-block; }
+
+  .type-name, .type > .amount { grid-column: 2 / 4; }
+
+  .type > .amount { grid-row: 2; text-align: left; }
+
+  .type-detail, .type-share, .type-pct { grid-row: 3; }
+
+  .type .item-icon { grid-row: 1 / span 3; }
+}
+
+/* Not even the number has room in a half. */
+@container (max-width: 7em) {
+  .week-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+  .week-half + .week-half { padding: 12px 0 0; border-top: 1px solid var(--border); border-left: 0; }
 }
 
 /* ---------- line charts ---------- */

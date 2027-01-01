@@ -48,8 +48,8 @@ from that chat stay.
 
 ## Dashboard
 
-"Dashboard", above the chat list, opens `#/dashboard`: Day, Week (the last 7 days), Month (the
-last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `app.js` calls
+"Dashboard", above the chat list, opens `#/dashboard`: Day, Week (Monday to Sunday), Month (the
+last 30 days) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `app.js` calls
 `Dashboard.show(container)` and `Dashboard.hide()` and knows nothing else about it.
 
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
@@ -105,7 +105,27 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   levels looked brown. Each bar has its signed figure and its type, so none depends on its color.
 - Under the chart, one button opens the nutrients without a target, the food and the exercise. The
   device remembers that (`diet-tracker.day-lists` in local storage).
-- Net is always `energy.net`, in the table of Week and Month too. The `kcal_net` that the API still
+- Week shows one calendar week: how the net and the weight changed, the weigh-ins, the calories, a
+  tracker for each nutrient and the types of food and exercise. The arrows go a week at a time, never
+  past the current one. Nothing here adds or averages: bars, points and ticks are only placed from
+  the server's numbers.
+- All charts of Week have their seven days in the same places (`weekCard`): the room for the scale
+  (`--gutter`) is the same in every card, so change it for all of them.
+- In the Calories card the left bar of a day is what was burned, base burn and then each exercise,
+  and the right one what was eaten, by type. A part has its icon only where it is high enough. The
+  line across the eaten bar is the day's budget. The weekday under the bars opens that day, and the
+  mark below it, a check or how much was over, shows the budget's figures. The card comes from
+  `calories` alone and does not follow the switch.
+- What a point, bar, part or mark of Week says stands in the line above the chart, over its day, so
+  that it covers nothing of the chart. With that line scrolled out of view it stands under the chart.
+  Only in a window too low for either does it cover an end of the chart. Nothing that is laid over
+  a chart may take the pointer: check with a real pointer, because a scripted click reaches a
+  covered bar too.
+- One switch shows all trackers as amounts or as percents of the goal, and the device remembers it
+  (`diet-tracker.week-trackers`). In a week without any goal it stays on the amounts and says why,
+  until the next press, key, scroll or detail, or for a few seconds; the remembered choice is kept.
+  Bars have the colors of Daily targets, gray without a goal, and today's are lighter.
+- Net is always `energy.net`, in the table of Month too. The `kcal_net` that the API still
   has is an older figure without the base burn: do not show it.
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
   `--other`, `--left`). They are told apart with color blindness too, so check a changed one
@@ -113,9 +133,9 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - The color of a bar, and of the dot beside the calories' percentage, says how much is used:
   `levelColor` blends the `--level-…` colors in OKLCH between the points in `LEVELS`, by the row's
   `kind`. The percentage always stands beside it.
-- In Week and Month, calories, protein and fat come first and larger, then carbs and fiber.
+- In Month, calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
-  old to new. A day in Week or Month opens it in Day.
+  old to new. A day in Month opens it in Day.
 - Coming back from a chat or the chat list, the dashboard shows today in the view that was chosen.
   Until then it stays on the day the person went to.
 - A day without food or exercise is a blank row and counts in no average. Its weight and summary
@@ -125,4 +145,5 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   of the same view stay, marked as possibly out of date, and those of another view are cleared. When
   the records themselves cannot be read (`records_invalid`, `records_unconverted`), all are cleared.
 - Charts are SVG built with attributes, because of the page policy above. Each value in a chart
-  is also in text beside it, except the earlier weigh-ins of the small line in Day.
+  is also in text beside it, except the earlier weigh-ins of the small line in Day and the days of
+  Week's charts, whose figures show on hover, tap or focus.
