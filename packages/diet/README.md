@@ -263,7 +263,8 @@ any other path 404 `not_found`, and records that cannot be used 503 with the mes
              {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
               "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "estimated": true}],
  "flow": {"low": -2140, "high": 0, "steps": [
-   {"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "since Mar 10", "kcal": -1730, "from": 0, "to": -1730},
+   {"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "1730 a day since Mar 10",
+    "kcal": -1730, "from": 0, "to": -1730},
    {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 28 min · 152 bpm",
     "kcal": -410, "from": -1730, "to": -2140},
    {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "eggs on toast",
@@ -271,8 +272,8 @@ any other path 404 `not_found`, and records that cannot be used 503 with the mes
    {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "kcal": -1670, "from": 0, "to": -1670}]},
  "food": [{"id": "f1", "title": "Breakfast", "icon": "breakfast", "beside": "eggs on toast", "detail": "eggs on toast",
            "more": "Breakfast"}],
- "exercise": [{"id": "e1", "title": "Running", "icon": "running", "beside": "5 km · 28 min",
-               "detail": "5 km · 28 min · 152 bpm", "more": "Running · 152 bpm"}],
+ "exercise": [{"id": "e1", "title": "Running", "icon": "running", "beside": "Running · 5 km · 28 min · 152 bpm",
+               "detail": "5 km · 28 min · 152 bpm", "more": ""}],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
  "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
@@ -291,16 +292,17 @@ before `calories`; the tools leave it out.
 Each `food` and `exercise` is the record as saved, with the words to show, which never say one thing twice:
 
 - `title` is the type's name, and `icon` its drawing.
-- `beside` stands beside the icon in a list: a food's name; the first two of an exercise's distance, minutes and
-  steps, else of its other measurements, else its note; for `other` its note.
 - `detail` is what the chart does not show: a food's name; all of an exercise's measurements, else its note; for
   `other` its note and then its measurements.
-- `more` is what the list row does not show: `title` and the measurements that are not in `beside`.
+- `beside` stands beside the icon in a list: a food's name; an exercise's `title` and then its `detail`; for
+  `other` its `detail` alone.
+- `more` is what the list row does not show: a food's `title`, and `""` for an exercise, whose row says all.
 
-`beside` and `detail` are `""` when nothing was stated. A note beside measurements is shown only for `other`; the
-chat has it. A step of `flow` has `title`, `icon` and `detail` too. The detail of `base` is its start day, with the year
-when it is another than the day's, and that of `net` is `""`. An exercise's `name`, `distance` and `distance_unit`,
-and a step's `name` and `type`, are only for iPhone builds from before `title`.
+`detail` is `""` when nothing was stated. A note beside measurements is shown only for `other`; the
+chat has it. A step of `flow` has `title`, `icon` and `detail` too. The detail of `base` is the base
+burn and its start day, with the year when it is another than the day's, and that of `net` is `""`.
+An exercise's `name`, `distance` and `distance_unit`, and a step's `name` and `type`, are only for
+iPhone builds from before `title`.
 
 `flow` is the day's calories step by step, for a chart: `base`, the base burn, when there is one; each
 `food` (plus) and `exercise` (minus), starting where the step before ended; and `net`, from 0, when

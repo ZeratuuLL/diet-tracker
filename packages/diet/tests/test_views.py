@@ -68,8 +68,8 @@ class Example(Views):
                  "more": "Breakfast"},
                 {**saved["food"][2], "title": "Snack", "icon": "snack", "beside": "a protein bar", "detail": "a protein bar",
                  "more": "Snack"}],
-            "exercise": [{**saved["exercise"][0], "title": "Running", "icon": "running", "beside": "5 km · 30 min",
-                          "detail": "5 km · 30 min", "more": "Running", "name": "treadmill", "distance": 5, "distance_unit": "km"}],
+            "exercise": [{**saved["exercise"][0], "title": "Running", "icon": "running", "beside": "Running · 5 km · 30 min",
+                          "detail": "5 km · 30 min", "more": "", "name": "treadmill", "distance": 5, "distance_unit": "km"}],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
             "flow": {"low": -410, "high": 60, "steps": [
                 {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 30 min",
@@ -335,26 +335,24 @@ class Words(Views):
     def test_exercise(self):
         every = {"distance_km": 5, "minutes": 28, "steps": 6000, "incline_pct": 2, "elevation_gain_m": 120, "pack_weight_kg": 9.1,
                  "intensity": "hard", "avg_heart_rate": 152, "note": "treadmill"}
-        for fields, beside, detail, more, old in (
-                ({"type": "swimming"}, "", "", "Swimming", ("Swimming", None, None)),
-                ({"type": "swimming", "note": "20 laps"}, "20 laps", "20 laps", "Swimming", ("20 laps", None, None)),
-                ({"type": "running", "distance_km": 5, "note": "5 km run"}, "5 km", "5 km", "Running", ("5 km run", 5, "km")),
-                ({"type": "running", "distance_km": 5, "avg_heart_rate": 160}, "5 km", "5 km · 160 bpm", "Running · 160 bpm",
-                 ("Running", 5, "km")),
-                ({"type": "running", "avg_heart_rate": 160, "note": "intervals"}, "160 bpm", "160 bpm", "Running",
+        for fields, beside, detail, old in (
+                ({"type": "swimming"}, "Swimming", "", ("Swimming", None, None)),
+                ({"type": "swimming", "note": "20 laps"}, "Swimming · 20 laps", "20 laps", ("20 laps", None, None)),
+                ({"type": "running", "distance_km": 5, "note": "5 km run"}, "Running · 5 km", "5 km", ("5 km run", 5, "km")),
+                ({"type": "running", "avg_heart_rate": 160, "note": "intervals"}, "Running · 160 bpm", "160 bpm",
                  ("intervals", None, None)),
-                ({"type": "running", **every}, "5 km · 28 min",
-                 "5 km · 28 min · 6000 steps · 2% incline · 120 m up · 9.1 kg pack · hard · 152 bpm",
-                 "Running · 6000 steps · 2% incline · 120 m up · 9.1 kg pack · hard · 152 bpm", ("treadmill", 5, "km")),
-                ({"type": "walking", "distance_km": 9.656}, "9.66 km", "9.66 km", "Walking", ("Walking", 9.66, "km")),
-                ({"type": "walking", "distance_km": 0.4, "steps": 500}, "400 m · 500 steps", "400 m · 500 steps", "Walking",
+                ({"type": "running", **every},
+                 "Running · 5 km · 28 min · 6000 steps · 2% incline · 120 m up · 9.1 kg pack · hard · 152 bpm",
+                 "5 km · 28 min · 6000 steps · 2% incline · 120 m up · 9.1 kg pack · hard · 152 bpm", ("treadmill", 5, "km")),
+                ({"type": "walking", "distance_km": 9.656}, "Walking · 9.66 km", "9.66 km", ("Walking", 9.66, "km")),
+                ({"type": "walking", "distance_km": 0.4, "steps": 500}, "Walking · 400 m · 500 steps", "400 m · 500 steps",
                  ("Walking", 0.4, "km")),
-                ({"type": "other", "note": "stretching"}, "stretching", "stretching", "Other", ("stretching", None, None)),
-                ({"type": "other", "minutes": 60, "note": "badminton"}, "badminton", "badminton · 60 min", "Other · 60 min",
+                ({"type": "other", "note": "stretching"}, "stretching", "stretching", ("stretching", None, None)),
+                ({"type": "other", "minutes": 60, "note": "badminton"}, "badminton · 60 min", "badminton · 60 min",
                  ("badminton", None, None))):
             with self.subTest(fields=fields):
                 shown = self.shown("exercise", **fields)
-                self.assertEqual((shown["beside"], shown["detail"], shown["more"]), (beside, detail, more))
+                self.assertEqual((shown["beside"], shown["detail"], shown["more"]), (beside, detail, ""))
                 self.assertEqual((shown["name"], shown["distance"], shown["distance_unit"]), old)
 
     def test_every_type_has_its_title_and_icon(self):
@@ -367,12 +365,12 @@ class Words(Views):
         self.example()
         self.records.set_resting("2026-03-10", 1730)
         steps = self.get("day/2026-03-10")["flow"]["steps"]
-        self.assertEqual(steps[0], {"kind": "base", "id": None, "title": "Base burn", "icon": "base", "detail": "since Mar 10",
+        self.assertEqual(steps[0], {"kind": "base", "id": None, "title": "Base burn", "icon": "base", "detail": "1730 a day since Mar 10",
                                     "name": None, "type": None, "kcal": -1730, "from": 0, "to": -1730})
         self.assertEqual(steps[-1], {"kind": "net", "id": None, "title": "Net", "icon": None, "detail": "",
                                      "name": None, "type": None, "kcal": -1670, "from": 0, "to": -1670})
 
-        for start, words in (("2026-01-02", "since Jan 2"), ("2025-12-28", "since Dec 28, 2025")):
+        for start, words in (("2026-01-02", "1730 a day since Jan 2"), ("2025-12-28", "1730 a day since Dec 28, 2025")):
             self.records.delete_resting(self.records.read()["resting"][0]["date"])
             self.records.set_resting(start, 1730)
             self.assertEqual(self.get("day/2026-03-10")["flow"]["steps"][0]["detail"], words)

@@ -107,18 +107,20 @@ def day(document: dict, date_: str) -> dict:
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 
 
-def _amounts(record: dict) -> list[str]:
-    """What an exercise states of distance, minutes and steps, in words."""
+def _measured(record: dict) -> list[str]:
+    """Everything an exercise states in numbers, and its intensity, in words."""
     km, words = record["distance_km"], []
     if km is not None:
         words.append(f"{calc.rounded(calc.converted(km, 'km', 'm'), calc.WHOLE)} m" if km < 1 else
                      f"{calc.rounded(km, calc.HUNDREDTH)} km")
-    return words + [f"{record[field]} {unit}" for field, unit in (("minutes", "min"), ("steps", "steps")) if record[field] is not None]
+    return words + [f"{record[field]}{unit}" for field, unit in (
+        ("minutes", " min"), ("steps", " steps"), ("incline_pct", "% incline"), ("elevation_gain_m", " m up"),
+        ("pack_weight_kg", " kg pack"), ("intensity", ""), ("avg_heart_rate", " bpm")) if record[field] is not None]
 
 
 def _in_words(record: dict) -> dict:
-    """A food or exercise with the words a dashboard writes: ``title`` and ``icon`` of its type; ``beside`` the
-    icon in the list; ``more``, what the list row does not show; and ``detail``, what the chart does not show.
+    """A food or exercise with the words a dashboard writes: ``title`` and ``icon`` of its type; ``detail``, what
+    the chart does not show; ``beside`` the icon in the list; and ``more``, what that list row does not show.
 
     An exercise's own words stand there only without a measurement, which they often repeat; those of ``other``
     say what it was and always do. It also has the ``name`` and distance that earlier iPhone builds read."""
@@ -127,17 +129,11 @@ def _in_words(record: dict) -> dict:
     words = {"title": type_["name"], "icon": type_["icon"]}
     if kind == "food":
         return {**record, **words, "beside": record["name"], "detail": record["name"], "more": type_["name"]}
-    amounts, note, km = _amounts(record), record["note"], record["distance_km"]
-    further = [f"{record[field]}{unit}" for field, unit in (
-        ("incline_pct", "% incline"), ("elevation_gain_m", " m up"), ("pack_weight_kg", " kg pack"), ("intensity", ""),
-        ("avg_heart_rate", " bpm")) if record[field] is not None]
-    measured = [*amounts, *further]
+    measured, note, km = _measured(record), record["note"], record["distance_km"]
     other = record["type"] == "other"
-    beside = [] if other else (amounts or further)[:2]   # the first of ``measured``
-    return {**record, **words, "beside": " · ".join(beside) or note or "",
-            "detail": " · ".join([note, *measured] if other else measured) or note or "",
-            "more": " · ".join([type_["name"], *measured[len(beside):]]),
-            "name": note or type_["name"], "distance": None if km is None else calc.rounded(km, calc.HUNDREDTH),
+    said = [note, *measured] if other else measured or ([note] if note else [])
+    return {**record, **words, "beside": " · ".join(said if other else [type_["name"], *said]), "detail": " · ".join(said),
+            "more": "", "name": note or type_["name"], "distance": None if km is None else calc.rounded(km, calc.HUNDREDTH),
             "distance_unit": None if km is None else "km"}
 
 
@@ -162,7 +158,7 @@ def _flow(shown: dict) -> dict:
     if resting is not None:
         since = date.fromisoformat(shown["energy"]["resting_since"])
         year = "" if shown["date"].startswith(f"{since.year:04}") else f", {since.year}"
-        steps.insert(0, _bare_step("base", -resting, f"since {since:%b} {since.day}{year}"))
+        steps.insert(0, _bare_step("base", -resting, f"{resting} a day since {since:%b} {since.day}{year}"))
     spans = calc.levels([step["kcal"] for step in steps])
     if net is not None:
         steps.append(_bare_step("net", net, ""))
