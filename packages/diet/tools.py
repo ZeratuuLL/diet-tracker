@@ -151,12 +151,22 @@ DEFINITIONS: list[dict] = [
           "and of each target, with the percentage and what is left or over. target_starts gives the start day of the "
           "entry in force for each of the five, also when it says none, and null where there is no entry.",
           _DAY, read_only=True),
+    _tool("get_week", "Week",
+          "One calendar week, Monday to Sunday, as the Week view shows it, for this week, last week or the week of a date: "
+          "net summed over the finished days that have one, the weight and its change, for each day and for the week what was "
+          "eaten of calories, protein, fat, carbs and fiber against that day's budget and targets, the calories of each type of "
+          "food with its share, and each type of exercise with how many, its amounts and its calories. Today is not counted in "
+          "a sum or an average; partial says which days are.",
+          {"date": {"type": "string", "description": "Any day of the week, YYYY-MM-DD. Not together with weeks_ago."},
+           "weeks_ago": {"type": "integer", "minimum": 0,
+                         "description": "0 for this week, 1 for last week. With neither, this week."}}, read_only=True),
     _tool("get_period", "Period totals",
           f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
           "sums, the averages per day that has a food or exercise record (kcal_burned is exercise alone), the average "
-          "net over the days that have one, and the weight on each day with its change from the first to the last.",
+          "net over the days that have one, and the weight on each day with its change from the first to the last. "
+          "These are the days up to a last day, not a calendar week: for this week, last week or a named week use get_week.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
-                    "description": "How many days, counting the last one: 7 for the last week."},
+                    "description": "How many days, counting the last one: 7 for the last 7 days."},
            "end_date": {"type": "string", "description": "The last day as a calendar date, YYYY-MM-DD. Not together "
                                                          "with end_days_ago."},
            "end_days_ago": {"type": "integer", "minimum": 0,
@@ -348,6 +358,15 @@ def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> 
     return _day_view(records.read(), _day(arguments, zone))
 
 
+def _get_week(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    weeks_ago = arguments.get("weeks_ago")
+    try:
+        day = dates.resolve(arguments.get("date"), None if weeks_ago is None else 7 * weeks_ago, zone)
+    except Invalid as error:
+        raise Invalid(error.parameter.replace("days", "weeks"), error.message.replace("days_ago", "weeks_ago")) from None
+    return views.week(records.read(), day, dates.today(zone).isoformat())
+
+
 def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     try:
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
@@ -398,7 +417,7 @@ def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn:
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
         "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
-        "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
+        "get_week": _get_week, "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
         "set_targets": _set_targets, "delete_targets": _delete_targets, "set_resting_burn": _set_resting_burn,
         "delete_resting_burn": _delete_resting_burn, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
 

@@ -56,12 +56,12 @@ class Tools(unittest.TestCase):
 class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
-                                         "delete_record", "get_day", "get_period", "get_records", "get_scans", "get_latest_weight",
+                                         "delete_record", "get_day", "get_week", "get_period", "get_records", "get_scans", "get_latest_weight",
                                          "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
                                          "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
-                         ["get_day", "get_period", "get_records", "get_scans", "get_latest_weight"])
+                         ["get_day", "get_week", "get_period", "get_records", "get_scans", "get_latest_weight"])
         self.assertEqual([tools.label(name) for name in ("recap_day", "set_resting_burn", "delete_resting_burn", "nope")],
                          ["Day recap", "Set base burn", "Delete base burn", "Unknown tool"])
 
@@ -298,7 +298,18 @@ class Reading(Tools):
     def test_rejected_input(self):
         self.rejected("get_period", [({"days": 31}, "days"), ({}, "days"), ({"days": 7, "end_date": "today"}, "end_date"),
                                      ({"days": 7, "end_date": DAY, "end_days_ago": 1}, "end_days_ago")])
+        self.rejected("get_week", [({"date": "last week"}, "date"), ({"weeks_ago": -1}, "weeks_ago"),
+                                   ({"date": DAY, "weeks_ago": 1}, "weeks_ago")])
         self.rejected("get_scans", [({"from_date": "March"}, "from_date")])
+
+    def test_a_week_is_the_dashboards(self):
+        self.data("log_food", items=[EGGS], date=DAY)
+        today = datetime.now(ZoneInfo(ZONE)).date()
+        this_week = views.week(self.document(), today.isoformat(), today.isoformat())
+        self.assertEqual(self.data("get_week"), this_week)
+        self.assertEqual(self.data("get_week", weeks_ago=0), this_week)
+        self.assertEqual(self.data("get_week", weeks_ago=1), views.week(self.document(), this_week["previous"], today.isoformat()))
+        self.assertEqual(self.data("get_week", date=DAY), views.week(self.document(), DAY, today.isoformat()))
 
 
 class Targets(Tools):

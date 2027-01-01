@@ -217,6 +217,7 @@ point.
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
 | `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
+| `get_week` | A calendar week as the dashboard API below gives it: this one, one some weeks ago or that of a date |
 | `get_records` | How many foods or exercises of one type, or of all and of each, in up to 366 days, their sums, and the entries when they are at most 100 |
 | `set_targets` | Set the calorie budget or targets from today or another day on, or with null none from then on |
 | `delete_targets` | Remove the entries of the budget or targets that start on a day |
