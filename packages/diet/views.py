@@ -328,15 +328,16 @@ def _calories_card(days: list[dict], sums: dict) -> dict:
         return {"type": type_, **words, "kcal": kcal, "detail": f"{words['title']}, {kcal} kcal"}
 
     def shown(one: dict) -> dict:
-        eaten, over = one["items"]["kcal"]["amount"], one["items"]["kcal"]["over"]
+        eaten, budget, over = (one["items"]["kcal"][key] for key in ("amount", "goal", "over"))
         return {"date": one["date"], "state": one["state"], "net": one["net"],
-                "budget": None if eaten is None else one["items"]["kcal"]["goal"],
+                "budget": None if eaten is None else budget,
                 "note": "no food" if one["state"] == "empty" else None,
                 "burned": None if one["burned"] is None else {
                     "kcal": one["burned"], "parts": [part("steps", "base", one["resting"]), *parts("exercise", one["exercise"])]},
                 "eaten": None if eaten is None else {"kcal": eaten, "parts": parts("food", one["food"])},
                 "goal": None if over is None or one["state"] != "counted" else {
-                    "over": over, "note": f"{over} over" if over else None, "spoken": f"{over} kcal over" if over else "on goal"}}
+                    "over": over, "note": f"{over} over" if over else None, "spoken": f"{over} kcal over" if over else "on goal",
+                    "detail": f"{eaten} of {budget} kcal"}}
 
     week, met = sums["items"]["kcal"], sums["calories"]["on_goal"]
     return {**{key: week[key] for key in ("average", "pct", "goal_days")}, "high": sums["calories"]["high"],

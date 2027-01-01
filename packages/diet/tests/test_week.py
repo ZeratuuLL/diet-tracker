@@ -110,12 +110,13 @@ class Month(Views):
                  {"type": "lunch", "title": "Lunch", "icon": "lunch", "kcal": 731, "detail": "Lunch, 731 kcal"},
                  {"type": "dinner", "title": "Dinner", "icon": "dinner", "kcal": 761, "detail": "Dinner, 761 kcal"},
                  {"type": "snack", "title": "Snack", "icon": "snack", "kcal": 109, "detail": "Snack, 109 kcal"}]},
-             "goal": {"over": 0, "note": None, "spoken": "on goal"}},
+             "goal": {"over": 0, "note": None, "spoken": "on goal", "detail": "1852 of 2069 kcal"}},
             {"date": "2026-12-22", "state": "empty", "net": None, "budget": None, "note": "no food",
              "burned": {"kcal": 1740, "parts": [base]}, "eaten": None, "goal": None}])
         self.assertEqual(card(calories)[2:], [(1740, 1919, 179, 1800, 119), (1740, 1720, -20, 1800, 0), (2113, 1448, -665, 2173, 0),
                                               (2060, 1599, -461, 2120, 0), (1740, 1581, -159, 1800, 0)])
-        self.assertEqual(calories["days"][2]["goal"], {"over": 119, "note": "119 over", "spoken": "119 kcal over"})
+        self.assertEqual(calories["days"][2]["goal"], {"over": 119, "note": "119 over", "spoken": "119 kcal over",
+                                                         "detail": "1919 of 1800 kcal"})
         self.assertEqual(parts(calories["days"][3]["eaten"]), [("breakfast", 370), ("lunch", 551), ("dinner", 599), ("drink", 200)])
         del calories["days"]
         self.assertEqual(calories, {"average": 1687, "pct": 86, "goal_days": 6, "high": 2173,
