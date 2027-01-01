@@ -1,0 +1,278 @@
+"""The diet records: one JSON document, ``<home>/diet/records.json``.
+
+A write takes ``records.lock``, reads the document, changes it and replaces the file
+whole, so several tool servers can write and a reader, which takes no lock, always sees
+a complete document. IDs are a kind letter and a counter and are never used twice.
+
+``schema`` says what the document may hold. Every read and every write checks all of it, and
+a file that does not fit is left as it is: nothing here repairs, skips or overwrites.
+
+A day summary needs two chat turns: ``open_close`` when a recap is shown, then
+``save_summary`` in a later turn of the same chat, with the day's records unchanged.
+The store cannot know whether the person confirmed; the assistant judges that.
+
+The calorie budget, each daily target and the base burn are series of entries by date, in
+``targets`` and ``resting``. An entry holds from its day until the next one of its series, so a
+change alters no day before the one it starts on, which can be any day, also a past one.
+"""
+import hashlib
+import json
+import os
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from filelock import FileLock
+
+from . import calc, schema
+from .schema import KINDS, TARGETS, VERSION, Invalid, valid_date
+from ..paths import private_dir, write_private
+
+
+class Unusable(Exception):
+    """The records file cannot be read or written as it is. ``code`` is ``records_unconverted`` (another
+    version), ``records_invalid`` (it does not fit the schema) or ``records_replaced`` (something else
+    changed it during a write)."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+class NotFound(Exception):
+    """No record has this ID."""
+
+
+class CloseRefused(Exception):
+    """A day summary that may not be saved, and why.
+
+    ``reason`` is ``no_recap`` (none was shown), ``same_turn`` (the person has not answered it),
+    ``other_chat`` (it was shown in another chat) or ``records_changed`` (it is out of date).
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+_FIXED = ("id", "kind", "created_at", "updated_at")   # not a record's own fields
+
+
+def read_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def checked(raw: bytes) -> dict:
+    """The document in the file's bytes, or ``Unusable``."""
+    try:
+        document = json.loads(raw)
+    except ValueError as error:
+        wrong = f"it is not JSON ({error})."
+    else:
+        version = document.get("version") if isinstance(document, dict) else None
+        if type(version) is int and version != VERSION:
+            raise Unusable("records_unconverted", f"These records are version {version}; this app reads version {VERSION}. " + (
+                "Run `bin/diet convert` on the computer that holds them. It keeps a backup and changes nothing unless it "
+                "can convert everything." if version < VERSION else "Update the app."))
+        wrong = schema.fault(document)
+    if wrong:
+        raise Unusable("records_invalid", f"The records file is not valid and was left as it is: {wrong} Correct that entry "
+                                          "or put back a backup.")
+    return document
+
+
+def replace(path: Path, before: bytes | None, document: dict) -> None:
+    """Put ``document`` in the file when it is valid and the file still holds ``before``."""
+    new, pending = json.dumps(document, ensure_ascii=False, allow_nan=False).encode(), path.with_name("records.json.new")
+    checked(new)
+    try:
+        write_private(pending, new)
+        if read_bytes(path) != before:
+            raise Unusable("records_replaced", "The records file was changed by something else at the same moment, so "
+                                               "nothing was saved.")
+        os.replace(pending, path)
+    finally:
+        for left in (pending, pending.with_name(f"{pending.name}.tmp")):   # the second when writing failed
+            left.unlink(missing_ok=True)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime(schema.STAMP)
+
+
+def _find(document: dict, record_id: str) -> tuple[list[dict], int]:
+    """The list that holds the record, and its place there."""
+    for kind in KINDS:
+        for index, record in enumerate(document[kind]):
+            if record["id"] == record_id:
+                return document[kind], index
+    raise NotFound(record_id)
+
+
+def on_day(document: dict, kind: str, day: str) -> list[dict]:
+    return [record for record in document[kind] if record["date"] == day]
+
+
+def in_force(entries: list[dict], day: str) -> dict | None:
+    """The entry of a series that holds on ``day``: the last one dated on or before it."""
+    return next((entry for entry in reversed(entries) if entry["date"] <= day), None)
+
+
+def _without(entries: list[dict], day: str) -> list[dict]:
+    return [entry for entry in entries if entry["date"] != day]
+
+
+def _with(entries: list[dict], entry: dict) -> list[dict]:
+    """The series with ``entry`` in its place by date, instead of one of the same date."""
+    return sorted([*_without(entries, entry["date"]), entry], key=lambda other: other["date"])
+
+
+def _need_start(name: str, entries: list[dict], day: str) -> None:
+    starts = [entry["date"] for entry in entries]
+    if day not in starts:
+        raise Invalid("date", f"No {name} entry starts on {day}. Start dates: {', '.join(starts) or 'none'}.")
+
+
+def _digest(document: dict, day: str) -> str:
+    """Changes whenever a record, the budget, a target or the base burn that the day's recap shows does,
+    and with the version of the records."""
+    recapped = [document["version"], *(on_day(document, kind, day) for kind in ("food", "exercise", "weight"))]
+    recapped.append((in_force(document["resting"], day) or {}).get("kcal"))
+    recapped += [(in_force(entries, day) or {}).get("value") for entries in document["targets"].values()]
+    return hashlib.sha256(json.dumps(recapped, sort_keys=True).encode()).hexdigest()
+
+
+class Records:
+    """``written`` is the document as this object last saved it, None before."""
+
+    def __init__(self, home: Path):
+        self.folder = Path(home) / "diet"
+        self.path = self.folder / "records.json"
+        self.written: dict | None = None
+
+    def read(self) -> dict:
+        """The whole document; an empty one, with nothing created, when nothing was saved yet."""
+        raw = read_bytes(self.path)
+        return schema.empty() if raw is None else checked(raw)
+
+    @contextmanager
+    def _writing(self):
+        """The document to change; it is saved when the block ends without an error."""
+        private_dir(self.folder)
+        with FileLock(self.folder / "records.lock", mode=0o600):
+            before = read_bytes(self.path)
+            document = schema.empty() if before is None else checked(before)
+            yield document
+            replace(self.path, before, document)
+            self.written = document
+
+    def add_many(self, kind: str, items: list[dict]) -> list[dict]:
+        """Save every item, or none when one is ``Invalid``; returns the saved records."""
+        given = []
+        for index, item in enumerate(items):
+            try:
+                given.append(schema.given(kind, item))
+            except Invalid as error:
+                error.index = index
+                raise
+        now = _now()
+        with self._writing() as document:
+            saved = []
+            for fields in given:
+                saved.append({"id": f"{kind[0]}{document['next'][kind]}", "kind": kind, **fields,
+                              "created_at": now, "updated_at": now})
+                document["next"][kind] += 1
+            document[kind].extend(saved)
+        return saved
+
+    def change(self, record_id: str, changes: dict) -> dict:
+        """Change some of a record's own fields; returns the record as it is now saved."""
+        with self._writing() as document:
+            records, index = _find(document, record_id)
+            record = records[index]
+            if not changes:
+                raise Invalid("changes", "changes must name at least one field.")
+            own = {field: value for field, value in record.items() if field not in _FIXED}
+            records[index] = {**record, **schema.given(record["kind"], {**own, **changes}), "updated_at": _now()}
+            return records[index]
+
+    def delete(self, record_id: str) -> dict:
+        """Remove a record; returns it as it was."""
+        with self._writing() as document:
+            records, index = _find(document, record_id)
+            return records.pop(index)
+
+    def open_close(self, date: str, turn: str) -> None:
+        """Note that ``turn`` shows the recap of ``date`` as its records are now."""
+        day = valid_date(date)
+        with self._writing() as document:
+            document["closes"][day] = {"turn": turn, "digest": _digest(document, day)}
+
+    def save_summary(self, date: str, text: str, turn: str) -> dict:
+        """Save the day's summary with its totals, or raise ``CloseRefused``. It replaces an earlier one."""
+        day, text = valid_date(date), schema.Text().given("text", text)
+        with self._writing() as document:
+            shown = document["closes"].get(day)
+            if shown is None:
+                raise CloseRefused("no_recap")
+            if shown["turn"] == turn:
+                raise CloseRefused("same_turn")
+            if shown["turn"].rpartition(":")[0] != turn.rpartition(":")[0]:
+                raise CloseRefused("other_chat")
+            if shown["digest"] != _digest(document, day):
+                raise CloseRefused("records_changed")
+            summary = {"date": day, "text": text,
+                       "totals": calc.totals(on_day(document, "food", day), on_day(document, "exercise", day)),
+                       "confirmed_at": _now()}
+            document["day_summary"] = [s for s in document["day_summary"] if s["date"] != day] + [summary]
+            del document["closes"][day]
+            return summary
+
+    def set_targets(self, date: str, changes: dict) -> dict[str, list[dict]]:
+        """Set the calorie budget and targets named in ``changes`` from ``date`` on, None for none; returns every entry.
+
+        Each holds until its own next later entry and replaces one of the same date.
+        """
+        day = valid_date(date)
+        given = {name: schema.TARGET[name].given(name, changes[name]) for name in TARGETS if name in changes}
+        if not given:
+            raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)}.")
+        with self._writing() as document:
+            series = document["targets"]
+            series.update({name: _with(series[name], {"date": day, "value": value}) for name, value in given.items()})
+            return series
+
+    def delete_targets(self, date: str, names: list[str]) -> dict[str, list[dict]]:
+        """Remove the entry of ``date`` of each of ``names``, so that the one before it holds on, or none
+        when one of them has no such entry; returns the entries left."""
+        day = valid_date(date)
+        if not names or any(name not in TARGETS for name in names):
+            raise Invalid("names", f"names must be one or more of {', '.join(TARGETS)}.")
+        with self._writing() as document:
+            series = document["targets"]
+            for name in names:
+                _need_start(name, series[name], day)
+            series.update({name: _without(series[name], day) for name in names})
+            return series
+
+    def set_resting(self, date: str, kcal: int | float | None) -> list[dict]:
+        """Set the calories burned per day without exercise from ``date`` on, None for none; returns every entry.
+
+        It holds until the next later entry and replaces one of the same date.
+        """
+        entry = {"date": valid_date(date), "kcal": schema.RESTING.given("kcal", kcal)}
+        with self._writing() as document:
+            document["resting"] = _with(document["resting"], entry)
+            return document["resting"]
+
+    def delete_resting(self, date: str) -> list[dict]:
+        """Remove the entry of ``date``, so that the one before it holds on; returns the entries left."""
+        day = valid_date(date)
+        with self._writing() as document:
+            entries = document["resting"]
+            _need_start("base burn", entries, day)
+            document["resting"] = _without(entries, day)
+            return document["resting"]

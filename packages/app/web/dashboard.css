@@ -1,0 +1,998 @@
+/* The dashboard. Surfaces, text, buttons and spacing come from app.css. */
+
+/* The parts of the calories: the same color for the same part everywhere, and none of the level
+   colors. They are told apart with any color vision, and each stands beside its name. */
+.dashboard {
+  --protein: #2955d3;
+  --fat: #b8418c;
+  --carbs: #42abd8;
+  --other: #454853;
+  --left: #dcdee4;
+  --track: #e4e6eb;
+  --level-green: #2fa866;
+  --level-yellow: #e3b01c;
+  --level-orange: #ee8130;
+  --level-red: #dc4a41;
+  --gain: #27989a;
+  --loss: #ea9891;  /* under 3 to 1 on purpose, see the README */
+  --food-panel: #e9f4f4;
+  --food-line: #c5dcdc;
+  --food-circle: #bfe0e0;
+  --food-icon: #0d5c5e;
+  --exercise-panel: #fdefed;
+  --exercise-line: #efd0cc;
+  --exercise-circle: #f7cdc8;
+  --exercise-icon: #8f3229;
+}
+
+@media (prefers-color-scheme: dark) {
+  .dashboard {
+    --protein: #4270e2;
+    --fat: #c54d92;
+    --carbs: #42abd8;
+    --other: #d3d5dd;
+    --left: #3f414b;
+    --track: #363842;
+    --level-green: #3cb878;
+    --level-yellow: #e5b93a;
+    --level-orange: #f08d45;
+    --level-red: #e85f55;
+    --gain: #28a09e;
+    --loss: #e8a3a0;
+    --food-panel: #1b2e30;
+    --food-line: #31494b;
+    --food-circle: #1f5555;
+    --food-icon: #a3e3e0;
+    --exercise-panel: #35262a;
+    --exercise-line: #52393c;
+    --exercise-circle: #6b3c39;
+    --exercise-icon: #f8c9c4;
+  }
+}
+
+.dash {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ---------- view and day ---------- */
+
+.dash-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs {
+  display: flex;
+  padding: 3px;
+  background: var(--surface-2);
+  border-radius: 12px;
+}
+
+.tabs button {
+  flex: 1;
+  min-width: 76px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tabs button:hover { color: var(--text); }
+
+.tabs button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tabs button[aria-pressed="true"] { background: var(--border); }
+}
+
+.range {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-height: 50px;
+}
+
+.range-text {
+  min-width: 150px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.range-text strong, .range-text span { display: block; }
+
+.range-text strong { font-weight: 650; }
+
+.range-text span {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Without the arrows, the days of a week or month start at the edge. */
+.step[hidden] + .range-text { text-align: left; }
+
+.step { color: var(--accent); font-size: 28px; }
+
+.step:hover { background: var(--surface-2); }
+
+.range > .button { margin-left: auto; }
+
+/* ---------- cards ---------- */
+
+.dash-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 20px max(28px, env(safe-area-inset-bottom));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dash-content, .dash-body > .notice {
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.dash-body > .notice { margin-bottom: 16px; }
+
+.dash-body > .notice p { flex: 1 1 220px; }
+
+/* The figures are laid out for the width this has beside the sidebar, not for the window's. */
+.dash-content {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: opacity 0.15s;
+}
+
+/* Only a slow answer is worth showing. */
+.dash-body[aria-busy="true"] .dash-content {
+  opacity: 0.5;
+  transition-delay: 0.2s;
+}
+
+.card {
+  --side: 20px;
+  --end: 18px;
+  min-width: 0;
+  padding: 16px var(--side) var(--end);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.card h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.aside, .none {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.aside + .figures, .aside + .chart { margin-top: 12px; }
+
+.dash-content > .none {
+  padding: 72px 0;
+  font-size: 16px;
+  text-align: center;
+}
+
+.amount { white-space: nowrap; }
+
+.unit { font-weight: 400; color: var(--muted); }
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+}
+
+.top > .card { display: flex; flex-direction: column; }
+
+.trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* ---------- figures ---------- */
+
+.dash dl, .dash dd { margin: 0; }
+
+/* Twelve columns: the calorie figures, then protein and fat wider than carbs and fiber. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.figure { grid-column: span 4; }
+
+.figure dt {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.figure dd {
+  font-size: 32px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.figure .unit { font-size: 16px; letter-spacing: 0; }
+
+.figure.eaten dd { font-size: 48px; line-height: 1.1; }
+
+.figure.exercise { align-self: end; }
+
+.figure.protein { grid-column: 1 / span 4; }
+
+.figure.carbs, .figure.fiber { grid-column: span 2; align-self: end; }
+
+.figure.carbs dd, .figure.fiber dd { font-size: 18px; line-height: 1.6; }
+
+.figure.carbs .unit, .figure.fiber .unit { font-size: 14px; }
+
+.weight-value {
+  font-size: 40px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.weight-value .unit { font-size: 16px; }
+
+/* In the middle of the height it shares with the calories. */
+.weight {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Quiet: the weight and its change are what the card says. Places in it are percentages of what
+   the padding leaves, which keeps the dots whole. */
+.weight-line {
+  width: 100%;
+  max-width: 220px;
+  height: 36px;
+  padding: 4px;
+  overflow: visible;
+}
+
+.weight-line line { stroke: var(--muted); stroke-width: 1.5px; stroke-linecap: round; }
+
+.weight-line circle { fill: var(--muted); }
+
+.weight-line .now { fill: var(--text); }
+
+/* One color for both directions: the arrow says which way, not whether that is good. */
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 0;
+  border-radius: 12px;
+  cursor: help;
+}
+
+.change path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.change .unit { font-size: 16px; }
+
+/* Placed under the whole row, where it has the card's width. */
+.change-detail {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 8px;
+  visibility: hidden;
+}
+
+.change-detail::first-letter { text-transform: uppercase; }
+
+.change:hover .change-detail, .change:focus .change-detail { visibility: visible; }
+
+/* Over what stands above its button, so that a finger does not hide it and nothing moves. */
+.description {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.open > .description { visibility: visible; }
+
+/* ---------- calories ---------- */
+
+.calories {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 184px minmax(0, 1fr);
+  align-content: center;
+  gap: 12px 28px;
+}
+
+.donut { display: block; grid-row: 1 / 3; width: 100%; }
+
+.slice {
+  fill: none;
+  stroke-width: 16px;
+  transition: stroke-width 0.12s, opacity 0.12s;
+}
+
+.slice[data-slice] { cursor: pointer; }
+
+.slice.picked { stroke-width: 21px; }
+
+.slice.faded { opacity: 0.35; }
+
+.slice.protein { stroke: var(--protein); }
+.slice.fat { stroke: var(--fat); }
+.slice.carbs { stroke: var(--carbs); }
+.slice.other { stroke: var(--other); }
+.slice.left { stroke: var(--left); }
+
+.donut text { text-anchor: middle; pointer-events: none; }
+
+.donut-name { font-size: 11.5px; font-weight: 600; fill: var(--text); }
+
+.donut-figure { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; fill: var(--text); }
+
+.donut-figure.long { font-size: 21px; }
+
+.donut-unit { font-size: 10.2px; fill: var(--muted); }
+
+/* The figures of the day and of a slice, in one place; the taller one gives it its height. */
+.donut-detail { position: relative; display: grid; align-self: end; }
+
+.donut-detail > p {
+  display: grid;
+  grid-area: 1 / 1;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-content: start;
+  gap: 0 8px;
+}
+
+.donut-detail > .away { visibility: hidden; }
+
+.donut-detail > p > :first-child { margin-top: 0.6875em; }
+
+.donut-detail > p > :last-child { grid-column: 2; }
+
+/* The budget goes under the percentage where it does not fit beside it. */
+.donut-share { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
+
+.donut-detail strong { font-size: 24px; font-weight: 650; line-height: 32px; }
+
+.donut-budget { font-size: 15px; line-height: 26px; color: var(--muted); }
+
+button.donut-budget {
+  margin: -10px;
+  padding: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  outline-offset: -7px;
+  cursor: help;
+}
+
+button.donut-budget > .amount { text-decoration: underline dotted; text-underline-offset: 4px; }
+
+/* On one line, past the edge of a narrow card. */
+.donut-budget .description { bottom: calc(100% + 3px); max-width: calc(100cqw - 24px); }
+
+.donut-legend {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  align-content: start;
+  gap: 0 6px;
+  margin-left: -10px;
+}
+
+.donut-legend button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 14px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.donut-legend button.picked { background: var(--surface-2); }
+
+.slice-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+
+.slice-dot.protein { background: var(--protein); }
+.slice-dot.fat { background: var(--fat); }
+.slice-dot.carbs { background: var(--carbs); }
+.slice-dot.other { background: var(--other); }
+.slice-dot.left { background: var(--left); }
+
+/* ---------- daily targets ---------- */
+
+.level-bar {
+  display: block;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: 999px;
+}
+
+.targets { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 0; padding: 0; list-style: none; }
+
+/* Equal widths, unless a long target needs more. One or two keep the size of a row of four. */
+.targets li { position: relative; flex: 1 1 0; max-width: 260px; }
+
+.targets li > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.targets .level-bar { grid-column: 1 / -1; }
+
+.target-name { font-size: 14px; color: var(--muted); }
+
+.target-share { display: flex; align-items: baseline; justify-content: end; gap: 4px; white-space: nowrap; }
+
+.target-pct { font-size: 17px; font-weight: 650; }
+
+.target-of { font-size: 14px; color: var(--muted); }
+
+/* Beside the sidebar or on a phone, name and share stand under each other. */
+@container (max-width: 859.98px) {
+  .targets li > div { grid-template-columns: auto; gap: 1px; }
+
+  .target-share { justify-content: start; }
+
+  .targets .level-bar { margin-top: 5px; }
+}
+
+/* ---------- eaten and burned ---------- */
+
+.flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 10px;
+}
+
+.flow-head h3 { margin: 0; }
+
+.flow-head p { font-size: 14px; color: var(--muted); }
+
+.flow-head strong { font-size: 20px; font-weight: 650; line-height: 24px; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* Only the chart scrolls. Its descriptions are placed by this frame, which does not clip them. */
+.flow-frame { position: relative; }
+
+.flow {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding: 0 28px;
+  scrollbar-width: none;
+}
+
+/* Where there is more, the chart fades into the card. */
+.flow-frame::before, .flow-frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.flow-frame::before { left: 0; background: linear-gradient(to right, var(--surface), transparent); }
+.flow-frame::after { right: 0; background: linear-gradient(to left, var(--surface), transparent); }
+
+.more-before::before, .more-after::after { opacity: 1; }
+
+/* The lines and the columns in one place, without a position that would clip the descriptions. */
+.flow-track { display: grid; margin: 0 auto; }
+
+.flow-lines, .steps { grid-area: 1 / 1; min-width: 0; }
+
+.flow-lines { width: 100%; overflow: visible; }
+
+.steps { display: flex; }
+
+.flow-lines line { stroke: var(--muted); stroke-width: 1px; shape-rendering: crispEdges; }
+
+.flow-lines .zero { stroke-opacity: 0.5; }
+
+.flow-lines .connector { stroke-dasharray: 2 2; }
+
+.step-column {
+  flex: none;
+  min-width: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  outline-offset: -3px;
+}
+
+button.step-column { cursor: help; }
+
+.step-plot { display: block; width: 100%; overflow: visible; }
+
+.flow-end { flex: none; display: block; font-size: 12px; overflow: visible; }
+
+.flow-end rect { fill: var(--text); }
+
+/* The card's color behind the digits keeps the lines out of them. */
+.step-plot text, .flow-end text {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  fill: var(--text);
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.step-plot text { text-anchor: middle; }
+
+.flow-end text { font-weight: 650; }
+
+.bar { transition: opacity 0.12s; }
+
+.bar.food { fill: var(--gain); }
+.bar.exercise, .bar.base { fill: var(--loss); }
+
+.steps:has(.open) .step-column:not(.open) .bar { opacity: 0.35; }
+
+/* As high without an icon as with one. In em, like the least width of a column, which is made for
+   the longest word. */
+.step-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 2.85em;
+  margin-top: 6px;
+  white-space: nowrap;
+}
+
+.step-type > span { font-size: calc(11em / 12); line-height: 1.45; }
+
+.type-icon { flex: none; width: 1.5em; height: 1.5em; fill: currentColor; }
+
+.step-column .description {
+  max-width: min(100%, 360px);
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+}
+
+/* The whole width of the card, down to its edge while the lists are closed. */
+.fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(100% + 2 * var(--side));
+  min-height: 44px;
+  margin: 12px calc(-1 * var(--side)) 0;
+  padding: 0 var(--side);
+  font-size: 14px;
+  text-align: left;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  outline-offset: -3px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fold[aria-expanded="false"] { margin-bottom: calc(-1 * var(--end)); }
+
+.fold path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fold svg { flex: none; transition: transform 0.15s; }
+
+.fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* The panels use some of the card's own edge, which leaves more width for the names. */
+.lists { display: grid; gap: 8px; margin: 0 -8px calc(8px - var(--end)); }
+
+.lists > .aside { padding: 0 8px; }
+
+.points { margin: 0; padding: 0; list-style: none; }
+
+.record-panel { padding: 0 12px; background: var(--panel); border-radius: 10px; }
+
+.record-panel.food { --panel: var(--food-panel); --line: var(--food-line); --circle: var(--food-circle); --icon: var(--food-icon); }
+
+.record-panel.exercise { --panel: var(--exercise-panel); --line: var(--exercise-line); --circle: var(--exercise-circle); --icon: var(--exercise-icon); }
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 7px 0 6px;
+  font-size: 13px;
+  line-height: 24px;
+  color: var(--muted);
+}
+
+.panel-head h4, .panel-head .amount { font-size: 17px; font-weight: 700; color: var(--text); }
+
+.panel-head h4 { margin: 0; }
+
+.panel-head .amount { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.panel-head .unit { font-size: 13px; }
+
+.items { margin: 0; padding: 0; list-style: none; }
+
+/* The type and the calories on one line, and under them the whole width for the name. */
+.item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  font-size: 15px;
+  line-height: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.item-icon {
+  display: grid;
+  grid-area: 1 / 1 / span 3;
+  place-items: center;
+  align-self: start;
+  width: 36px;
+  height: 36px;
+  margin-top: 2px;
+  color: var(--icon);
+  background: var(--circle);
+  border-radius: 50%;
+}
+
+.item-icon .type-icon { width: 22px; height: 22px; }
+
+.item-type { grid-area: 1 / 2; font-size: 13px; line-height: 17px; color: var(--muted); }
+
+.item > .amount { grid-area: 1 / 3; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.item-name { grid-area: 2 / 2 / auto / -1; font-weight: 500; overflow-wrap: anywhere; }
+
+/* One line beside the middle of the circle. */
+.item-name:nth-child(2) { grid-area: 1 / 2; margin: 10px 0 8px; }
+
+/* As wide in every item, so that each nutrient has its column down the list. */
+.nutrients {
+  display: grid;
+  grid-area: 3 / 2 / auto / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 400px;
+  padding-top: 4px;
+  font-size: 14px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nutrients dt { font-size: 12px; line-height: 15px; color: var(--muted); }
+
+.summary-text {
+  margin-bottom: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A smaller ring, so that the legend keeps its two columns beside it. */
+@container (max-width: 719.98px) {
+  .calories { grid-template-columns: 148px minmax(0, 1fr); gap: 12px 24px; }
+}
+
+@container (max-width: 639.98px) {
+  .figures { gap: 14px 12px; }
+
+  .figure { grid-column: span 6; }
+
+  .figure.eaten { grid-column: 1 / -1; }
+
+  .figure.protein { grid-column: 1 / span 6; }
+
+  .figure.carbs, .figure.fiber { grid-column: span 6; }
+
+  .figure.exercise dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
+
+  .targets { gap: 12px; }
+
+  /* In every column, so that the bars stay on one line. */
+  .target-share { flex-direction: column; gap: 0; }
+
+  .target-of { font-size: 13px; line-height: 18px; }
+
+  /* The ring, under it the figures and the legend, beside the weight. */
+  .calories { grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
+
+  .donut { grid-row: auto; max-width: 176px; margin: 0 auto; }
+
+  .donut-detail { align-self: start; }
+
+  /* Without a budget there is nothing to say until a slice is picked. */
+  .calories.free .donut-detail { order: 1; }
+
+  .donut-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 0 -6px; }
+
+  .donut-legend button { gap: 6px; padding: 0 6px; font-size: 13px; }
+}
+
+/* Two cards beside each other on a phone. */
+@container (max-width: 479.98px) {
+  .top { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
+
+  .top > .card { padding: 14px 14px 12px; }
+
+  .weight-value { font-size: 27px; }
+
+  .change { gap: 4px; padding: 0 10px 0 6px; font-size: 18px; }
+
+  .change svg { width: 22px; }
+
+  .weight-value .unit, .change .unit { font-size: 14px; }
+
+  .donut-detail > p { gap: 0 6px; }
+
+  .donut-detail > p > :last-child, .donut-budget { font-size: 13.5px; line-height: 26px; }
+}
+
+/* Enlarged text on a phone: the figures no longer fit beside each other. In em for that reason;
+   ordinary text at 320 px has more. */
+@container (max-width: 17.5em) {
+  .top { grid-template-columns: minmax(0, 1fr); }
+
+  .targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .targets li:only-child { grid-column: 1 / -1; }
+
+  .item-type, .item-name:nth-child(2) { grid-column: 2 / -1; }
+
+  .item > .amount { grid-area: 3 / 2 / auto / -1; justify-self: end; }
+
+  .nutrients { grid-row: 4; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- line charts ---------- */
+
+.chart {
+  display: block;
+  touch-action: pan-y;
+}
+
+.chart .grid { stroke: var(--border); stroke-width: 1px; }
+.chart .crosshair { stroke: var(--muted); stroke-width: 1px; }
+
+.chart .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2px; }
+
+.chart .axis { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+
+.chart .chart-value { font-size: 14px; font-weight: 650; fill: var(--text); }
+
+.points {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 2px 24px;
+  padding-top: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.points li { display: flex; justify-content: space-between; gap: 8px; }
+
+.points li > span:first-child { color: var(--muted); }
+
+/* ---------- days and scans ---------- */
+
+.grid-table {
+  width: 100%;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+
+.grid-table th, .grid-table td {
+  padding: 8px 0 8px 12px;
+  text-align: right;
+  border-top: 1px solid var(--border);
+}
+
+.grid-table th:first-child { padding-left: 0; text-align: left; }
+
+.grid-table thead th {
+  padding-top: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  border-top: 0;
+}
+
+.grid-table tbody th { font-weight: 600; }
+
+.grid-table td .unit { font-size: 13px; }
+
+.grid-table td.minor { font-size: 13px; color: var(--muted); }
+
+.method {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.day-link {
+  padding: 0;
+  font-size: inherit;
+  font-weight: 600;
+  text-align: left;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.day-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.blank .day-link { font-weight: 400; color: var(--muted); }
+
+/* Too narrow for the columns, on a phone or beside the sidebar: each row becomes a block, its name,
+   then the figures under their labels. In em, so that enlarged text counts as less room. */
+@container (max-width: 36em) {
+  .grid-table thead { display: none; }
+
+  .grid-table, .grid-table tbody { display: block; }
+
+  .grid-table tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .grid-table tr:first-child { padding-top: 0; border-top: 0; }
+  .grid-table tr:last-child { padding-bottom: 0; }
+
+  .grid-table tbody th, .grid-table td { padding: 0; text-align: left; border: 0; }
+
+  .grid-table tbody th { grid-column: 1 / -1; }
+
+  .grid-table td { grid-column: span 4; font-weight: 600; }
+
+  .grid-table td.quarter { grid-column: span 3; }
+
+  .grid-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .grid-table td.minor { font-weight: 400; }
+
+  .grid-table .blank { padding: 2px 0; }
+
+  .grid-table .blank td { display: none; }
+
+  .day-link { min-height: 32px; }
+}
+
+/* ---------- phone ---------- */
+
+@media (max-width: 719.98px) {
+  .dash-bar { gap: 6px; padding: 8px 12px; }
+
+  .tabs { flex: 1 1 100%; }
+
+  .tabs button { min-width: 0; }
+
+  .range { flex-basis: 100%; }
+
+  .range-text { flex: 1; min-width: 0; }
+
+  .step[hidden] + .range-text { padding-left: 4px; }
+
+  .dash-body { padding: 12px 12px max(20px, env(safe-area-inset-bottom)); }
+
+  .dash-content { gap: 12px; }
+
+  .card { --side: 16px; --end: 16px; padding-top: 14px; }
+
+  .top, .trio { gap: 12px; }
+
+  .trio { grid-template-columns: minmax(0, 1fr); }
+}
