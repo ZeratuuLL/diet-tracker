@@ -117,12 +117,14 @@ last 30 days) and Scans, from the [dashboard API](../diet/README.md#dashboard-ap
   mark below it, a check or how much was over, shows the budget's figures. The card comes from
   `calories` alone and does not follow the switch.
 - What a point, bar, part or mark of Week says stands in the line above the chart, over its day, so
-  that it covers nothing of the chart. Nothing that is laid over a chart may take the pointer: check
-  with a real pointer, because a scripted click reaches a covered bar too.
+  that it covers nothing of the chart. With that line scrolled out of view it stands under the chart.
+  Only in a window too low for either does it cover an end of the chart. Nothing that is laid over
+  a chart may take the pointer: check with a real pointer, because a scripted click reaches a
+  covered bar too.
 - One switch shows all trackers as amounts or as percents of the goal, and the device remembers it
-  (`diet-tracker.week-trackers`). In a week without any goal it stays on the amounts and says why for
-  a few seconds; the remembered choice is kept. Bars have the colors of Daily targets, gray without a
-  goal, and today's are lighter.
+  (`diet-tracker.week-trackers`). In a week without any goal it stays on the amounts and says why,
+  until the next press, key, scroll or detail, or for a few seconds; the remembered choice is kept.
+  Bars have the colors of Daily targets, gray without a goal, and today's are lighter.
 - Net is always `energy.net`, in the table of Month too. The `kcal_net` that the API still
   has is an older figure without the base burn: do not show it.
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
