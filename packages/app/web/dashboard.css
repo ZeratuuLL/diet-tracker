@@ -135,6 +135,13 @@
   color: var(--muted);
 }
 
+/* Beside the chat list on a small screen, the tabs and the dates still share one line. */
+@media (max-width: 1100px) {
+  .dash-bar { column-gap: 16px; }
+
+  .range-text { min-width: 124px; }
+}
+
 /* Without the arrows, the days of a week or month start at the edge. */
 .step[hidden] + .range-text { text-align: left; }
 
@@ -1005,9 +1012,10 @@ button.week-column { cursor: pointer; }
 
 .week-switch h3 { margin: 0; font-size: 16px; font-weight: 650; }
 
-.week-switch .tabs { flex: none; background: var(--switch); }
+/* Equal widths, and none narrower than its words. */
+.week-switch .tabs { display: grid; flex: none; grid-auto-columns: 1fr; grid-auto-flow: column; background: var(--switch); }
 
-.week-switch .tabs button { min-width: 92px; min-height: 38px; font-size: 14px; white-space: nowrap; }
+.week-switch .tabs button { min-width: auto; min-height: 38px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
 
 .week-notice {
   position: absolute;
@@ -1194,9 +1202,14 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
   .week-card:has(.open > .description:not(.under)) .week-figure,
   .week-view:has(.open > .description:not(.under)) .week-lead { visibility: hidden; }
 
-  .week-view { display: block; }
+  .week-card .week-switch .tabs button { padding: 0 8px; }
 
-  .week-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 26px; }
+  /* The days of both views on one line, also where their first lines differ in height. */
+  .week-view { display: flex; flex-direction: column; align-items: stretch; }
+
+  .week-view .week-chart { margin-top: auto; }
+
+  .week-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 26px; margin-top: 4px; }
 
   .week-lead .aside { margin: 0; }
 

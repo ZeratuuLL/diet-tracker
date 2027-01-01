@@ -111,13 +111,16 @@ last 30 days) and Scans, from the [dashboard API](../diet/README.md#dashboard-ap
   the server's numbers.
 - All charts of Week have their seven days in the same places (`weekCard`): the room for the scale
   (`--gutter`) is the same in every card, so change it for all of them.
-- In the Calories card the left bar of a day is what was burned, base burn and then each exercise,
-  and the right one what was eaten, by type. A part has its icon only where it is high enough. The
-  line across the eaten bar is the day's budget. The weekday under the bars opens that day, from
-  which Week goes back to the same week; otherwise it opens on the current one. The mark below it, a
-  check or how much was over, shows the budget's figures. The card comes from `calories` alone and
-  does not follow the switch.
-- What a point, bar, part or mark of Week says stands in the line above the chart, over its day, so
+- The Calories card has two views that are never mixed, because each compares with something else.
+  Goal has one bar a day, what was eaten in percent of that day's own budget, with the days on goal.
+  Breakdown has two: what was burned, base burn and then each exercise, and what was eaten, by type,
+  with the net above. A part has its icon only where it is high enough. Both views lie in one place,
+  the other one hidden, so that the card keeps its height and nothing below moves.
+- The device remembers the view (`diet-tracker.week-calories`), Goal at first. A week without a
+  calorie target has Breakdown alone: Goal says why, and the remembered choice is kept.
+- The weekday under the bars opens that day, from which Week goes back to the same week; otherwise
+  it opens on the current one.
+- What a point, bar or part of Week says stands in the line above the chart, over its day, so
   that it covers nothing of the chart. With that line scrolled out of view it stands under the chart.
   Only in a window too low for either does it cover an end of the chart. Nothing that is laid over
   a chart may take the pointer: check with a real pointer, because a scripted click reaches a

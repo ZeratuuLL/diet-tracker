@@ -720,7 +720,7 @@ window.Dashboard = (() => {
   // A name and two views to choose from. What has no goals to show says so at its second press
   // instead, until the next thing that is done or for a while, and `choose` is not called for it.
   function weekSwitch(name, { label, choices, lacking, words }, choose) {
-    const notice = el('p', { class: 'week-notice', role: 'status', testid: words && 'dash-week-notice' });
+    const notice = el('p', { class: 'week-notice', role: 'status', testid: `dash-${lacking}-notice` });
     let timer = 0;
     const say = (text) => {
       clearTimeout(timer);
@@ -757,7 +757,7 @@ window.Dashboard = (() => {
   // What the week adds up to, in the way of Day's change of weight.
   function weekSummary({ net, weight }) {
     const half = (title, testid, value, note) => el('div', { class: 'week-half', testid },
-      el('h3', {}, title), value, note && el('p', { class: 'aside' }, note));
+      el('h3', {}, title), value, el('p', { class: 'aside' }, note));
     const sum = net.value !== null && direction(net.value);
     return el('section', { class: 'card week-summary', testid: 'dash-week-summary' },
       half('Net calories', 'dash-week-net', sum && el('p', { class: 'change', 'data-way': sum.way },
@@ -795,7 +795,7 @@ window.Dashboard = (() => {
           : el('button', { type: 'button', class: 'week-day', 'aria-label': `Open ${long}`,
             onclick: () => go({ tab: 'day', date: day.date, from: day.date }) }, dayLetters(day)));
     };
-    const none = ({ note }) => note && el('span', { class: 'week-none' }, note);
+    const none = (words) => words && el('span', { class: 'week-none' }, words);
     const lay = (view, lead, columns, back) => el('div', { class: 'week-view', 'data-shows': view },
       el('div', { class: 'week-lead' }, lead), weekChart(name, columns, back));
 
@@ -810,8 +810,9 @@ window.Dashboard = (() => {
           bar.style.background = levelColor({ kind: 'limit', eaten: eaten.kcal, budget });
         }
         const marks = [el('span', { class: 'week-net' }, goal?.note),
-          el('span', { class: 'week-plot' }, bar, eaten && !goal && el('span', { class: 'week-dash' }), none(day), line(),
-            index === 0 && tick('100%', 10000 / highPct))];
+          el('span', { class: 'week-plot' }, bar, eaten && !goal && el('span', { class: 'week-dash' }),
+            none(!eaten && day.state !== 'future' && 'no food'), line(),
+            index === 0 && el('span', { 'aria-hidden': 'true' }, tick('100%', 10000 / highPct)))];
         return column(day, goal ? describing({ class: 'week-aim', 'aria-label': `${weekday(day.date, 'long')}, ${goal.spoken}` }, marks,
           el('span', { class: 'description' }, goal.detail)) : marks);
       }));
@@ -829,7 +830,7 @@ window.Dashboard = (() => {
       days.map((day) => column(day, [
         el('span', { class: 'week-net' }, day.net !== null && [el('span', { class: 'sr-only' },
           `${weekday(day.date, 'long')}, burned ${day.burned.kcal}, eaten ${day.eaten.kcal}, net `), sign(day.net)]),
-        el('div', { class: 'week-plot' }, stack(day, 'burned'), stack(day, 'eaten'), el('div', { class: 'week-over' }, none(day)))])),
+        el('div', { class: 'week-plot' }, stack(day, 'burned'), stack(day, 'eaten'), el('div', { class: 'week-over' }, none(day.note)))])),
       has('net') && el('span', { class: 'week-net-name' }, 'Net'));
 
     const views = [!noGoal && goalView(), breakdown()].filter(Boolean);
@@ -841,6 +842,7 @@ window.Dashboard = (() => {
       choices: [['goal', 'Goal'], ['breakdown', 'Breakdown']] }, (choice) => {
       if (noGoal) return;  // the only view there is; what was chosen before is kept
       remember(CALORIES_KEY, choice);
+      tell(null, false);  // a description would show also in the view that is hidden
       show(choice);
     });
     show(noGoal || recall(CALORIES_KEY) === 'breakdown' ? 'breakdown' : 'goal');
