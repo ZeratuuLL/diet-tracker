@@ -89,7 +89,7 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   does not. Without one the column is no button. The description stands under the types, over the
   button below, lets presses through and covers nothing of the chart. When that is below the
   window's edge, tapping or keyboard focus scrolls just far enough; pointing leaves the page as it
-  is. It has at most two lines; the lists have the whole name.
+  is. A long name makes it grow downward. It closes when the chart is drawn for another width.
 - No description in Day is cut off by the top of the page: it stands lower there.
 - Under a column stand the icon and the `title` of its type on one line, which is never cut. The
   least width and the size of this text are made for the longest title, now "Swimming": measure a

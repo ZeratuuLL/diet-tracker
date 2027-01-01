@@ -315,7 +315,7 @@ window.Dashboard = (() => {
         'aria-label': `${title}, ${detail && `${detail}, `}${sign(kcal)} kcal` };
       const shown = [plot, el('span', { class: 'step-type' }, typeIcon(icon), el('span', {}, title))];
       return { ...step, bar, value, plot, button: detail
-        ? describing(props, shown, el('span', { class: 'description' }, el('span', {}, tied(detail))))
+        ? describing(props, shown, el('span', { class: 'description' }, tied(detail)))
         : el('div', { ...props, role: 'img' }, shown) };
     });
     const net = steps.find(({ kind }) => kind === 'net');
@@ -365,6 +365,7 @@ window.Dashboard = (() => {
     });
 
     root.redraw = (width) => {
+      if (root.contains(told)) tell(null, false);  // its description would keep its old place
       const text = parseFloat(getComputedStyle(columns[0].value).fontSize);
       const least = 64 * text / 12;  // as wide as enlarged text needs
       const room = 1.5 * text;       // for a value over the highest bar
