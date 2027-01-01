@@ -13,9 +13,9 @@
   --level-yellow: #e3b01c;
   --level-orange: #ee8130;
   --level-red: #dc4a41;
-  --increase: #08868c;
-  --decrease: #8652c4;
-  --outcome: #4d5261;
+  --gain: #27989a;
+  --loss: #ea9891;  /* under 3 to 1 on purpose, see the README */
+  --outcome: #7f8595;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -30,9 +30,9 @@
     --level-yellow: #e5b93a;
     --level-orange: #f08d45;
     --level-red: #e85f55;
-    --increase: #1f9698;
-    --decrease: #a582e0;
-    --outcome: #c3c6d0;
+    --gain: #28a09e;
+    --loss: #e8a3a0;
+    --outcome: #9da1ae;
   }
 }
 
@@ -499,45 +499,115 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
 
 /* ---------- eaten and burned ---------- */
 
-/* Wider only once the card has room to spare beside it. */
-.account-chart { max-width: clamp(360px, 100% - 40px, 560px); }
-
-.waterfall svg { display: block; margin-bottom: 4px; overflow: visible; }
-
-.waterfall line { stroke: var(--muted); stroke-width: 1px; shape-rendering: crispEdges; }
-
-.waterfall .connector { stroke-dasharray: 2 2; }
-
-.waterfall [data-kind="increase"] { fill: var(--increase); }
-.waterfall [data-kind="decrease"] { fill: var(--decrease); }
-.waterfall [data-kind="outcome"] { fill: var(--outcome); }
-
-/* The gutter of the plot, then a name over a value for each column. */
-.columns {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: auto auto;
-  grid-template-columns: 28px;
-  grid-auto-columns: minmax(0, 1fr);
-  white-space: nowrap;
-  text-align: center;
+.flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 10px;
 }
 
-.column-unit { grid-row: 2; align-self: end; font-size: 12px; line-height: 19px; text-align: left; color: var(--muted); }
+.flow-head h3 { margin: 0; }
 
-.column-name { font-size: 12px; line-height: 18px; color: var(--muted); }
+.flow-head p { font-size: 14px; color: var(--muted); }
 
-.column-value { font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.flow-head strong { font-size: 20px; font-weight: 650; line-height: 24px; font-variant-numeric: tabular-nums; color: var(--text); }
 
-.columns [data-kind="outcome"], .account [data-kind="outcome"] { font-weight: 650; }
+/* Only the chart scrolls. Its descriptions are placed by this frame, which does not clip them. */
+.flow-frame { position: relative; }
 
-.account { margin: 0; padding: 0; list-style: none; }
+.flow {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding: 0 28px;
+  scrollbar-width: none;
+}
 
-.account li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 2px 0; }
+/* Where there is more, the chart fades into the card. */
+.flow-frame::before, .flow-frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
 
-.account li > span:first-child { color: var(--muted); }
+.flow-frame::before { left: 0; background: linear-gradient(to right, var(--surface), transparent); }
+.flow-frame::after { right: 0; background: linear-gradient(to left, var(--surface), transparent); }
 
-.account li[data-kind="outcome"] { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+.more-before::before, .more-after::after { opacity: 1; }
+
+/* The lines and the columns in one place, without a position that would clip the descriptions. */
+.flow-track { display: grid; margin: 0 auto; }
+
+.flow-lines, .steps { grid-area: 1 / 1; min-width: 0; }
+
+.flow-lines { width: 100%; overflow: visible; }
+
+.steps { display: flex; }
+
+.flow-lines line { stroke: var(--muted); stroke-width: 1px; shape-rendering: crispEdges; }
+
+.flow-lines .zero { stroke-opacity: 0.5; }
+
+.flow-lines .connector { stroke-dasharray: 2 2; }
+
+.step-column {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  outline-offset: -3px;
+  cursor: help;
+}
+
+.step-plot { display: block; width: 100%; overflow: visible; }
+
+/* The card's color behind the digits keeps the lines out of them. */
+.step-plot text {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  fill: var(--text);
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+[data-kind="net"] text { font-weight: 650; }
+
+.bar { transition: opacity 0.12s; }
+
+.bar.food { fill: var(--gain); }
+.bar.exercise, .bar.base { fill: var(--loss); }
+.bar.net { fill: var(--outcome); }
+
+.steps:has(.open) .step-column:not(.open) .bar { opacity: 0.35; }
+
+/* As high for one line as for two, so that the card is the same every day. */
+.step-name {
+  display: -webkit-box;
+  height: 2.5em;
+  margin-top: 6px;
+  padding: 0 3px;
+  line-height: 1.25;
+  text-align: center;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.step-column .description { padding: 5px 10px; font-size: 13px; line-height: 18px; text-align: center; }
 
 /* The whole width of the card, down to its edge while the lists are closed. */
 .fold {

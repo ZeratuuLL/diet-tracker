@@ -28,6 +28,7 @@ window.Dashboard = (() => {
     limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
     reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
   };
+  const STEPS = { base: 'Base burn', net: 'Net' };  // the steps of a day that are not records
   const LISTS_KEY = 'diet-tracker.day-lists';  // 'open' or 'folded', on this device only
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
@@ -277,72 +278,94 @@ window.Dashboard = (() => {
 
   // ---------- eaten and burned ----------
 
-  // The columns of a day, each from one level to another. With a net they are one account: a
-  // column starts where the one before it ended, and Net is what that comes to. Without one
-  // nothing is added up, so each starts at zero.
-  function account({ food, totals, energy: { resting, exercise, net } }) {
-    let level = 0;
-    const columns = [
-      food.length > 0 && ['Eaten', totals.kcal_eaten, 'increase'],
-      resting !== null && ['Base burn', -resting, 'decrease'],
-      exercise > 0 && ['Exercise', -exercise, 'decrease'],
-    ].filter(Boolean).map(([name, value, kind]) => {
-      const from = net === null ? 0 : level;
-      level = from + value;
-      return { name, value, kind, from, to: level };
-    });
-    return net === null ? columns : [...columns, { name: 'Net', value: net, kind: 'outcome', from: 0, to: net }];
-  }
+  const typeName = (type) => type[0].toUpperCase() + type.slice(1);
 
-  // Heights above the bottom for the levels: in proportion, but at least 2 apart, so that a small
-  // step can be seen and still meets its neighbors.
-  function heights(levels, height) {
-    const sorted = [...new Set([0, ...levels])].sort((a, b) => a - b);
-    if (sorted.length === 1) return new Map([[0, height / 2]]);
-    const [low, high] = [sorted[0], sorted.at(-1)];
-    const places = new Map();
-    let least = 0;
-    sorted.forEach((level, index) => {
-      const place = height * (level - low) / (high - low);
-      places.set(level, Math.min(Math.max(place, least), height - 2 * (sorted.length - 1 - index)));
-      least = places.get(level) + 2;
-    });
-    return places;
-  }
+  // What a step is, in full: an exercise with its type, unless that is "other" or not known.
+  const stepWords = ({ kind, type, name }) => (STEPS[kind] ? [STEPS[kind]]
+    : type && type !== 'other' ? [typeName(type), name] : [name]);
 
-  // A small waterfall. Where a name or value does not fit under its column, each is a line of text.
-  function waterfall(day) {
-    const [gutter, height] = [28, 48];
-    const columns = account(day);
-    if (!columns.length) return null;  // only exercise, and it burned nothing
-    const chained = columns.at(-1).kind === 'outcome';
-    const places = heights(columns.map(({ to }) => to), height);
-    const y = (level) => height - places.get(level);
-    const plot = svg('svg', { width: '100%', height });
-    const texts = columns.flatMap(({ name, value, kind }) => [
-      el('span', { class: 'column-name', 'data-kind': kind }, name),
-      el('span', { class: 'column-value', 'data-kind': kind }, sign(value))]);
-    const chart = el('div', { class: 'waterfall', role: 'img', testid: 'dash-account',
-      'aria-label': columns.map(({ name, value }) => `${name} ${sign(value)} kcal`).join(', ') },
-      plot, el('div', { class: 'columns' }, el('span', { class: 'column-unit' }, 'kcal'), texts));
-    const lines = el('ul', { class: 'account', hidden: true }, columns.map(({ name, value, kind }) =>
-      el('li', { 'data-kind': kind }, el('span', {}, name), ' ', signed(value))));
-    const root = el('div', { class: 'account-chart' }, chart, lines);
+  // The day step by step: each food and exercise from where the one before it ended, between the
+  // base burn and the net. `flow` has the steps in their order with their levels; what is worked
+  // out here is only where they are drawn. Each column is a button over its bar and the name, and
+  // the lines are one drawing behind all of them. Too many columns for the card scroll sideways.
+  function flowChart({ low, high, steps }) {
+    if (!steps.length) return null;
+    const columns = steps.map((step) => {
+      const { kind, kcal } = step;
+      const words = stepWords(step);
+      const bar = kcal !== 0 && svg('rect', { class: `bar ${kind}`, rx: 3 });
+      const value = svg('text', { x: '50%' }, sign(kcal));
+      const plot = svg('svg', { class: 'step-plot', 'aria-hidden': 'true' }, bar, value);
+      return { ...step, bar, value, plot, button: describing(
+        { class: 'step-column', testid: 'dash-step', 'data-kind': kind, 'aria-label': `${words.join(', ')}, ${sign(kcal)} kcal` },
+        plot, el('span', { class: 'step-name' }, STEPS[kind] ?? step.name),
+        el('span', { class: 'description' }, `${words.join(' \u00b7 ')}\u00a0\u00b7 ${sign(kcal)}\u00a0kcal`)) };
+    });
+    const lines = svg('svg', { class: 'flow-lines', 'aria-hidden': 'true' });
+    const track = el('div', { class: 'flow-track' }, lines, el('div', { class: 'steps' }, columns.map(({ button }) => button)));
+    const scroller = el('div', { class: 'flow', role: 'group', 'aria-label': 'The day step by step', testid: 'dash-flow' }, track);
+    const root = el('div', { class: 'flow-frame' }, scroller);
+
+    // The description stands over the chart, as near its column as the card allows. A column that is
+    // tapped or reached with the keyboard is brought into view first, because scrolling closes the
+    // description; one that is only pointed at stays under the pointer.
+    let opened = 0;
+    const place = ({ currentTarget: button, type, pointerType }) => {
+      if (told !== button) return;
+      if (type === 'focus' ? button.matches(':focus-visible') : pointerType === 'touch') {
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      opened = scroller.scrollLeft;
+      const words = button.querySelector('.description');
+      const [outer, frame, column] = [root.parentNode, root, button].map((node) => node.getBoundingClientRect());
+      const left = column.left + column.width / 2 - frame.left - words.offsetWidth / 2;
+      words.style.left = `${Math.max(0, Math.min(left, frame.width - words.offsetWidth))}px`;
+      words.style.top = `${Math.max(-words.offsetHeight - 1, outer.top + 2 - frame.top)}px`;
+    };
+    for (const { button } of columns) {
+      for (const event of ['pointerenter', 'focus', 'click']) button.addEventListener(event, place);
+    }
+    const edges = () => {
+      root.classList.toggle('more-before', scroller.scrollLeft > 1);
+      root.classList.toggle('more-after', scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1);
+    };
+    scroller.addEventListener('scroll', () => {
+      edges();
+      if (track.contains(told) && Math.abs(scroller.scrollLeft - opened) > 1) tell(null, false);
+    });
 
     root.redraw = (width) => {
-      const room = (width - gutter) / columns.length;
-      const thick = Math.min(room / 2, Math.max(40, width / 10));
-      const left = (index) => gutter + room * (index + 0.5) - thick / 2;
-      plot.replaceChildren(
-        svg('line', { class: 'zero', x2: width, y1: y(0), y2: y(0) }),
-        ...columns.flatMap(({ from, to, kind }, index) => (from === to ? [] : [
-          chained && kind !== 'outcome'
-            && svg('line', { class: 'connector', x1: left(index) + thick, x2: left(index + 1), y1: y(to), y2: y(to) }),
-          svg('rect', { 'data-kind': kind, x: left(index), width: thick,
-            y: Math.min(y(from), y(to)), height: Math.abs(y(from) - y(to)), rx: 2 })])).filter(Boolean));
-      chart.hidden = false;
-      lines.hidden = !texts.some((text) => text.scrollWidth > text.clientWidth);
-      chart.hidden = !lines.hidden;
+      const text = parseFloat(getComputedStyle(columns[0].value).fontSize);
+      const least = 64 * text / 12;  // as wide as enlarged text needs
+      const room = 1.5 * text;       // for a value over the highest bar
+      const height = width >= 600 ? 120 : 96;
+      const count = columns.length;
+      const fits = count * least <= width;
+      // A half column at the edge says that there is more.
+      const shown = Math.floor(width / least - 0.5);
+      const share = fits ? Math.min(width / count, Math.max(least, 130)) : shown ? width / (shown + 0.5) : least;
+      const thick = Math.round(Math.min(share * 0.62, 72));
+      const aside = Math.max(0, (width - count * share) / 2);
+      const y = (level) => room + Math.round(high === low ? height / 2 : height * (high - level) / (high - low));
+      const on = (level) => y(level) - 0.5;  // a line of one whole pixel
+      const edge = (index, side) => share * (index + 0.5) + side * thick / 2;
+
+      track.style.width = `${count * share}px`;
+      if (fits) scroller.removeAttribute('tabindex');
+      else scroller.tabIndex = 0;
+      for (const { bar, value, plot, from, to } of columns) {
+        const size = Math.max(Math.abs(y(from) - y(to)), 2);
+        const top = to > from ? y(from) - size : y(from);
+        plot.setAttribute('height', room + height);
+        if (bar) make(bar, { x: (share - thick) / 2, y: top, width: thick, height: size }, []);
+        value.setAttribute('y', (bar ? top : y(to)) - 5);
+      }
+      lines.setAttribute('height', room + height);
+      lines.replaceChildren(
+        svg('line', { class: 'zero', x1: -aside, x2: count * share + aside, y1: on(0), y2: on(0) }),
+        ...columns.slice(1).map((_, index) => svg('line', { class: 'connector', y1: on(columns[index].to), y2: on(columns[index].to),
+          x1: edge(index, columns[index].bar ? 1 : -1), x2: edge(index + 1, -1) })));
+      edges();
     };
     resizes.observe(root);
     return root;
@@ -350,7 +373,7 @@ window.Dashboard = (() => {
 
   // The chart, and on request what it is made of.
   function burnedCard(day, targets) {
-    const { food, exercise, totals } = day;
+    const { food, exercise, totals, flow } = day;
     const counts = [[food.length, 'food'], [exercise.length, 'exercise']].filter(([count]) => count)
       .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`).join(' \u00b7 ');
     const above = new Set(targets.map(({ name }) => name));
@@ -374,7 +397,10 @@ window.Dashboard = (() => {
       draw();
     });
     draw();
-    return card('Eaten and burned', { testid: 'dash-burned' }, waterfall(day), button, lists);
+    const net = flow.steps.find(({ kind }) => kind === 'net');
+    return card(null, { testid: 'dash-burned' }, el('div', { class: 'flow-head' }, el('h3', {}, 'Eaten and burned'),
+      net && el('p', { testid: 'dash-net' }, el('span', { class: 'sr-only' }, `Net ${sign(net.kcal)} kcal`),
+        el('span', { 'aria-hidden': 'true' }, el('strong', {}, sign(net.kcal)), ' kcal net'))), flowChart(flow), button, lists);
   }
 
   // ---------- line chart ----------
@@ -501,7 +527,7 @@ window.Dashboard = (() => {
       ...(known ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': 'Other' }) },
       svg('path', { d: EXERCISE_ICONS[known ? type : 'other'] }));
     if (!known) return [el('span', { class: 'exercise-row' }, icon, el('span', { class: 'entry-name' }, name))];
-    const label = type[0].toUpperCase() + type.slice(1);
+    const label = typeName(type);
     const amounts = [distance && amount(distance, unit), minutes && amount(minutes, 'min')].filter(Boolean);
     return [describing({ class: 'exercise-row', 'data-type': type, 'aria-label': `${label}, ${name}` },
       icon, el('span', {}, amounts[0], amounts.length > 1 && ' \u00b7 ', amounts[1]),
