@@ -762,11 +762,10 @@ window.Dashboard = (() => {
     const columns = days.map((day) => {
       const { date, state, net, budget, note, burned, eaten, goal } = day;
       const long = weekday(date, 'long');
-      const stack = (sum, name) => el('div', { class: `week-stack ${name}` }, sum && sum.parts.map(({ type, icon, kcal, detail }) => {
+      const stack = (sum, name) => el('div', { class: `week-stack ${name}` }, sum && sum.parts.filter(({ kcal }) => kcal).map(({ type, icon, kcal, detail }) => {
         const part = describing({ class: type === 'base' ? 'week-part base' : 'week-part', 'data-type': type, 'aria-label': `${long}, ${detail}` },
           el('span', { class: 'week-fill' }, typeIcon(icon)), el('span', { class: 'description' }, detail));
         part.style.height = `${100 * kcal / high}%`;
-        part.hidden = !kcal;
         return part;
       }));
       return el('div', { class: columnClass(day), 'data-date': date },
@@ -836,6 +835,9 @@ window.Dashboard = (() => {
     const say = (words) => {
       clearTimeout(timer);
       notice.textContent = words;
+      notice.classList.remove('above');
+      const [area, frame, own] = [page.body, notice.parentNode, notice].map((node) => node.getBoundingClientRect());
+      notice.classList.toggle('above', own.bottom + 4 > area.bottom && frame.top - own.height - 4 >= area.top);
       if (words) timer = setTimeout(say, 7000, '');
     };
     hush = () => { if (notice.textContent) say(''); };
