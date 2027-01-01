@@ -106,6 +106,9 @@ window.Dashboard = (() => {
 
   const today = () => isoOf(new Date());
 
+  // Whole calendar days: the milliseconds between two midnights differ when the clock changes.
+  const daysBetween = (from, to) => Math.round((parse(to) - parse(from)) / DAY_MS);
+
   function moved(iso, days) {
     const date = parse(iso);
     date.setDate(date.getDate() + days);
@@ -413,7 +416,7 @@ window.Dashboard = (() => {
 
     function draw(width) {
       const right = width - beside;
-      const days = (iso) => Math.round((parse(iso) - parse(start)) / DAY_MS);
+      const days = (iso) => daysBetween(start, iso);
       const x = (iso) => (start === end ? (left + right) / 2 : left + 8 + (right - left - 16) * days(iso) / days(end));
       const y = (value) => bottom - (bottom - top) * (value - low) / (high - low);
       const spots = points.map((point) => ({ point, x: x(point.date), y: y(point.value) }));
@@ -536,7 +539,7 @@ window.Dashboard = (() => {
     const [low, high] = [Math.min(...values), Math.max(...values)];
     const spots = points.map(({ date, value }) => ({
       date,
-      x: `${100 * (parse(date) - parse(start)) / (parse(end) - parse(start))}%`,
+      x: `${100 * daysBetween(start, date) / daysBetween(start, end)}%`,
       y: `${low === high ? 50 : 100 * (high - value) / (high - low)}%`,
     }));
     const on = ({ date, value }) => `${value} ${unit} on ${shortDate(date)}`;
