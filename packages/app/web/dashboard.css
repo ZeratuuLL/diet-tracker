@@ -1053,6 +1053,13 @@ div.week-column .week-plot:has(.week-stack) {
 
 .week-part { flex: none; width: 100%; min-height: 2px; padding: 1px 0 0; background: none; border: 0; outline-offset: 0; cursor: pointer; }
 
+/* The highest part is often a low one, so a press just above it counts too. */
+.week-part:last-child { box-sizing: content-box; padding-top: 12px; }
+
+.week-part:focus-visible { outline: none; }
+
+.week-part:focus-visible .week-fill { outline: 3px solid var(--focus); }
+
 .week-fill { container-type: size; display: grid; place-items: center; height: 100%; color: var(--on-gain); background: var(--gain); border-radius: 2px; }
 
 .burned .week-fill { color: var(--on-loss); background: var(--loss); }
