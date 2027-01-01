@@ -122,7 +122,7 @@ addresses here.
 ## Dashboard
 
 The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day, Week
-(the last 7 days), Month (the last 30) and Scans. It only reads; records are changed in a chat.
+(Monday to Sunday), Month (the last 30 days) and Scans. It only reads; records are changed in a chat.
 
 - Every figure is shown as the server sends it. The app does not add, round or convert.
 - Day begins with the calories and the weight side by side; they stack only at the accessibility
@@ -148,6 +148,21 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and colors. The web page has the same; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
   that have no target. The app remembers on the phone whether it is open.
+- Week opens on the current one, or on the week from which a day was opened. The arrows go a week back or
+  forward, up to the current one. An older week without a name has its dates and a button back to this week.
+- Its cards of days share one grid, a margin for the scale and seven equal columns (`Columns`), so a weekday stands
+  at the same place in all. What a tap says stands beside the card's title in place of its figure, above the day it
+  belongs to, and covers no bar. Where the longest has no room there, the figure is under the title from the start,
+  so that a tap moves nothing. When the title is out of sight, the page scrolls to it.
+- Weight is a line of its own color in Week too: no judgement. Days without a weigh-in have no point, and the line
+  connects those beside them.
+- Calories has two bars a day on the scale of `high`: burned, and eaten by type. A tap takes the nearest part, because
+  a small one is lower than a finger. A tap on a weekday opens it in Day, one on the mark below says how much was eaten
+  of the budget. An icon is left out where its part is too low or the goal's line runs through it.
+- One switch sets the nutrients to amounts or percentages of the goal, and the app remembers it on the phone. In a week
+  without any goal it stays on amounts, and pressing the percentages shows the server's reason until the next tap or
+  scroll, under the switch, or above it where the page ends too soon. A day without a goal has a gray bar, or a dash in place of a percentage.
+- The web page has the same measures and colors for all of Week; change both.
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
   only for older builds and means something else.
 - Food and exercise are listed in the order of their times, without the times.
@@ -171,6 +186,7 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - `Sources/API.swift`: requests, event stream parsing and error wording
 - `Sources/Dashboard.swift`: the dashboard's answers and how figures are written
 - `Sources/DashboardModel.swift`, `Sources/DashboardView.swift`: its reads and its four views
+- `Sources/Week.swift`, `Sources/WeekView.swift`: the answer for a week and its view
 - `Sources/Draft.swift`: the unsent text in a message box
 - `Sources/Drawing.swift`: the icons of the types, read from the web page's file
 - `Sources/LiveTurn.swift`: a turn shown live, across the streams that carry it

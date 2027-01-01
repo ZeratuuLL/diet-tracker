@@ -494,6 +494,60 @@ let emptyPeriod = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
 """.utf8))
 check(emptyPeriod.isEmpty && !week.isEmpty, "a period without records")
 
+// The made-up week of Dec 21 to 27, 2026, as the server answers it, and the same with some of it replaced.
+let calendarWeek = try Data(contentsOf: URL(fileURLWithPath: "Tests/week.json"))
+func weekRecords(_ changes: [String: Any] = [:]) throws -> WeekRecords {
+    let json = try JSONSerialization.jsonObject(with: calendarWeek) as! [String: Any]
+    return try AgentAPI.decoder.decode(WeekRecords.self, from: JSONSerialization.data(withJSONObject: json.merging(changes) { $1 }))
+}
+let lastWeek = try weekRecords()
+check(lastWeek.title == "Last week" && lastWeek.start.iso == "2026-12-21" && !lastWeek.empty && lastWeek.partial == "6 of 7 days counted: 1 without food."
+      && lastWeek.days.map(\.state) == ["counted", "empty"] + Array(repeating: "counted", count: 5), "a week and the states of its days")
+check(lastWeek.net.value == -1283 && lastWeek.net.note == "6 of 7 days" && lastWeek.weight.change?.value == -0.7 && lastWeek.weightSince == "since Dec 20"
+      && lastWeek.weightSpoken == "Weight, down 0.7 kg since Dec 20, 82.1 kg on Dec 27", "what it came to")
+check(lastWeek.weightLine?.points.map { $0?.value } == [nil, nil, 82.4, 82.4, 81.9, 81.6, 82.1]
+      && lastWeek.weightLine?.ticks.map(\.label) == ["81.5", "82.0", "82.5"], "its weigh-ins by day")
+if let calories = lastWeek.calories {
+    check(calories.headline?.note == "5 of 6 days on goal" && calories.days.map(\.net) == [-157, nil, 179, -20, -665, -461, -159]
+          && calories.days.map(\.budget) == [2069, nil, 1800, 1800, 2173, 2120, 1800], "its calories by day")
+    check(calories.days[0].burned?.parts.map(\.detail) == ["Base burn, 1740 kcal", "Swimming, 269 kcal"]
+          && calories.days[0].eaten?.parts.map(\.type) == ["breakfast", "lunch", "dinner", "snack"] && calories.days[1].eaten == nil
+          && calories.days[1].note == "no food" && calories.days[2].goal?.note == "119 over" && calories.days[2].goal?.detail == "1919 of 1800 kcal"
+          && calories.days[3].goal?.note == nil && calories.days[3].goal?.spoken == "on goal", "the parts and the mark of a day")
+} else { check(false, "a week has its calories") }
+check(lastWeek.trackers.map(\.name) == ["protein_g", "fat_g", "carbs_g", "fiber_g"]
+      && lastWeek.trackers.map { $0.headline(percent: false).figure } == ["100.9 g", "62.5 g", "180.2 g", "20.8 g"]
+      && lastWeek.trackers.map { $0.headline(percent: true).figure } == ["78%", "104%", "100%", "74%"]
+      && lastWeek.trackers[0].headline(percent: true).rest == " of goal" && lastWeek.trackers[0].days[0].detail == "77% · 100 of 130 g", "its nutrients")
+check(lastWeek.foodTypes.rows.map(\.pct) == [38, 36, 19, 5, 2] && lastWeek.exercise.count == 3 && lastWeek.exercise.rows.map(\.detail) == ["60 min", "5 km"], "its types")
+
+let firstDay = try weekRecords(["net": ["value": nil, "unit": "kcal", "days": 0, "note": "No finished day with food"], "weight_line": NSNull(), "calories": NSNull(),
+                                "weight": ["value": 80, "unit": "kg", "date": "2026-12-27", "note": "first weigh-in", "change": nil] as [String: Any?], "trackers": []])
+check(firstDay.net.value == nil && firstDay.weightLine == nil && firstDay.calories == nil && firstDay.weightSince == nil
+      && firstDay.weightSpoken == "Weight, 80 kg, first weigh-in", "a week with little in it")
+let partly = try AgentAPI.decoder.decode(WeekRecords.Tracker.self, from: Data("""
+{"name": "protein_g", "title": "Protein", "unit": "g", "kind": "reach", "no_goal": null, "average": null, "pct": 85, "pct_note": "4 days", "high": 125, "high_pct": 125,
+ "days": [{"amount": 50, "goal": null, "pct": null, "detail": "50 g"}, {"amount": 100, "goal": 100, "pct": 100, "detail": "100% · 100 of 100 g"},
+          {"amount": null, "goal": 100, "pct": null, "detail": ""}, {"amount": 0, "goal": null, "pct": null, "detail": "0 g"}]}
+""".utf8))
+check(partly.headline(percent: false).figure == "—" && partly.headline(percent: true).rest == " · 4 days", "no average is a dash, and a percentage of some days says so")
+check(partly.days.map { partly.bar($0, percent: false) } == [0.4, 0.8, nil, 0] && partly.days.map { partly.bar($0, percent: true) } == [nil, 0.8, nil, nil]
+      && partly.days.map { partly.line($0, percent: true) } == [nil, 0.8, 0.8, nil], "where its bars and its goal stand")
+check(steps([nil, 0.5, 0.8, nil, 0.8]) == [[CGPoint(x: 1, y: 0.5), CGPoint(x: 2, y: 0.5), CGPoint(x: 2, y: 0.8), CGPoint(x: 3, y: 0.8)],
+                                           [CGPoint(x: 4, y: 0.8), CGPoint(x: 5, y: 0.8)]], "a goal that changes is a step, and one that is missing a gap")
+let stacked = try AgentAPI.decoder.decode(WeekRecords.Calories.Bar.self, from: Data("""
+{"kcal": 800, "parts": [{"type": "lunch", "title": "Lunch", "icon": "lunch", "kcal": 600, "detail": ""}, {"type": "drink", "title": "Drink", "icon": null, "kcal": 0, "detail": ""},
+                        {"type": "snack", "title": "Snack", "icon": null, "kcal": 200, "detail": ""}]}
+""".utf8)).places(high: 1000, height: 100)
+check(stacked.map(\.part) == [0, 2] && stacked.map(\.bottom) == [0, 60] && stacked.map(\.height) == [60, 20], "parts stand on each other, and one without calories nowhere")
+let low = [CGRect(x: 0, y: 0, width: 18, height: 4), CGRect(x: 0, y: 4, width: 18, height: 60), CGRect(x: 19, y: 40, width: 18, height: 24)]
+check(nearest(CGPoint(x: 9, y: 2), in: low) == 0 && nearest(CGPoint(x: 9, y: -10), in: low) == 0 && nearest(CGPoint(x: 30, y: 35), in: low) == 2
+      && nearest(CGPoint(x: 9, y: -40), in: low) == nil && nearest(.zero, in: []) == nil, "a tap means the part it is on or next to")
+check(["2026-12-21", "2026-12-24", "2026-12-27"].compactMap { Day($0) }.map(\.monday.iso) == Array(repeating: "2026-12-21", count: 3), "a week begins on Monday")
+func dates(_ start: String, seen: String) -> String { let day = Day(start)!; return day.text(to: day.adding(6), seen: Day(seen)!) }
+check(dates("2026-12-21", seen: "2026-12-31") == "Dec 21 – 27" && dates("2026-12-28", seen: "2026-12-31") == "Dec 28 – Jan 3"
+      && dates("2026-11-30", seen: "2027-01-05") == "Nov 30, 2026 – Dec 6, 2026", "a week's dates, with the year in another one")
+
 let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""
 {"unit": "kg", "scans": [
   {"id": "s1", "date": "2025-12-10", "method": null, "saved_unit": null, "total_mass": null, "body_fat_pct": 24.8, "fat_mass": null, "lean_mass": null,
