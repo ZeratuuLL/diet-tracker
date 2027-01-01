@@ -134,8 +134,7 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Below the weight stands how it changed since the last earlier day with one; a tap shows that day. The
   line under it is the server's `weight_trend`: the weigh-ins of the 14 days up to the day shown, which is
   at its right end. It has the color of quiet text, because the app does not judge a weight.
-- Daily targets is folded until it is tapped, and shows "50% of 130 g" for each target; open, also what
-  was eaten and what is left or over. The app remembers the choice on the phone.
+- Daily targets shows "50% of 130 g" with a bar for each; VoiceOver also reads what is left or over.
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
   carbs have fixed colors that are none of these. The web page uses the same values; change both.

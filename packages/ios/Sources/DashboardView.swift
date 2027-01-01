@@ -567,55 +567,38 @@ private struct RingPiece: Shape {
     }
 }
 
-/// The targets for nutrients: a short line for each, or, unfolded, all of their figures.
+/// The targets for nutrients, each with its share, what it is a share of, and a bar.
 private struct TargetsCard: View {
     let rows: [TargetRow]
-    @AppStorage("showTargets") private var open = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        Card {
-            Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Daily targets").font(.headline)
-                        Spacer(minLength: 12)
-                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                    if !open { folded }
+        Card(title: "Daily targets") {
+            if rows.count == 1, !textSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                    name(rows[0])
+                    share(rows[0], beside: true)
+                    TargetBar(row: rows[0], height: 8).padding(.leading, 6)
                 }
-                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore).accessibilityLabel(rows[0].spokenShare)
+            } else {
+                grid(columns: textSize > .xLarge ? 2 : 4)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Daily targets")
-            .accessibilityValue(open ? "Expanded" : "Collapsed. " + rows.map(\.spokenShare).joined(separator: ". "))
-            .accessibilityAddTraits([.isButton, .isHeader])
-            if open { unfolded.padding(.top, 4) }
         }
     }
 
-    @ViewBuilder private var folded: some View {
-        if rows.count == 1, !textSize.isAccessibilitySize {
-            HStack(spacing: 8) {
-                name(rows[0])
-                share(rows[0], beside: true)
-                TargetBar(row: rows[0], height: 8).padding(.leading, 6)
-            }
-        } else {
-            let columns = textSize > .xLarge ? 2 : 4
-            Grid(horizontalSpacing: 14, verticalSpacing: 14) {
-                ForEach(Array(stride(from: 0, to: rows.count, by: columns)), id: \.self) { first in
-                    GridRow {
-                        ForEach(rows[first..<min(first + columns, rows.count)]) { row in
-                            VStack(alignment: .leading, spacing: 3) {
-                                name(row)
-                                share(row, beside: min(columns, rows.count) == 2 && !textSize.isAccessibilitySize)
-                                TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+    private func grid(columns: Int) -> some View {
+        Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+            ForEach(Array(stride(from: 0, to: rows.count, by: columns)), id: \.self) { first in
+                GridRow {
+                    ForEach(rows[first..<min(first + columns, rows.count)]) { row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            name(row)
+                            share(row, beside: min(columns, rows.count) == 2 && !textSize.isAccessibilitySize)
+                            TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(row.spokenShare)
                     }
                 }
             }
@@ -626,50 +609,14 @@ private struct TargetsCard: View {
         Text(row.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
     }
 
+    /// "50% of 130 g", beside each other as one text, which shrinks evenly.
     @ViewBuilder private func share(_ row: TargetRow, beside: Bool) -> some View {
-        if beside {
-            phrase(row, .body, .caption)
-        } else {
-            VStack(alignment: .leading, spacing: 0) { percentage(row, .body); target(row, .caption) }
-                .lineLimit(1).minimumScaleFactor(0.5)
+        let percentage = Text(figure(row.pct, "%")).font(.system(.body, design: .rounded).weight(.bold))
+        let target = Text(row.ofBudget).font(.caption).foregroundStyle(.secondary)
+        Group {
+            if beside { Text("\(percentage) \(target)") } else { VStack(alignment: .leading, spacing: 0) { percentage; target } }
         }
-    }
-
-    /// "50% of 130 g", as one text, which shrinks evenly.
-    private func phrase(_ row: TargetRow, _ large: Font.TextStyle, _ small: Font) -> some View {
-        Text("\(percentage(row, large)) \(target(row, small))").lineLimit(1).minimumScaleFactor(0.5)
-    }
-
-    private func percentage(_ row: TargetRow, _ style: Font.TextStyle) -> Text {
-        Text(figure(row.pct, "%")).font(.system(style, design: .rounded).weight(.bold))
-    }
-
-    private func target(_ row: TargetRow, _ font: Font) -> Text {
-        Text(row.ofBudget).font(font).foregroundStyle(.secondary)
-    }
-
-    private var unfolded: some View {
-        let large = textSize.isAccessibilitySize
-        return VStack(alignment: .leading, spacing: large ? 32 : 18) {
-            ForEach(rows) { row in
-                VStack(alignment: .leading, spacing: 7) {
-                    LineOrStack {
-                        Text(row.title).fontWeight(.medium)
-                    } value: {
-                        phrase(row, .title3, .subheadline)
-                    }
-                    TargetBar(row: row, height: large ? 18 : 12)
-                    LineOrStack {
-                        Text("\(figure(row.eaten, row.unit)) eaten")
-                    } value: {
-                        Text(row.rest)
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(row.spoken)
-            }
-        }
+        .lineLimit(1).minimumScaleFactor(0.5)
     }
 }
 
