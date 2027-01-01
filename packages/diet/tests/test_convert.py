@@ -157,10 +157,10 @@ class Convert(unittest.TestCase):
         def record(kind, **changes):
             return lambda d: d[kind][0].update(changes)
         for change, *words in (
-                (record("food", meal="lunch"), "food f1: meal is not known"), (record("exercise", note="x"), "exercise e1: note is not known"),
-                (record("exercise", type="chess"), "exercise e1: type chess is not known"),
-                (record("exercise", distance=5), "exercise e1: its distance"), (lambda d: d["food"][0].pop("kcal"), "food f1: kcal is missing"),
-                (lambda d: d.update(goals=[]), "The file: goals is not known"), (lambda d: d["targets"][0].update(sugar_g=1), "sugar_g"),
+                (record("food", meal="lunch"), "food f1: meal is not a field"), (record("exercise", note="x"), "exercise e1: note is not a field"),
+                (record("exercise", type="chess"), "exercise e1: type must be one of"),
+                (record("exercise", distance=5), "exercise e1: distance and distance_unit"), (lambda d: d["food"][0].pop("kcal"), "food f1: kcal is missing"),
+                (lambda d: d.update(goals=[]), "the file: goals is not a field"), (lambda d: d["targets"][0].update(sugar_g=1), "sugar_g"),
                 (record("food", kcal=-1), "food f1: kcal must be"), (record("food", id="f3"), "food f3: id is used twice"),
                 (record("weight", value=0), "weight w1: value must be")):
             with self.subTest(words=words):
@@ -172,6 +172,40 @@ class Convert(unittest.TestCase):
                                    "type": TYPES[record["id"]]}
                     for kind in ("food", "exercise") for record in document[kind] if record["id"] in TYPES})
 
+    def test_a_bad_value_of_version_1_is_refused_and_not_repaired(self):
+        def put(value, *path):
+            def change(document):
+                for key in path[:-1]:
+                    document = document[key]
+                document[path[-1]] = value
+            return change
+        run, targets = ("exercise", 10), old()["targets"]
+        for change, *words in (
+                (put([*targets, {**targets[-1], "date": "2026-13-40"}], "targets"), "targets entry of 2026-13-40: date must be"),
+                (put([targets[1], targets[0]], "targets"), "targets entry of 2026-03-01: entries must stand in order"),
+                (put([{**targets[0], "kcal": "1800"}], "targets"), "targets entry of 2026-03-01: kcal must be"),
+                (put([7], "targets"), "targets entry of None must be an object"), (put(None, "targets"), "targets entry must be a list"),
+                (put("3.1", *run, "distance"), "exercise e11: distance must be a number"),
+                (put("far", *run, "distance"), "exercise e11: distance must be a number"),
+                (put(True, *run, "distance"), "exercise e11: distance must be a number"),
+                (put(0, *run, "distance"), "exercise e11: distance must be a number"),
+                (put("m", *run, "distance_unit"), "exercise e11: distance_unit must be one of km, mi"),
+                (put(7, *run, "name"), "exercise e11: name must be text"), (put("", *run, "name"), "exercise e11: name must be text"),
+                (put(None, *run, "name"), "exercise e11: name must be text"), (put([], *run, "type"), "exercise e11: type must be"),
+                (put("30", *run, "minutes"), "exercise e11: minutes must be"), (put(5.0, *run, "minutes"), "exercise e11: minutes must be"),
+                (put({}, "food"), "food must be a list"), (put(None, "scan"), "scan must be a list"),
+                (put("x", "food", 0), "food number 1 in the list must be an object"),
+                (put(3.0, "next", "food"), "next: food must be a whole number"),
+                (put({"turn": "chat:1", "digest": "0f", "date": DAY}, "closes", "someday"), "open recap of someday: its date")):
+            with self.subTest(words=words):
+                document = old()
+                change(document)
+                self.write(document)
+                self.refused(*words, answers={
+                    record["id"]: {**{field: record.get(field) for field in ("kind", "date", "time", "name", "kcal")},
+                                   "type": TYPES[record["id"]]}
+                    for record in (*old()["food"], *old()["exercise"]) if record["id"] in TYPES})
+
     def test_other_files(self):
         self.write({**schema.empty(), "food": [{}]})
         self.refused("food number 1 in the list: id is missing")
@@ -179,6 +213,9 @@ class Convert(unittest.TestCase):
         self.refused("version 3", "Update the app")
         self.records.path.write_text("{")
         self.refused("not JSON")
+        self.records.path.write_text("")
+        self.refused("not JSON")
+        self.assertEqual(self.run_("--list")[0], 1)
         self.records.path.unlink()
         self.assertEqual(self.run_(), (0, "There are no records to convert.\n"))
         self.assertEqual(list(self.records.folder.iterdir()), [])

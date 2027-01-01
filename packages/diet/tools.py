@@ -25,7 +25,7 @@ def _object(properties: dict, required: list[str]) -> dict:
 
 
 def _types(kind: str) -> str:
-    return "\n".join(f"- {entry['id']}: {entry['covers']}" for entry in schema.TYPES[kind])
+    return "\n".join(f"- {entry['id']} (written {entry['name']}): {entry['covers']}" for entry in schema.TYPES[kind])
 
 
 def _input(kind: str, descriptions: dict[str, str]) -> dict:
@@ -285,7 +285,7 @@ def _metric(arguments: dict) -> dict:
             raise Invalid(f"{name}_unit", f"{name}_unit must be {', '.join(units[:-1])} or {units[-1]}, and goes with {name}.")
         if given:
             definition = schema.RECORDS["exercise"][field]
-            if units and type(value) in (int, float) and math.isfinite(value):
+            if units and type(value) in (int, float) and abs(value) < math.inf:
                 value = calc.converted(value, unit, definition.unit)
             saved[field] = definition.given(name, value)
     return saved

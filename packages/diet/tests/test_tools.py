@@ -76,7 +76,7 @@ class Registry(unittest.TestCase):
         for form, kind in ((food["properties"]["type"], "food"), (exercise["type"], "exercise")):
             self.assertEqual(form["enum"], [entry["id"] for entry in TYPES[kind]])
             for entry in TYPES[kind]:
-                self.assertIn(f"{entry['id']}: {entry['covers']}", form["description"])
+                self.assertIn(f"{entry['id']} (written {entry['name']}): {entry['covers']}", form["description"])
 
 
 class RecordsOfAType(Tools):
@@ -176,6 +176,9 @@ class Logging(Tools):
             ({"avg_heart_rate": 29}, "avg_heart_rate"), ({"intensity": "brutal"}, "intensity"), ({"minutes": 0}, "minutes"),
             ({"type": "other"}, "note"))])
 
+        least = self.data("log_exercise", **given, distance=1, distance_unit="m", pack_weight=0.1, pack_weight_unit="kg")["saved"][0]
+        self.assertEqual((least["distance_km"], least["pack_weight_kg"]), (0.001, 0.1))
+
     def test_rejections_say_what_to_do(self):
         self.data("log_food", items=[EGGS], date=DAY)
         for tool, arguments, message in (
@@ -217,7 +220,8 @@ class Logging(Tools):
             ({"items": [{**EGGS, "fat_g": float("nan")}]}, "items[0].fat_g"),
             ({"items": [{**EGGS, "name": " "}]}, "items[0].name"),
             ({"items": [{**EGGS, "date": DAY}]}, "items[0].date"),
-            ({"items": [{"name": "eggs"}]}, "items[0].type"),
+            ({"items": [{"name": "eggs"}]}, "items[0].type"), ({"items": [{**EGGS, "kcal": -0.1}]}, "items[0].kcal"),
+                                   ({"items": [{**EGGS, "fat_g": -0.04}]}, "items[0].fat_g"),
             ({"items": []}, "items"), ({}, "items"),
             ({"items": [EGGS], "meal": "lunch"}, "meal"),
             ({"items": [EGGS], "date": "2026-02-30"}, "date"),

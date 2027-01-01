@@ -8,7 +8,6 @@ the conversion validates with them. The types of food and exercise come from ``t
 is wrong with a whole document, which must stand exactly as it is saved.
 """
 import json
-import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -70,11 +69,15 @@ class Amount(Field):
     unit: str = ""
 
     def _saved(self, value):
-        if type(value) in (int, float, Decimal) and math.isfinite(value) and abs(value) <= self.most:
-            saved = calc.rounded(value, self.step)
-            if saved >= self.least:
-                return saved
+        # The value itself must be in range, not only what it rounds to. As text, so that 0.1 is exactly 0.1.
+        if type(value) in (int, float, Decimal) and abs(value) <= self.most and Decimal(str(value)) >= Decimal(str(self.least)):
+            return calc.rounded(value, self.step)
         return _BAD
+
+    def fault(self, name: str, value) -> str | None:
+        if self.step == calc.WHOLE and type(value) is float:   # 3.0 is 3 but is not written like it
+            return self._must(name)
+        return super().fault(name, value)
 
     @property
     def words(self) -> str:
@@ -240,7 +243,7 @@ def fault(document) -> str | None:
 
 # Only the first fault is taken from these generators, so what follows a check can rely on it.
 
-def _object(what: str, fields: dict[str, Field | None], value) -> Iterator[str]:
+def object_faults(what: str, fields: dict[str, Field | None], value) -> Iterator[str]:
     """It must have exactly ``fields``. One that is None here is checked by the caller."""
     if not isinstance(value, dict):
         yield f"{what} must be an object."
@@ -254,33 +257,42 @@ def _object(what: str, fields: dict[str, Field | None], value) -> Iterator[str]:
             yield f"{what}: {wrong}"
 
 
-def _series(what: str, value: str, field: Field, entries) -> Iterator[str]:
-    """It must be a list of entries in order of their dates, one for each date."""
+def series_faults(what: str, fields: dict[str, Field], entries) -> Iterator[str]:
+    """It must be a list of entries with a date and ``fields``, in order of their dates, one for each date."""
     if not isinstance(entries, list):
         yield f"{what} must be a list."
     before = ""
     for entry in entries:
-        named = f"{what} of {entry.get('date') if isinstance(entry, dict) else None}"
-        yield from _object(named, {"date": Date(), value: field}, entry)
+        which = f"{what} of {entry.get('date') if isinstance(entry, dict) else None}"
+        yield from object_faults(which, {"date": Date(), **fields}, entry)
         if entry["date"] <= before:
-            yield f"{named}: entries must stand in order of their dates, one for each date."
+            yield f"{which}: entries must stand in order of their dates, one for each date."
         before = entry["date"]
 
 
+def record_faults(kind: str, place: int, fields: dict[str, Field], record) -> Iterator[str]:
+    """It must have its ``fields``, an id, its kind and its stamps. ``place`` names one without a usable id."""
+    yield from object_faults(named(kind, place, record), {"id": Text(), "kind": Choice((kind,)), **fields, **_STAMPS}, record)
+
+
+def named(kind: str, place: int, record) -> str:
+    usable = isinstance(record, dict) and isinstance(record.get("id"), str)
+    return f"{kind} {record['id']}" if usable else f"{kind} number {place} in the list"
+
+
 def _faults(document) -> Iterator[str]:
-    yield from _object("the file", dict.fromkeys(empty()), document)
-    if document["version"] != VERSION:
+    yield from object_faults("the file", dict.fromkeys(empty()), document)
+    if type(document["version"]) is not int or document["version"] != VERSION:
         yield f"version must be {VERSION}."
-    yield from _object("next", dict.fromkeys(KINDS, _COUNTER), document["next"])
+    yield from object_faults("next", dict.fromkeys(KINDS, _COUNTER), document["next"])
     for name in (*KINDS, "day_summary"):
         if not isinstance(document[name], list):
             yield f"{name} must be a list."
     for kind in KINDS:
         ids, below = set(), document["next"][kind]
         for place, record in enumerate(document[kind], 1):
-            named = isinstance(record, dict) and isinstance(record.get("id"), str)
-            what = f"{kind} {record['id']}" if named else f"{kind} number {place} in the list"
-            yield from _object(what, {"id": Text(), "kind": Choice((kind,)), **RECORDS[kind], **_STAMPS}, record)
+            what = named(kind, place, record)
+            yield from record_faults(kind, place, RECORDS[kind], record)
             number = re.fullmatch(rf"{kind[0]}([1-9][0-9]*)", record["id"])
             if not number or int(number[1]) >= below:
                 yield f"{what}: id must be {kind[0]} and a number below {below}."
@@ -289,21 +301,22 @@ def _faults(document) -> Iterator[str]:
             ids.add(record["id"])
             if wrong := _across(kind, record):
                 yield f"{what}: {wrong.message}"
-    yield from _object("targets", dict.fromkeys(TARGETS), document["targets"])
+    yield from object_faults("targets", dict.fromkeys(TARGETS), document["targets"])
     for name in TARGETS:
-        yield from _series(f"{name} {'budget' if name == 'kcal' else 'target'}", "value", TARGET[name], document["targets"][name])
-    yield from _series("base burn", "kcal", RESTING, document["resting"])
+        yield from series_faults(f"{name} {'budget' if name == 'kcal' else 'target'}", {"value": TARGET[name]}, document["targets"][name])
+    yield from series_faults("base burn", {"kcal": RESTING}, document["resting"])
     days = set()
     for summary in document["day_summary"]:
         what = f"day summary of {summary.get('date') if isinstance(summary, dict) else None}"
-        yield from _object(what, {"date": Date(), "text": Text(), "totals": None, "confirmed_at": Stamp()}, summary)
-        yield from _object(f"{what}: totals", _TOTALS, summary["totals"])
-        yield from _object(f"{what}: estimated", dict.fromkeys(("eaten", "burned", "net"), Flag()), summary["totals"]["estimated"])
+        yield from object_faults(what, {"date": Date(), "text": Text(), "totals": None, "confirmed_at": Stamp()}, summary)
+        yield from object_faults(f"{what}: totals", _TOTALS, summary["totals"])
+        yield from object_faults(f"{what}: estimated", dict.fromkeys(("eaten", "burned", "net"), Flag()), summary["totals"]["estimated"])
         if summary["date"] in days:
             yield f"{what}: there is another one."
         days.add(summary["date"])
     if not isinstance(document["closes"], dict):
         yield "closes must be an object."
     for day, close in document["closes"].items():
-        yield from _object(f"open recap of {day}", {"date": Date(), "turn": Text(), "digest": Text()},
-                           {"date": day, **close} if isinstance(close, dict) else close)
+        if wrong := Date().fault("its date", day):
+            yield f"open recap of {day}: {wrong}"
+        yield from object_faults(f"open recap of {day}", {"turn": Text(), "digest": Text()}, close)

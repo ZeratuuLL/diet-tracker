@@ -1,6 +1,7 @@
 """The one definition of the records file: a valid document passes, and each fault is named."""
 import copy
 import unittest
+from decimal import Decimal
 
 from packages.diet import schema
 
@@ -53,6 +54,7 @@ class Document(unittest.TestCase):
                 (put(None, *food, "type"), "food f2: type must be one of breakfast, lunch, dinner, snack, sweets, drink, alcohol."),
                 (put(-1, *food, "kcal"), "food f2: kcal must be a whole number from 0 to 100000."),
                 (put(155.5, *food, "kcal"), "food f2: kcal must be a whole number from 0 to 100000."),
+                (put(155.0, *food, "kcal"), "food f2: kcal must be a whole number from 0 to 100000."),
                 (put(True, *food, "kcal"), "food f2: kcal must be a whole number from 0 to 100000."),
                 (put(float("nan"), *food, "fat_g"), "food f2: fat_g must be a number from 0 to 100000 with at most one decimal."),
                 (put(" eggs", *food, "name"), "food f2: name must be text that is not empty."),
@@ -81,7 +83,12 @@ class Document(unittest.TestCase):
                 (drop("day_summary", 0, "totals", "fat_g"), "day summary of 2026-03-10: totals: fat_g is missing."),
                 (lambda d: d["day_summary"].append(d["day_summary"][0]), "day summary of 2026-03-10: there is another one."),
                 (drop("closes", DAY, "turn"), "open recap of 2026-03-10: turn is missing."),
-                (put(0, "next", "scan"), "next: scan must be a whole number from 1")):
+                (put(2.0, "version"), "version must be 2."), (put("soon", "closes", DAY), f"open recap of {DAY} must be an object."),
+                (put({"turn": "chat:1", "digest": "0f", "date": DAY}, "closes", "someday"),
+                 "open recap of someday: its date must be a calendar date"),
+                (put(DAY, "closes", DAY, "date"), f"open recap of {DAY}: date is not a field it can have."),
+                (put(0, "next", "scan"), "next: scan must be a whole number from 1"),
+                (put(3.0, "next", "food"), "next: food must be a whole number from 1")):
             with self.subTest(expected=expected):
                 document = copy.deepcopy(valid())
                 change(document)
@@ -95,6 +102,17 @@ class Given(unittest.TestCase):
         with self.assertRaises(schema.Invalid) as raised:
             schema.given("weight", {**weight, "days_ago": 1})
         self.assertEqual(raised.exception.parameter, "days_ago")
+
+    def test_a_value_below_its_range_is_not_rounded_into_it(self):
+        food, exercise = schema.RECORDS["food"], schema.RECORDS["exercise"]
+        for field, value in ((food["kcal"], -0.1), (food["fat_g"], -0.04), (exercise["minutes"], 0.9), (exercise["distance_km"], 0.0009),
+                             (exercise["avg_heart_rate"], 29.9), (food["kcal"], 100000.1), (food["kcal"], float("nan")),
+                             (food["kcal"], float("inf")), (food["kcal"], 10**400)):
+            with self.subTest(value=str(value)[:10]), self.assertRaises(schema.Invalid):
+                field.given("x", value)
+        for field, value, saved in ((food["kcal"], 0, 0), (food["kcal"], 155.4, 155), (exercise["distance_km"], 0.001, 0.001),
+                                    (exercise["pack_weight_kg"], Decimal("0.1"), 0.1)):
+            self.assertEqual(field.given("x", value), saved)
 
 
 if __name__ == "__main__":

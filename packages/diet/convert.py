@@ -7,6 +7,7 @@ empty. Each refusal comes before anything is written and names what is wrong.
 import argparse
 import json
 import sys
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,17 +18,15 @@ from ..paths import home, write_private
 from .schema import KINDS, TARGETS
 from .store import Records, Unusable, checked, read_bytes, replace
 
-_STAMPED = ("id", "kind", "date", "created_at", "updated_at")
-# Per kind, the fields a version 1 record must have, and those an exercise may not have yet.
-_FIELDS = {
-    "food": {*_STAMPED, "time", "name", "kcal", *calc.NUTRIENTS, "estimated"},
-    "exercise": {*_STAMPED, "time", "name", "kcal", "estimated"},
-    "weight": {*_STAMPED, "time", "value", "unit"},
-    "scan": {*_STAMPED, "method", "unit", *schema.MEASURES, "note"}}
-_LATER_FIELDS = {"exercise": {"type", "minutes", "distance", "distance_unit"}}
-_LATER_KEYS = {"targets", "resting"}
 _EXERCISE_TYPES = {**{same: same for same in ("walking", "running", "cycling", "swimming", "strength", "other")},
                    "hiking": "walking", "cardio": "other", "yoga": "other", "sports": "other"}
+_LATER = ("type", "minutes", "distance", "distance_unit")   # an exercise from before them has none of them
+# Per kind, the fields of a version 1 record: those of now, but for the types and an exercise's words and length.
+_OLD = {**schema.RECORDS, "food": {name: field for name, field in schema.RECORDS["food"].items() if name != "type"},
+        "exercise": {**{name: schema.RECORDS["exercise"][name] for name in ("date", "time", "minutes", "kcal", "estimated")},
+                     "name": schema.Text(), "type": schema.Choice(tuple(_EXERCISE_TYPES), null=True),
+                     "distance": schema.Amount(calc.HUNDREDTH, 0.01, null=True),
+                     "distance_unit": schema.Choice(("km", "mi"), null=True)}}
 _ASKED = ("kind", "date", "time", "name", "kcal")   # what the list shows of a record
 
 
@@ -35,30 +34,21 @@ class Refused(Exception):
     """Why nothing was converted."""
 
 
-def _known(what: str, value, must: set, may: set = frozenset()) -> None:
-    if not isinstance(value, dict):
-        raise Refused(f"{what} is not an object.")
-    for names, wrong in ((must - set(value), "is missing"), (set(value) - must - may, "is not known to version 1")):
-        if names:
-            raise Refused(f"{what}: {', '.join(sorted(names))} {wrong}.")
-
-
-def _check_old(old: dict) -> None:
-    """Every field of version 1 must be one this module knows, so that none is lost unseen."""
-    _known("The file", old, set(schema.empty()) - _LATER_KEYS, _LATER_KEYS)
+def _old_faults(old: dict) -> Iterator[str]:
+    """What is not as version 1 saved it. It is checked before anything is changed, so that nothing
+    is lost, repaired or read as something else."""
+    yield from schema.object_faults("the file", dict.fromkeys(schema.empty()), {"targets": [], "resting": [], **old})
     for kind in KINDS:
-        for record in old[kind]:
-            what = f"{kind} {record.get('id') if isinstance(record, dict) else record}"
-            _known(what, record, _FIELDS[kind], _LATER_FIELDS.get(kind, set()))
-            if kind == "exercise":
-                if record.get("type") is not None and record["type"] not in _EXERCISE_TYPES:
-                    raise Refused(f"{what}: type {record['type']} is not known to version 1.")
-                if (record.get("distance") is None) != (record.get("distance_unit") is None) or record.get("distance_unit") not in (
-                        None, "km", "mi"):
-                    raise Refused(f"{what}: its distance needs a number and the unit km or mi.")
-    if isinstance(old.get("targets"), list):
-        for entry in old["targets"]:
-            _known("An entry of targets", entry, {"date", *TARGETS})
+        if not isinstance(old[kind], list):
+            yield f"{kind} must be a list."
+        for place, record in enumerate(old[kind], 1):
+            if kind == "exercise" and isinstance(record, dict):
+                record = {**dict.fromkeys(_LATER), **record}
+            yield from schema.record_faults(kind, place, _OLD[kind], record)
+            if kind == "exercise" and (record["distance"] is None) != (record["distance_unit"] is None):
+                yield f"{schema.named(kind, place, record)}: distance and distance_unit must go together."
+    if not isinstance(old.get("targets"), dict) and "targets" in old:
+        yield from schema.series_faults("targets entry", schema.TARGET, old["targets"])
 
 
 def untyped(old: dict) -> dict[str, dict]:
@@ -148,7 +138,9 @@ def _old(raw: bytes) -> dict | None:
     if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
         checked(raw)
         return None
-    _check_old(document)
+    wrong = next(_old_faults(document), None)
+    if wrong:
+        raise Refused(f"The version 1 records are not valid: {wrong}")
     return document
 
 
@@ -210,7 +202,7 @@ def main(argv: list[str]) -> int:
     try:
         if args.list:
             raw = read_bytes(Records(home()).path)
-            old = raw and _old(raw)
+            old = None if raw is None else _old(raw)
             print(json.dumps(untyped(old) if old else {}, ensure_ascii=False, indent=1))
             return 0
         try:
