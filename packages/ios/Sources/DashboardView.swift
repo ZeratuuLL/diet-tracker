@@ -8,6 +8,7 @@ struct DashboardScreen: View {
     @State private var boxHeight = 0.0
     @State private var bottom = Double.infinity
     @Environment(\.scenePhase) private var phase
+    @Environment(AppModel.self) private var app
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
 
@@ -23,7 +24,7 @@ struct DashboardScreen: View {
                             }
                                 .font(.footnote)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                            if model.answer == nil { Button("Try again") { Task { await model.load() } }.buttonStyle(.borderedProminent) }
+                            if model.answer == nil { Button("Try again") { Task { await model.load(unitChanges: app.weightUnitChanges) } }.buttonStyle(.borderedProminent) }
                         }
                         switch model.answer {
                         case .day(let day): DayPage(day: day, selected: $selected)
@@ -53,7 +54,7 @@ struct DashboardScreen: View {
             .contentShape(Rectangle())
             .onTapGesture { selected = nil }
             // In a task of its own: redrawing during the pull would cancel the read.
-            .refreshable { await Task { await model.load() }.value }
+            .refreshable { await Task { await model.load(unitChanges: app.weightUnitChanges) }.value }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -70,14 +71,15 @@ struct DashboardScreen: View {
         .onChange(of: model.request) { selected = nil }
         .onChange(of: model.answer == nil) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
-        .task(id: Watching(request: model.request, active: phase == .active)) {
-            if phase == .active { await model.load() }
+        .task(id: Watching(request: model.request, active: phase == .active, unitChanges: app.weightUnitChanges)) {
+            if phase == .active { await model.load(unitChanges: app.weightUnitChanges) }
         }
     }
 
     private struct Watching: Equatable {
         let request: DashboardModel.Request
         let active: Bool
+        let unitChanges: Int
     }
 
     @ViewBuilder private var header: some View {
@@ -267,11 +269,10 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 12)
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
-                    if let value { Text(value).font(.system(.title2, design: .rounded).weight(.semibold)) }
+                let name = Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); figures }
+                    VStack(alignment: .leading, spacing: 2) { name; figures }
                 }
             }
             content
@@ -279,6 +280,11 @@ struct Card<Content: View>: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    @ViewBuilder private var figures: some View {
+        if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+        if let value { Text(value).font(.system(.title2, design: .rounded).weight(.semibold)) }
     }
 }
 
@@ -299,11 +305,12 @@ private struct Rows<Item: Identifiable, Content: View>: View {
 private struct Row: View {
     let name: String
     let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(name).foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+        let line = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        line {
+            Text(name).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             Text(value).monospacedDigit()
         }
         .accessibilityElement(children: .combine)

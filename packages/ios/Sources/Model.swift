@@ -93,6 +93,8 @@ struct ListNotice: Equatable {
     private(set) var catalogs: [String: CatalogState] = [:]
     private(set) var listLoaded = false
     private(set) var listError: String?
+    private(set) var weightUnit = WeightUnit()
+    private(set) var weightUnitChanges = 0  // how often this app changed it, or may have
     var listNotice: ListNotice?  // why a delete did not happen, or where a new chat went
     var path: [Route] = []
     @ObservationIgnored private var loadingCatalogs: [String: UUID] = [:]  // the current read of each runtime
@@ -117,7 +119,38 @@ struct ListNotice: Equatable {
         chats = [:]
         listLoaded = false
         listError = nil
+        weightUnit = WeightUnit()
         path = []
+    }
+
+    /// On opening Settings: it can have been changed in a chat or on another device.
+    func readWeightUnit() async {
+        guard let api, weightUnit.wanted == nil else { return }
+        weightUnit = WeightUnit()
+        let changes = weightUnitChanges
+        let answer = await Self.asked { try await api.weightUnit() }
+        // A choice made while this was on its way has its own answer.
+        if api.server == server, weightUnit.wanted == nil, weightUnitChanges == changes, !Task.isCancelled { weightUnit.read(answer) }
+    }
+
+    func chooseWeightUnit(_ unit: String) async {
+        guard let api, weightUnit.wanted == nil, unit != weightUnit.saved else { return }
+        weightUnit.choose(unit)
+        let answer = await Self.asked { try await api.weightUnit(saving: unit) }
+        guard api.server == server else { return }
+        weightUnit.answered(answer)
+        if case .failure(let error) = answer, !error.unanswered { return }
+        if weightUnit.wanted != nil {
+            let now = await Self.asked { try await api.weightUnit() }
+            guard api.server == server else { return }
+            weightUnit.read(now)
+        }
+        weightUnitChanges += 1
+    }
+
+    private static func asked(_ request: () async throws -> String) async -> Result<String, APIError> {
+        do { return .success(try await request()) }
+        catch { return .failure(error as? APIError ?? APIError(status: 0, code: "failed", message: error.localizedDescription)) }
     }
 
     /// Read the chat list. The backends rarely change, so they are read only when asked for or not known yet.

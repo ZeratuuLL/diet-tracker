@@ -97,6 +97,9 @@ the phone, then enter the `https://` address, with its port, on first launch. Se
 the chat list) changes or rechecks it. The address stays on the device. iOS refuses plain `http://`
 addresses here.
 
+Settings also has the weight unit, kg or lb, which the server keeps for every device. A choice applies
+at once. When its answer is lost, the app reads the unit again; while it cannot, it marks neither.
+
 ## Behavior to know
 
 - A reply keeps running on the server when the phone locks, the app closes or the connection drops.

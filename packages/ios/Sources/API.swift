@@ -121,6 +121,8 @@ struct APIError: Error, Equatable {
     var refused: Bool { (400..<500).contains(status) || code == "catalog_unavailable" }
     /// The server cannot use the saved records as they are, so no figure read from them stands any more.
     var recordsRefused: Bool { ["records_invalid", "records_unconverted"].contains(code) }
+    /// The server did not say what became of the request: it may have been carried out.
+    var unanswered: Bool { status == 0 || status >= 500 && !recordsRefused }
     /// The app's copy of a model list is out of date.
     var staleCatalog: Bool { ["catalog_unavailable", "model_not_in_catalog", "effort_invalid"].contains(code) }
 }
@@ -262,6 +264,34 @@ func replyParts(_ text: String?, _ calls: [ToolCall], _ thinking: [Thinking] = [
     return parts
 }
 
+/// The unit of every body weight, which the server keeps for all devices, and what became of a choice of another.
+struct WeightUnit: Equatable {
+    private(set) var saved: String?   // as the server last said; nil while that is not known
+    private(set) var wanted: String?  // on its way to the server
+    private(set) var problem: String?
+
+    /// The one to mark as the current one, if any.
+    var marked: String? { wanted ?? saved }
+
+    mutating func choose(_ unit: String) { (wanted, problem) = (unit, nil) }
+
+    /// The server's answer to the choice. Without one it is not known what was saved, and the unit has to be read.
+    mutating func answered(_ answer: Result<String, APIError>) {
+        switch answer {
+        case .success(let unit): self = WeightUnit(saved: unit)
+        case .failure(let error): (wanted, problem) = (error.unanswered ? wanted : nil, error.message)
+        }
+    }
+
+    /// What was read, on its own or after a choice without an answer.
+    mutating func read(_ answer: Result<String, APIError>) {
+        switch answer {
+        case .success(let unit): self = WeightUnit(saved: unit, problem: wanted == nil || wanted == unit ? nil : problem)
+        case .failure(let error): self = WeightUnit(problem: (wanted.map { "It is not known whether \($0) was saved. " } ?? "") + error.message)
+        }
+    }
+}
+
 struct AgentAPI {
     let server: URL
 
@@ -298,6 +328,12 @@ struct AgentAPI {
     func catalog(_ runtime: String, refresh: Bool) async throws -> Catalog {
         try await call("v1/runtimes/\(runtime)/models" + (refresh ? "/refresh" : ""),
                        body: refresh ? [:] : nil, as: Catalog.self)
+    }
+
+    /// The saved weight unit, after saving the given one.
+    func weightUnit(saving unit: String? = nil) async throws -> String {
+        struct Body: Decodable { let weightUnit: String }
+        return try await call("v1/preferences", body: unit.map { ["weight_unit": $0] }, timeout: 15, as: Body.self).weightUnit
     }
 
     func conversations() async throws -> ConversationList {

@@ -33,6 +33,8 @@ import SwiftUI
     private var problems: [Request: APIError] = [:]
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var newest: [Request: Int] = [:]  // the latest started read that an answer shows
+    @ObservationIgnored private var outdated = 0  // the latest read from before the weight unit changed
+    @ObservationIgnored private var unitChanges = 0
     private let api: AgentAPI
 
     init(api: AgentAPI) { self.api = api }
@@ -71,7 +73,12 @@ import SwiftUI
         openedFrom = chosenWeek
     }
 
-    func load() async {
+    func load(unitChanges changes: Int) async {
+        if unitChanges != changes {  // what was read is in the other weight unit
+            unitChanges = changes
+            outdated = reads
+            (answers, problems) = ([:], [:])
+        }
         if today != .today() { today = .today() }
         let request = request
         reads += 1
@@ -84,12 +91,12 @@ import SwiftUI
             case .scans: .scans(try await api.scans())
             }
             // Reads can overlap, and one that started earlier must not undo a later one.
-            guard number > newest[request] ?? 0 else { return }
+            guard number > max(newest[request] ?? 0, outdated) else { return }
             newest[request] = number
             answers[request] = answer
             problems[request] = nil
         } catch {
-            guard !Task.isCancelled, number > newest[request] ?? 0 else { return }
+            guard !Task.isCancelled, number > max(newest[request] ?? 0, outdated) else { return }
             let problem = error as? APIError ?? APIError(status: 0, code: "failed", message: error.localizedDescription)
             problems[request] = problem
             if problem.recordsRefused {

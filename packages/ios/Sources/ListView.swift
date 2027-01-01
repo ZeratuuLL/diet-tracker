@@ -158,6 +158,7 @@ struct ServerForm: View {
                 }
             }
             if !first {
+                WeightUnitSection()
                 Section {
                     LabeledContent("App version", value: "\(Self.bundle("CFBundleShortVersionString")) (\(Self.bundle("CFBundleVersion")))")
                 }
@@ -213,5 +214,30 @@ struct ServerForm: View {
 
     private func save(_ url: URL, _ runtimes: [Runtime]) {
         app.use(url, runtimes: runtimes)
+    }
+}
+
+/// The unit the server keeps for every device. A choice applies at once.
+private struct WeightUnitSection: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let unit = app.weightUnit
+        Section {
+            Picker("Weight unit", selection: Binding { unit.marked } set: { if let wanted = $0 { Task { await app.chooseWeightUnit(wanted) } } }) {
+                Text("kg").accessibilityLabel("Kilograms").tag(String?.some("kg"))
+                Text("lb").accessibilityLabel("Pounds").tag(String?.some("lb"))
+            }
+            .pickerStyle(.inline).labelsHidden().disabled(unit.wanted != nil)
+            if let problem = unit.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
+                if unit.saved == nil { Button("Check again") { Task { await app.readWeightUnit() } } }
+            }
+        } header: {
+            Text("Weight unit")
+        } footer: {
+            Text("For body weight and scans, here and on the web page. Food stays in grams.")
+        }
+        .task(id: app.server) { await app.readWeightUnit() }
     }
 }

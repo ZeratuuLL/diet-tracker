@@ -548,11 +548,27 @@ func dates(_ start: String, seen: String) -> String { let day = Day(start)!; ret
 check(dates("2026-12-21", seen: "2026-12-31") == "Dec 21 – 27" && dates("2026-12-28", seen: "2026-12-31") == "Dec 28 – Jan 3"
       && dates("2026-11-30", seen: "2027-01-05") == "Nov 30, 2026 – Dec 6, 2026", "a week's dates, with the year in another one")
 
+// The weight unit: what is marked, and what is said, after each thing that can become of a choice.
+let unitRefused = APIError(status: 400, code: "invalid", message: "No such unit."), unitLost = APIError(status: 0, code: "network", message: "Lost.")
+let unitGateway = APIError(status: 502, code: "gateway", message: "No server.")
+func unitAfter(_ steps: (inout WeightUnit) -> Void...) -> WeightUnit { steps.reduce(into: WeightUnit()) { $1(&$0) } }
+func says(_ unit: WeightUnit, _ marked: String?, _ problem: String?) -> Bool { unit.marked == marked && unit.problem == problem }
+check(says(unitAfter(), nil, nil) && says(unitAfter({ $0.read(.success("kg")) }), "kg", nil) && says(unitAfter({ $0.read(.failure(unitLost)) }), nil, "Lost."), "no unit is claimed before the server says it")
+check(says(unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }), "lb", nil)
+      && says(unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }, { $0.answered(.success("lb")) }), "lb", nil)
+      && says(unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }, { $0.answered(.failure(unitRefused)) }), "kg", "No such unit."), "a choice that is saved stays, and a refused one goes back")
+for error: APIError in [unitLost, unitGateway] {
+    let open = unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }, { $0.answered(.failure(error)) })
+    func then(_ answer: Result<String, APIError>) -> WeightUnit { var next = open; next.read(answer); return next }
+    check(open.wanted == "lb" && says(then(.success("lb")), "lb", nil) && says(then(.success("kg")), "kg", error.message)
+          && says(then(.failure(unitLost)), nil, "It is not known whether lb was saved. Lost."), "a choice without an answer is what is read next")
+}
+
 let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""
 {"unit": "kg", "scans": [
-  {"id": "s1", "date": "2025-12-10", "method": null, "saved_unit": null, "total_mass": null, "body_fat_pct": 24.8, "fat_mass": null, "lean_mass": null,
+  {"id": "s1", "date": "2025-12-10", "method": null, "total_mass": null, "body_fat_pct": 24.8, "fat_mass": null, "lean_mass": null,
    "bone_mineral_content": null, "visceral_fat": null, "note": "at the gym"},
-  {"id": "s2", "date": "2026-03-07", "method": "DEXA", "saved_unit": "kg", "total_mass": 82.8, "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6,
+  {"id": "s2", "date": "2026-03-07", "method": "DEXA", "total_mass": 82.8, "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6,
    "bone_mineral_content": 3.1, "visceral_fat": 0.7, "note": null}],
  "change": {"from": "2025-12-10", "to": "2026-03-07", "total_mass": null, "body_fat_pct": -1.7, "fat_mass": null, "lean_mass": null,
             "bone_mineral_content": null, "visceral_fat": null}}
