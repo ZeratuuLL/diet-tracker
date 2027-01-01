@@ -1048,12 +1048,12 @@ private struct EntryRow: View {
             .frame(width: circle, height: circle).background(Color.disc(kind), in: Circle())
         let type = Text(item.title).font(.footnote).foregroundStyle(Color.quiet)
         let name = Text(tied(item.detail.isEmpty ? item.title : item.detail)).fontWeight(.medium)
-        let kcal = Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit()
+        let kcal = Text(figure(item.kcal)).fontWeight(.semibold).monospacedDigit() + Text(" kcal").foregroundStyle(Color.quiet)
         Group {
             if stacked {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) { icon; if !item.detail.isEmpty { type } }
-                    name
+                    HStack(spacing: 10) { icon; if item.detail.isEmpty { name } else { type } }
+                    if !item.detail.isEmpty { name }
                     nutrients(columns: 2)
                     kcal.frame(maxWidth: .infinity, alignment: .trailing)
                 }
