@@ -858,6 +858,14 @@ button.step-column { cursor: help; }
 
 .week-half .aside { margin-top: 6px; text-wrap: balance; }
 
+/* Over the line below the figure: it stays in this card, off the next one. */
+.week-half .change-detail {
+  top: auto;
+  bottom: calc(4px - var(--end));
+  left: var(--side);
+  max-width: calc(100% - var(--side));
+}
+
 p.change { cursor: auto; }
 
 .change.alone { padding-left: 14px; }
@@ -1138,15 +1146,17 @@ button.week-mark { cursor: pointer; }
 
 .type-share > span { display: block; height: 100%; background: var(--share); border-radius: 3px; }
 
-@container (max-width: 639.98px) {
-  .pair { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-
-  /* In one line, from the card's right edge. */
+/* A half is too narrow for the box: it has the card's width, from its right edge. */
+@container (max-width: 40em) {
   .week-summary { position: relative; }
 
   .week-half { position: static; }
 
-  .week-half .change-detail { right: var(--side); left: auto; max-width: calc(100% - 2 * var(--side)); }
+  .week-half .change-detail { right: var(--side); bottom: 4px; left: auto; max-width: calc(100% - 2 * var(--side)); }
+}
+
+@container (max-width: 639.98px) {
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
   .week-card { --gutter: 34px; --plot: 56px; --over: 6px; display: block; }
 
