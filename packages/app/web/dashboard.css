@@ -253,6 +253,22 @@
   gap: 10px;
 }
 
+/* Quiet: the weight and its change are what the card says. Places in it are percentages of what
+   the padding leaves, which keeps the dots whole. */
+.weight-line {
+  width: 100%;
+  max-width: 220px;
+  height: 36px;
+  padding: 4px;
+  overflow: visible;
+}
+
+.weight-line line { stroke: var(--muted); stroke-width: 1.5px; stroke-linecap: round; }
+
+.weight-line circle { fill: var(--muted); }
+
+.weight-line .now { fill: var(--text); }
+
 /* One color for both directions: the arrow says which way, not whether that is good. */
 .change {
   display: inline-flex;

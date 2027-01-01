@@ -463,13 +463,34 @@ window.Dashboard = (() => {
       amount(size, weight.unit), el('span', { class: 'change-detail' }, words));
   }
 
+  // The weigh-ins of the days up to this one, placed by date, without an axis or figures: the
+  // space between the lowest and the highest is always the same. `weight_trend` is {days, start,
+  // end, unit, points}, oldest first.
+  function weightLine({ days, start, end, unit, points }) {
+    if (!points.length) return null;
+    const values = points.map(({ value }) => value);
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    const spots = points.map(({ date, value }) => ({
+      date,
+      x: `${100 * (parse(date) - parse(start)) / (parse(end) - parse(start))}%`,
+      y: `${low === high ? 50 : 100 * (high - value) / (high - low)}%`,
+    }));
+    const on = ({ date, value }) => `${value} ${unit} on ${shortDate(date)}`;
+    const many = points.length > 1;
+    const words = `${points.length} weigh-in${many ? 's' : ''} in the ${days} days to ${shortDate(end)}, `
+      + (many ? `from ${on(points[0])} to ${on(points.at(-1))}` : on(points[0]));
+    return svg('svg', { class: 'weight-line', role: 'img', 'aria-label': words, 'data-testid': 'dash-weight-line' },
+      spots.slice(1).map((spot, index) => svg('line', { x1: spots[index].x, y1: spots[index].y, x2: spot.x, y2: spot.y })),
+      spots.map(({ date, x, y }) => svg('circle', { class: date === end && 'now', cx: x, cy: y, r: date === end ? 3 : 2 })));
+  }
+
   function drawDay(day) {
     if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [none()];
     const budget = day.targets.find(({ name }) => name === 'kcal');
     const targets = day.targets.filter((row) => row !== budget);
     const weight = card('Weight', { testid: 'dash-weight' }, el('div', { class: 'weight' }, day.weight
       ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)]
-      : el('p', { class: 'none' }, 'No weigh-in')));
+      : el('p', { class: 'none' }, 'No weigh-in'), weightLine(day.weight_trend)));
     return [
       el('div', { class: 'top' }, caloriesCard(day, budget), weight),
       targetsCard(targets),

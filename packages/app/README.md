@@ -55,7 +55,9 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
 - Day shows how the weight changed since the last earlier day with one: an arrow up or down, or a
   level mark, and the size without its sign, in one color for both directions. The day compared
-  with shows on hover, tap or focus. Food and exercise are listed in the order of their times,
+  with shows on hover, tap or focus. Under it a small line has the weigh-ins of `weight_trend`, the
+  fourteen days up to the day shown, placed by date. It has no axis, figures or hover, and what it
+  shows is in its label. Food and exercise are listed in the order of their times,
   without the times.
 - An exercise is an icon for its `type`, then its distance and minutes. Hovering, focusing or
   tapping shows the type and the person's own words over the row above, for one row at a time.
