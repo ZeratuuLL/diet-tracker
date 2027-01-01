@@ -1110,5 +1110,5 @@ window.Dashboard = (() => {
     unpick = hush = null;
   }
 
-  return { show, hide };
+  return { show, hide, refresh };
 })();

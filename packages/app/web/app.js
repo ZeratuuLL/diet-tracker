@@ -179,6 +179,8 @@ if (typeof document !== 'undefined') (() => {
     settingsNotes: $('settings-notes'), settingsHint: $('settings-hint'),
     banner: $('banner'), bannerText: $('banner-text'), bannerClose: $('banner-close'),
     thread: $('thread'), form: $('composer-form'), composer: $('composer'), send: $('send'),
+    preferences: $('preferences'), openPreferences: $('open-preferences'), closePreferences: $('preferences-close'),
+    weightUnit: $('weight-unit'), weightUnits: $('weight-unit').querySelectorAll('input'), weightNote: $('weight-unit-note'),
   };
   const coarse = window.matchMedia('(pointer: coarse)');
 
@@ -1870,6 +1872,7 @@ if (typeof document !== 'undefined') (() => {
   function onRoute() {
     const route = parseRoute();
     const previous = state.route;
+    ui.preferences.close();
     state.token += 1;
     stopRetry();
     state.route = route;
@@ -1908,6 +1911,86 @@ if (typeof document !== 'undefined') (() => {
     }
     renderList();
     if (!coarse.matches && (route.name === 'new' || route.name === 'conv')) ui.composer.focus();
+  }
+
+  // ---------- settings of the app ----------
+
+  // The weight unit, which the server keeps and every weight of its answers is in. `unit` is what it
+  // last said, '' while that is not known. `chosen` is a choice still on its way, and `doubt` one
+  // that got no answer, until a read says what is set.
+  const weight = { unit: '', chosen: '', doubt: '', note: '', choices: 0, timer: 0 };
+
+  function renderWeightUnit() {
+    const shown = weight.chosen || weight.unit;
+    for (const input of ui.weightUnits) input.checked = input.value === shown;
+    ui.weightUnit.setAttribute('aria-busy', String(!!weight.chosen));
+    if (ui.weightNote.textContent !== weight.note) ui.weightNote.textContent = weight.note;
+  }
+
+  async function readWeightUnit() {
+    clearTimeout(weight.timer);
+    const { choices } = weight;
+    try {
+      const { weight_unit: unit } = await read('v1/preferences');
+      if (choices !== weight.choices) return;  // what was chosen since then counts
+      const { doubt } = weight;
+      if (doubt) weight.note = doubt === unit ? '' : `${doubt} was not saved. Choose it again.`;
+      else if (!weight.unit) weight.note = '';
+      if (doubt || (weight.unit && weight.unit !== unit)) window.Dashboard.refresh();
+      weight.unit = unit;
+      weight.doubt = '';
+    } catch (error) {
+      if (error.code === 'replaced' || choices !== weight.choices) return;
+      const again = !answered(error);
+      weight.unit = '';
+      weight.note = `${weight.doubt ? `${weight.doubt} is not confirmed. ` : ''}${error.message}${again ? ' Trying again…' : ''}`;
+      if (again && (ui.preferences.open || weight.doubt)) weight.timer = setTimeout(readWeightUnit, RETRY_MS);
+    }
+    renderWeightUnit();
+  }
+
+  // Whether the Diet Tracker server itself said no. Otherwise a choice may have been saved.
+  const answered = (error) => error instanceof ApiError && error.status > 0 && !error.code.startsWith('http_');
+
+  async function saveWeightUnit(unit) {
+    const controller = new AbortController();
+    const silence = watchSilence(controller);
+    weight.note = weight.doubt = '';
+    try {
+      const response = await request('v1/preferences', { weight_unit: unit }, controller.signal);
+      if (!response.ok) throw await errorFrom(response);
+      weight.unit = (await response.json()).weight_unit;
+      window.Dashboard.refresh();
+    } catch (error) {
+      if (answered(error)) weight.note = error.message;
+      else [weight.unit, weight.doubt] = ['', unit];
+    } finally {
+      silence.stop();
+    }
+  }
+
+  async function chooseWeightUnit(unit) {
+    const saving = !!weight.chosen;
+    weight.chosen = unit;
+    weight.choices += 1;
+    clearTimeout(weight.timer);
+    renderWeightUnit();
+    if (saving) return;
+    // One after the other, so that the last choice is also the last one saved.
+    for (let sent = ''; sent !== weight.chosen;) {
+      sent = weight.chosen;
+      await saveWeightUnit(sent);
+    }
+    weight.chosen = '';
+    renderWeightUnit();
+    if (!weight.unit) readWeightUnit();
+  }
+
+  function openPreferences() {
+    if (!weight.doubt) weight.note = '';
+    renderWeightUnit();
+    ui.preferences.showModal();
+    readWeightUnit();
   }
 
   // ---------- viewport (phone keyboard) ----------
@@ -1960,12 +2043,18 @@ if (typeof document !== 'undefined') (() => {
     ui.remove.addEventListener('click', deleteChat);
     document.addEventListener('copy', copyWithoutThinking);
     ui.bannerClose.addEventListener('click', hideBanner);
+    ui.openPreferences.addEventListener('click', openPreferences);
+    ui.closePreferences.addEventListener('click', () => ui.preferences.close());
+    // Only what is outside its body is the dialog itself: the page behind it.
+    ui.preferences.addEventListener('click', ({ target }) => { if (target === ui.preferences) ui.preferences.close(); });
+    for (const input of ui.weightUnits) input.addEventListener('change', () => chooseWeightUnit(input.value));
     window.addEventListener('hashchange', onRoute);
     // The page is looked at again or the network is back. A stream or read from before may be
     // dead without having said so, so neither is waited for.
     const comeBack = () => {
       if (document.visibilityState !== 'visible') return;
       refreshList({ quiet: true });
+      if (ui.preferences.open && !weight.chosen) readWeightUnit();
       if (state.route.name === 'conv') recover(state.route.id);
     };
     document.addEventListener('visibilitychange', comeBack);

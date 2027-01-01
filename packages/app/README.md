@@ -8,7 +8,7 @@ which the [chat service](../agent/README.md) serves; `__init__.py` says where it
 | File | Owns |
 | --- | --- |
 | `index.html`, `app.css` | The page, its colors in light and dark, and the controls |
-| `app.js` | The chat, and which part of the page an address shows |
+| `app.js` | The chat, Settings, and which part of the page an address shows |
 | `dashboard.js`, `dashboard.css` | Everything inside the dashboard |
 | `icon.svg` | The browser tab's icon, drawn after the iPhone app's |
 | `icons.svg` | The drawing of each type of food and exercise and of the base burn, with the licenses in `icons.LICENSE` |
@@ -46,11 +46,25 @@ Delete, at the top of an open chat, asks first and then moves the chat's files t
 server's `trash` folder. The page cannot restore a chat. The food and other records saved
 from that chat stay.
 
+## Settings
+
+"Settings", at the foot of the chat list, opens a dialog with what holds for the whole app: now the
+weight unit, kg or lb, from [`/v1/preferences`](../diet/README.md#preferences).
+
+- The server keeps the unit and already sends every weight in it, so the page converts nothing and
+  keeps no unit in the browser. It is read each time the dialog opens, since a chat or another
+  device can change it.
+- A choice is sent at once, one after the other, and the dashboard then reads its view again. When
+  the server refuses it, the control goes back and the server's sentence stands below.
+- When no answer came, the choice may still have been saved. The page reads the unit until the
+  server says what is set, and marks neither unit before that.
+
 ## Dashboard
 
 "Dashboard", above the chat list, opens `#/dashboard`: Day, Week (Monday to Sunday), Month (the
 last 30 days) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `app.js` calls
-`Dashboard.show(container)` and `Dashboard.hide()` and knows nothing else about it.
+`Dashboard.show(container)`, `Dashboard.hide()` and, after a change in Settings, `Dashboard.refresh()`,
+and knows nothing else about it.
 
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
 - Day shows how the weight changed since the last earlier day with one: an arrow up or down, or a
