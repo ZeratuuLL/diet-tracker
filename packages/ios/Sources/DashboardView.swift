@@ -7,6 +7,7 @@ struct DashboardScreen: View {
     @State private var selected: String?  // a slice of the day's calories or a step of the day, until anything else is tapped
     @State private var boxHeight = 0.0
     @Environment(\.scenePhase) private var phase
+    @Environment(AppModel.self) private var app
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
 
@@ -22,7 +23,7 @@ struct DashboardScreen: View {
                             }
                                 .font(.footnote)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                            if model.answer == nil { Button("Try again") { Task { await model.load() } }.buttonStyle(.borderedProminent) }
+                            if model.answer == nil { Button("Try again") { Task { await model.load(unitChanges: app.weightUnitChanges) } }.buttonStyle(.borderedProminent) }
                         }
                         switch model.answer {
                         case .day(let day): DayPage(day: day, selected: $selected)
@@ -46,7 +47,7 @@ struct DashboardScreen: View {
             .contentShape(Rectangle())
             .onTapGesture { selected = nil }
             // In a task of its own: redrawing during the pull would cancel the read.
-            .refreshable { await Task { await model.load() }.value }
+            .refreshable { await Task { await model.load(unitChanges: app.weightUnitChanges) }.value }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -63,14 +64,15 @@ struct DashboardScreen: View {
         .onChange(of: model.request) { selected = nil }
         .onChange(of: model.answer == nil) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
-        .task(id: Watching(request: model.request, active: phase == .active)) {
-            if phase == .active { await model.load() }
+        .task(id: Watching(request: model.request, active: phase == .active, unitChanges: app.weightUnitChanges)) {
+            if phase == .active { await model.load(unitChanges: app.weightUnitChanges) }
         }
     }
 
     private struct Watching: Equatable {
         let request: DashboardModel.Request
         let active: Bool
+        let unitChanges: Int
     }
 
     @ViewBuilder private var header: some View {
