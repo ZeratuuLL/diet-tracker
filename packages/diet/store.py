@@ -88,14 +88,15 @@ def replace(path: Path, before: bytes | None, document: dict) -> None:
     """Put ``document`` in the file when it is valid and the file still holds ``before``."""
     new, pending = json.dumps(document, ensure_ascii=False, allow_nan=False).encode(), path.with_name("records.json.new")
     checked(new)
-    write_private(pending, new)
     try:
+        write_private(pending, new)
         if read_bytes(path) != before:
             raise Unusable("records_replaced", "The records file was changed by something else at the same moment, so "
                                                "nothing was saved.")
         os.replace(pending, path)
     finally:
-        pending.unlink(missing_ok=True)
+        for left in (pending, pending.with_name(f"{pending.name}.tmp")):   # the second when writing failed
+            left.unlink(missing_ok=True)
 
 
 def _now() -> str:
