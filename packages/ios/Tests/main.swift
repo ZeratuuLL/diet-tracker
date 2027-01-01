@@ -437,6 +437,10 @@ let small = FlowLayout(Flow(low: -1000, high: 1000, steps: []), width: 340)
 check(ends(small, step(1)) == [64, 66] && ends(small, step(-1)) == [66, 68] && ends(small, step(0)) == [] && small.foot(step(0)) == 61, "a small bar, and none")
 check(FlowLayout(Flow(low: 0, high: 0, steps: [step(0)]), width: 340).y(0) == 66, "nothing but zero")
 
+func detail(_ height: Double, seen: Double) -> Double { FlowLayout.detail(height, room: (48, 200), seen: seen) }
+check([detail(26, seen: -300), detail(90, seen: -300), detail(26, seen: -10), detail(26, seen: 30), detail(26, seen: 190)] == [-27, -48, -8, 32, 174],
+      "a detail over the chart, and lower where the card or the screen ends")
+
 check(try stepped.counts == "1 food · 1 exercise" && quietDay("null").otherNutrients.isEmpty, "the records in the fold's row")
 
 // Compared with the browser's color-mix in OKLCH, which the web page uses.

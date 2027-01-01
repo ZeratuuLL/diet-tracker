@@ -361,6 +361,11 @@ struct FlowLayout {
         return step.kcal > 0 ? (y(step.from) - height, y(step.from)) : (y(step.from), y(step.from) + height)
     }
 
+    /// Where a detail of this height begins, from the top of the chart: over it, but in view and in the card.
+    static func detail(_ height: Double, room: (above: Double, below: Double), seen: Double) -> Double {
+        min(max(-height - 1, -room.above, seen + 2), room.below - height)
+    }
+
     /// Where a value stands on.
     func foot(_ step: Flow.Step) -> Double { (ends(step)?.top ?? y(step.to)) - Self.valueGap }
 }
