@@ -393,42 +393,51 @@ check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients == ["
 
 check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "a net has its sign")
 
-/// A day with one food of these calories, or none, and one exercise.
-func flow(_ food: Int?, base: Int?, exercise: Int, net: Int?) throws -> (day: DayRecords, chart: Waterfall) {
-    func json(_ value: Int?) -> String { value.map(String.init) ?? "null" }
-    let foods = food.map { #"{"id": "f1", "name": "a meal", "kcal": \#($0), "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0}"# } ?? ""
-    let exercises = exercise > 0 ? #"{"id": "e1", "name": "a walk", "kcal": \#(exercise)}"# : ""
-    let day = try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"""
-    {"date": "2026-03-10", "has_records": true, "totals": {"kcal_eaten": \#(food ?? 0), "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0},
-     "calories": {"whole": "eaten", "total": 0, "slices": []}, "energy": {"resting": \#(json(base)), "exercise": \#(exercise), "net": \#(json(net))},
-     "targets": [], "food": [\#(foods)], "exercise": [\#(exercises)]}
-    """#.utf8))
-    return (day, Waterfall(day))
+let usual = """
+{"low": -1730, "high": 0, "steps": [{"kind": "base", "id": null, "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
+ {"kind": "food", "id": "f1", "name": "two boiled eggs", "type": null, "kcal": 1306, "from": -1730, "to": -424},
+ {"kind": "exercise", "id": "e1", "name": "5 km run", "type": "running", "kcal": -399, "from": -424, "to": -823},
+ {"kind": "net", "id": null, "name": null, "type": null, "kcal": -823, "from": 0, "to": -823}]}
+"""
+let stepped = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"flow\": \(usual), \"targets\": [").utf8))
+let steps = stepped.flow!.steps
+check(eaten.flow == nil && stepped.flow?.net == -823, "a day step by step, or none from a server that does not send it")
+check(steps.map(\.title) == ["Base burn", "two boiled eggs", "5 km run", "Net"], "the names of its columns")
+check(steps.map(\.details) == ["Base burn\u{A0}· \u{2212}1730\u{A0}kcal", "two boiled eggs\u{A0}· +1306\u{A0}kcal", "Running · 5 km run\u{A0}· \u{2212}399\u{A0}kcal", "Net\u{A0}· \u{2212}823\u{A0}kcal"]
+      && steps[2].spoken == "Running, 5 km run, \u{2212}399 kcal", "and what a tap shows")
+func step(_ kcal: Double, from: Double = 0, type: String? = nil) -> Flow.Step {
+    .init(kind: "exercise", name: "garden work", type: type, kcal: kcal, from: from, to: from + kcal)
 }
-func runs(_ chart: Waterfall) -> [String] { chart.columns.map { "\($0.name) \(Int($0.start)) to \(Int($0.end))" } }
-func drawn(_ chart: Waterfall) -> [[Int]] { chart.columns.map { [$0.start, $0.end].map { Int(chart.height(of: $0).rounded()) } } }
+check([nil, "other", "juggling"].allSatisfy { step(-120, type: $0).details == "garden work\u{A0}· \u{2212}120\u{A0}kcal" }, "without a known type only the own words")
+check(Flow(low: 0, high: 249, steps: [step(249)]).net == nil, "no net")
 
-let usual = try flow(1306, base: 1730, exercise: 399, net: -823).chart
-check(runs(usual) == ["Eaten 0 to 1306", "Base burn 1306 to -424", "Exercise -424 to -823", "Net 0 to -823"] && usual.connectors == [0, 1, 2], "a day's calories, each from where the one before ended")
-check(drawn(usual) == [[19, 48], [48, 9], [9, 0], [19, 0]], "in proportion")
-check(usual.columns.map(\.text) == ["+1306", "\u{2212}1730", "\u{2212}399", "\u{2212}823"]
-      && usual.spoken == "Eaten +1306 kcal, Base burn \u{2212}1730 kcal, Exercise \u{2212}399 kcal, Net \u{2212}823 kcal", "with their signs")
-let still = try flow(1919, base: 1730, exercise: 0, net: 189).chart
-check(runs(still) == ["Eaten 0 to 1919", "Base burn 1919 to 189", "Net 0 to 189"] && still.columns[2].text == "+189" && still.connectors == [0, 1], "a positive net, without exercise")
-let even = try flow(2030, base: 1730, exercise: 300, net: 0).chart
-check(runs(even).last == "Net 0 to 0" && even.columns[3].text == "0" && even.connectors == [0, 1, 2] && drawn(even).last == [0, 0], "a net of 0")
-let close = try flow(2026, base: 1730, exercise: 300, net: -4).chart
-check(drawn(close) == [[2, 48], [48, 7], [7, 0], [2, 0]], "a small net can still be seen")
-let tea = try flow(0, base: 1730, exercise: 0, net: -1730).chart
-check(tea.columns.map(\.text) == ["0", "\u{2212}1730", "\u{2212}1730"] && tea.connectors == [1] && drawn(tea) == [[48, 48], [48, 0], [48, 0]], "food without calories")
-let foodless = try flow(nil, base: 1730, exercise: 480, net: nil)
-check(runs(foodless.chart) == ["Base burn 0 to -1730", "Exercise 0 to -480"] && foodless.chart.connectors.isEmpty, "no net without food, and nothing that looks like a sum")
-let baseless = try flow(1306, base: nil, exercise: 399, net: nil)
-check(runs(baseless.chart) == ["Eaten 0 to 1306", "Exercise 0 to -399"] && baseless.chart.connectors.isEmpty, "nor without a base burn")
-check(try runs(flow(nil, base: nil, exercise: 399, net: nil).chart) == ["Exercise 0 to -399"]
-      && drawn(flow(0, base: nil, exercise: 0, net: nil).chart) == [[24, 24]], "one column, or only its name")
-check(try flow(nil, base: nil, exercise: 0, net: nil).chart.columns.isEmpty, "no column for an exercise of 0 kcal alone")
-check(baseless.day.counts == "1 food · 1 exercise" && foodless.day.counts == "1 exercise" && foodless.day.otherNutrients.isEmpty, "the records in the fold's row")
+/// Share, bar and plot, whether it scrolls, and the left edge of the first column.
+func laid(_ width: Double, _ count: Int, scale: Double = 1) -> [Double] {
+    let layout = FlowLayout(Flow(low: 0, high: 1, steps: Array(repeating: step(1), count: count)), width: width, scale: scale)
+    return [layout.share, layout.bar, layout.plot, layout.scrolls ? 1 : 0, layout.column(0)].map { $0.rounded() }
+}
+check([3, 6, 8].map { laid(262, $0) } == [[87, 54, 96, 0, 0], [75, 46, 96, 1, 0], [75, 46, 96, 1, 0]], "the columns of a narrow card")
+check([3, 5, 6, 8].map { laid(340, $0) } == [[113, 70, 96, 0, 0], [68, 42, 96, 0, 0], [76, 47, 96, 1, 0], [76, 47, 96, 1, 0]], "of a usual one")
+check([3, 6, 8].map { laid(650, $0) } == [[130, 72, 120, 0, 130], [108, 67, 120, 0, 0], [81, 50, 120, 0, 0]], "of a wide one")
+check([3, 6, 8].map { laid(780, $0) } == [[130, 72, 120, 0, 195], [130, 72, 120, 0, 0], [98, 60, 120, 0, 0]], "and of a wider one")
+check([laid(340, 8, scale: 2), laid(340, 2, scale: 2.5), laid(340, 6, scale: 4.5)] == [[136, 72, 96, 1, 0], [160, 72, 96, 0, 10], [288, 72, 96, 1, 0]], "larger columns for larger text")
+
+// Six columns of 76 on 340: 453 in all, so 113 to scroll.
+let six = FlowLayout(Flow(low: 0, high: 1, steps: Array(repeating: step(1), count: 6)), width: 340)
+func cut(_ scrolled: Double) -> [FlowLayout.Side?] { (0..<6).map { six.cut($0, in: 340, scrolled: scrolled) } }
+check(cut(0) == [nil, nil, nil, nil, .after, .after] && cut(113.3) == [.before, .before, nil, nil, nil, nil] && cut(50) == [.before, .before, nil, nil, .after, .after],
+      "the columns to bring into view")
+check((0..<3).allSatisfy { FlowLayout(Flow(low: 0, high: 1, steps: [step(1), step(1), step(1)]), width: 340).cut($0, in: 340, scrolled: 0) == nil }, "none where all fit")
+
+let placed = FlowLayout(stepped.flow!, width: 340)
+func ends(_ layout: FlowLayout, _ step: Flow.Step) -> [Double] { layout.ends(step).map { [$0.top, $0.bottom].map { $0.rounded() } } ?? [] }
+check(steps.map { ends(placed, $0) } == [[18, 114], [42, 114], [42, 64], [18, 64]], "each bar from where the one before it ended")
+check(placed.foot(steps[0]) == 13 && placed.foot(steps[2]).rounded() == 37, "a value above its bar, also when that runs down")
+let small = FlowLayout(Flow(low: -1000, high: 1000, steps: []), width: 340)
+check(ends(small, step(1)) == [64, 66] && ends(small, step(-1)) == [66, 68] && ends(small, step(0)) == [] && small.foot(step(0)) == 61, "a small bar, and none")
+check(FlowLayout(Flow(low: 0, high: 0, steps: [step(0)]), width: 340).y(0) == 66, "nothing but zero")
+
+check(try stepped.counts == "1 food · 1 exercise" && quietDay("null").otherNutrients.isEmpty, "the records in the fold's row")
 
 // Compared with the browser's color-mix in OKLCH, which the web page uses.
 func status(_ kind: String, _ fractions: [Double], dark: Bool = false) -> [Int] { fractions.map { Tone.status(kind, $0, dark: dark).hex } }

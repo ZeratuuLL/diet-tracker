@@ -138,12 +138,12 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
   carbs have fixed colors that are none of these. The web page uses the same values; change both.
-- "Eaten and burned" shows the day's calories as a small waterfall: what was eaten, then what the base
-  burn (the server's `energy.resting`) and the exercise took away, each beginning where the one before
-  it ended, and Net from zero to the result. The server has no net without food or without a base burn;
-  each column then begins at zero, so that nothing looks like a sum. `Waterfall` places the columns in
-  proportion, at least 2 points apart. The web page places and colors them alike; change both. When the
-  text is too large for the names side by side, they stand as lines with their figures.
+- "Eaten and burned" draws the server's `flow`: the base burn, each food and exercise in the order of the
+  day, each from where the one before it ended, and Net from zero to the result, which also stands at the
+  top. There is no Net without food or without a base burn. A day that does not fit scrolls sideways, and
+  half a column that fades at the edge says so. A tap on a column brings it into view and shows its full
+  name, until the chart scrolls or anything else is tapped. `FlowLayout` and `Color.flow` hold its sizes
+  and colors. The web page has the same; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
   that have no target. The app remembers on the phone whether it is open.
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
