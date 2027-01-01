@@ -151,9 +151,11 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
   only for older builds and means something else.
 - Food and exercise are listed in the order of their times, without the times.
-- A food or exercise in the lists is the icon of its type with the server's `beside`; a tap shows `more`.
-  VoiceOver reads the type, `detail` and the figures. The app has no list of types: `title`, `icon` and
-  these words come from the server.
+- Food and Exercise are two panels with the number of items and the signed total. Every item has its type's
+  `title` and icon, the server's `detail` as its name, and its calories; an item without `detail` has the title
+  as its name. Under a food are its nutrients, in columns that line up down the list. No item takes a tap.
+  VoiceOver reads the same. The app has no list of types: `title`, `icon` and `detail` come from the server.
+  `Color.ground` and the three after it hold the colors. The web page has the same; change both.
 - The icons are the web page's `packages/app/web/icons.svg`: `bundle.sh` copies it with its licenses into
   the app, and `Drawing` reads it. A name that the file does not have shows no icon. `test.sh` checks that
   every drawing can be read and that every type of `packages/diet/types.json` has one.

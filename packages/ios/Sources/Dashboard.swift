@@ -186,16 +186,14 @@ struct DayRecords: Decodable, Equatable {
         let id: String
         let title: String   // the type's name
         let icon: String?   // the name of a `Drawing`
-        let beside: String  // the icon; can be empty
-        let more: String    // what a tap shows: the type and what is not beside the icon
         let detail: String  // without the type; can be empty
         let kcal: Double
         let proteinG, fatG, carbsG, fiberG: Double?  // of a food
 
-        var nutrients: [String] {
-            [("Protein", proteinG), ("Fat", fatG), ("Carbs", carbsG), ("Fiber", fiberG)].compactMap { name, grams in grams.map { "\(name) \(figure($0, "g"))" } }
+        var nutrients: [(name: String, value: String)] {
+            [("Protein", proteinG), ("Fat", fatG), ("Carbs", carbsG), ("Fiber", fiberG)].compactMap { name, grams in grams.map { (name, figure($0, "g")) } }
         }
-        var spoken: String { ([title, detail].filter { !$0.isEmpty } + [figure(kcal, "kcal")] + nutrients).joined(separator: ", ") }
+        var spoken: String { ([title, detail].filter { !$0.isEmpty } + [figure(kcal, "kcal")] + nutrients.map { "\($0.name) \($0.value)" }).joined(separator: ", ") }
     }
     struct Weight: Decodable, Equatable { let value: Double; let unit: String }
     struct WeightChange: Decodable, Equatable {
@@ -226,6 +224,7 @@ struct DayRecords: Decodable, Equatable {
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
     let calories: CalorieParts
+    let energy: Energy
     let flow: Flow?
     let targets: [TargetRow]
     let food, exercise: [Entry]
@@ -289,8 +288,10 @@ struct Flow: Decodable, Equatable {
     var columns: [Step] { steps.filter { $0.kind != "net" } }
 }
 
-/// A detail in which no line begins with the dot between two parts.
-func tied(_ detail: String) -> String { detail.replacingOccurrences(of: " · ", with: "\u{A0}· ") }
+/// A detail in which no line begins with the dot between two parts, or ends between a number and its unit.
+func tied(_ detail: String) -> String {
+    detail.replacingOccurrences(of: " · ", with: "\u{A0}· ").replacingOccurrences(of: #"(\d) (?=\p{L})"#, with: "$1\u{A0}", options: .regularExpression)
+}
 
 /// Where the columns of a `Flow` stand, and the mark after them. The web page has the same numbers; change both.
 struct FlowLayout {

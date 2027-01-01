@@ -669,7 +669,7 @@ private struct EnergyCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(day.counts).accessibilityValue(open ? "Expanded" : "Collapsed")
             .accessibilityAddTraits(.isButton)
-            if open { Group { records }.simultaneousGesture(deselect) }
+            if open { records }
         }
     }
 
@@ -689,18 +689,11 @@ private struct EnergyCard: View {
 
     @ViewBuilder private var records: some View {
         if !day.otherNutrients.isEmpty { NutrientLine(parts: day.otherNutrients) }
-        if !day.food.isEmpty {
-            heading("Food")
-            Rows(items: day.food) { EntryRow(item: $0) }
+        VStack(spacing: 8) {
+            if !day.food.isEmpty { EntryPanel(kind: "food", title: "Food", kcal: day.totals.kcalEaten, items: day.food) }
+            if !day.exercise.isEmpty { EntryPanel(kind: "exercise", title: "Exercise", kcal: -day.energy.exercise, items: day.exercise) }
         }
-        if !day.exercise.isEmpty {
-            heading("Exercise")
-            Rows(items: day.exercise) { EntryRow(item: $0) }
-        }
-    }
-
-    private func heading(_ name: String) -> some View {
-        Text(name).font(.subheadline.weight(.semibold)).padding(.top, 4).accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, -8).padding(.bottom, -8)  // some of the card's own edge, for the names
     }
 }
 
@@ -1013,31 +1006,100 @@ private struct TypeIcon: View {
     }
 }
 
-/// The icon of its type, the server's words and the calories; a tap shows the type and what else is stated.
+/// The food or the exercise of a day on its own ground: how many, how much in all, then each.
+private struct EntryPanel: View {
+    let kind: String  // as in `Color.flow`
+    let title: String
+    let kcal: Double
+    let items: [DayRecords.Entry]
+
+    var body: some View {
+        let count = "\(items.count) \(items.count == 1 ? "item" : "items")"
+        VStack(alignment: .leading, spacing: 7) {
+            LineOrStack {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.headline)
+                    Text(count).font(.footnote).foregroundStyle(.secondary)
+                }
+            } value: { Text(signed(kcal, "kcal")).font(.headline).monospacedDigit() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title), \(count), \(signed(kcal, "kcal"))").accessibilityAddTraits(.isHeader)
+            ForEach(items) {
+                Color.rule(kind).frame(height: 1)
+                EntryRow(item: $0, kind: kind)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Color.ground(kind), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// The type with its icon and the calories, below them the server's words on the whole width, and a food's nutrients
+/// in columns that line up down the list. Very large text stacks all of it.
 private struct EntryRow: View {
     let item: DayRecords.Entry
-    @State private var showsDetail = false
-    @ScaledMetric(relativeTo: .body) private var icon = 26.0
-    @ScaledMetric(relativeTo: .body) private var middle = 6.0  // of a line of text, over its baseline
+    let kind: String
+    @ScaledMetric(relativeTo: .subheadline) private var scaled = 36.0
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            LineOrStack {
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    TypeIcon(name: item.icon).frame(width: icon, height: icon)
-                        .popover(isPresented: $showsDetail) { Bubble(text: tied(item.more)) }
-                        .alignmentGuide(.firstTextBaseline) { $0.height / 2 + middle }
-                    Text(item.beside.isEmpty ? " " : item.beside)  // a line in any case, for the calories to stand on
+        let circle = min(scaled, 56), stacked = textSize.isAccessibilitySize
+        let icon = TypeIcon(name: item.icon).foregroundStyle(Color.ink(kind)).frame(width: circle * 0.61, height: circle * 0.61)
+            .frame(width: circle, height: circle).background(Color.disc(kind), in: Circle())
+        let type = Text(item.title).font(.footnote).foregroundStyle(.secondary)
+        let name = Text(tied(item.detail.isEmpty ? item.title : item.detail)).fontWeight(.medium)
+        let kcal = Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit()
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) { icon; if !item.detail.isEmpty { type } }
+                    name
+                    kcal
+                    nutrients(columns: 2)
                 }
-            } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
-            if !item.nutrients.isEmpty { NutrientLine(parts: item.nutrients).padding(.leading, textSize.isAccessibilitySize ? 0 : icon + 9) }
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    icon
+                    VStack(alignment: .leading, spacing: 0) {
+                        if item.detail.isEmpty {  // the type is all there is to say
+                            line(name, kcal).frame(minHeight: circle)
+                        } else {
+                            line(type, kcal)
+                            name
+                        }
+                        nutrients(columns: 4).padding(.top, 3)
+                    }
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)  // to be tapped anywhere, also when stacked
-        .contentShape(Rectangle())
-        .onTapGesture { showsDetail = true }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.spoken)
+    }
+
+    private func line(_ text: Text, _ value: some View) -> some View {
+        HStack(alignment: .firstTextBaseline) { text; Spacer(minLength: 12); value.layoutPriority(1) }
+    }
+
+    @ViewBuilder private func nutrients(columns: Int) -> some View {
+        let cells = item.nutrients
+        if !cells.isEmpty {
+            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
+                ForEach(Array(stride(from: 0, to: cells.count, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(cells[start..<min(start + columns, cells.count)], id: \.name) { cell in
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(cell.name).font(.caption2).foregroundStyle(.secondary)
+                                Text(cell.value).font(.footnote).monospacedDigit()
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1193,6 +1255,11 @@ private extension Color {
         default: pair(0xEA9891, 0xE8A3A0)
         }
     }
+    /// The list of a kind: behind it, between its items, behind an icon, and the icon. The web page has the same; change both.
+    static func ground(_ kind: String) -> Color { kind == "food" ? pair(0xE9F4F4, 0x1B2E30) : pair(0xFDEFED, 0x35262A) }
+    static func rule(_ kind: String) -> Color { kind == "food" ? pair(0xC5DCDC, 0x31494B) : pair(0xEFD0CC, 0x52393C) }
+    static func disc(_ kind: String) -> Color { kind == "food" ? pair(0xBFE0E0, 0x1F5555) : pair(0xF7CDC8, 0x6B3C39) }
+    static func ink(_ kind: String) -> Color { kind == "food" ? pair(0x0D5C5E, 0xA3E3E0) : pair(0x8F3229, 0xF8C9C4) }
     static let track = pair(0xE4E6EB, 0x363842)
     static let trend = pair(0x257DE0, 0x338CED)
 

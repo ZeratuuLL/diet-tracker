@@ -311,10 +311,10 @@ let dayBody = """
    {"name": "other", "kcal": 3, "pct": 0}, {"name": "left", "kcal": 1729, "pct": 79}]},
  "energy": {"resting": 1733, "resting_since": "2026-03-07", "exercise": 410, "burned": 2143, "net": -1673},
  "targets": [], "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "type": "breakfast",
-           "title": "Breakfast", "icon": "breakfast", "beside": "two boiled eggs", "more": "Breakfast", "detail": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
+           "title": "Breakfast", "icon": "breakfast", "detail": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
            "carbs_g": 1.1, "fiber_g": 0, "estimated": true, "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
  "exercise": [{"id": "e1", "kind": "exercise", "date": "2026-03-10", "time": "07:00", "type": "running", "minutes": 28, "distance_km": 5,
-               "title": "Running", "icon": "running", "beside": "5 km · 28 min", "more": "Running · 160 bpm", "detail": "5 km · 28 min · 160 bpm", "kcal": 410, "estimated": false,
+               "title": "Running", "icon": "running", "detail": "5 km · 28 min · 160 bpm", "kcal": 410, "estimated": false,
                "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": [],
  "summary": {"text": "A good day.", "totals": {"kcal_eaten": 470}, "confirmed_at": "2026-03-10T21:04:11Z"}}
@@ -328,9 +328,9 @@ check([0, 0.05, 0.2, 0.217, 0.5, 0.999].map { parts.slice(at: $0)?.name } == ["p
       && parts.ends.last == 1, "the slices around the ring, a tiny one among them")
 let ate = try AgentAPI.decoder.decode(CalorieParts.self, from: Data(#"{"whole": "eaten", "total": 200, "slices": [{"name": "fat", "kcal": 200, "pct": 100}]}"#.utf8))
 check(ate.spoken(ate.slices[0]) == "Fat, 200 kcal, 100% of calories eaten", "without a budget, or past it")
-check(eaten.food[0].beside == "two boiled eggs" && eaten.food[0].nutrients == ["Protein 12.6 g", "Fat 10.6 g", "Carbs 1.1 g", "Fiber 0 g"]
+check(eaten.food[0].nutrients.map { [$0.name, $0.value] } == [["Protein", "12.6 g"], ["Fat", "10.6 g"], ["Carbs", "1.1 g"], ["Fiber", "0 g"]]
       && eaten.food[0].spoken == "Breakfast, two boiled eggs, 155 kcal, Protein 12.6 g, Fat 10.6 g, Carbs 1.1 g, Fiber 0 g", "a food in the list")
-check(eaten.exercise[0].icon == "running" && eaten.exercise[0].beside == "5 km · 28 min" && eaten.exercise[0].nutrients.isEmpty
+check(eaten.exercise[0].icon == "running" && eaten.exercise[0].nutrients.isEmpty && eaten.energy.exercise == 410
       && eaten.exercise[0].spoken == "Running, 5 km · 28 min · 160 bpm, 410 kcal", "an exercise in the list")
 check(eaten.weight == .init(value: 82.4, unit: "kg") && eaten.summary?.text == "A good day.", "its weight and summary")
 
@@ -416,7 +416,7 @@ check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients == ["
 check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "a net has its sign")
 
 let usual = """
-{"low": -1730, "high": 0, "steps": [{"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "since Mar 7", "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
+{"low": -1730, "high": 0, "steps": [{"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "1730 a day since Mar 7", "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
  {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "two boiled eggs", "name": "two boiled eggs", "type": null, "kcal": 1306, "from": -1730, "to": -424},
  {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km", "name": "treadmill", "type": "running", "kcal": -399, "from": -424, "to": -823},
  {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "name": null, "type": null, "kcal": -823, "from": 0, "to": -823}]}
@@ -425,9 +425,9 @@ let stepped = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.re
 let steps = stepped.flow!.steps
 check(eaten.flow == nil && stepped.flow?.net?.kcal == -823 && stepped.flow?.columns.count == 3, "a day step by step, or none from a server that does not send it")
 check(steps.map(\.icon) == ["base", "breakfast", "running", nil], "the icons of its columns")
-check(steps.map(\.spoken) == ["Base burn, since Mar 7, \u{2212}1730 kcal", "Breakfast, two boiled eggs, +1306 kcal", "Running, 5 km, \u{2212}399 kcal", "Net, \u{2212}823 kcal"],
+check(steps.map(\.spoken) == ["Base burn, 1730 a day since Mar 7, \u{2212}1730 kcal", "Breakfast, two boiled eggs, +1306 kcal", "Running, 5 km, \u{2212}399 kcal", "Net, \u{2212}823 kcal"],
       "and what is read of each")
-check(tied("5 km · 28 min") == "5 km\u{A0}· 28 min", "no line begins with a dot")
+check(tied("5.2 km · 9.1 kg pack · hard") == "5.2\u{A0}km\u{A0}· 9.1\u{A0}kg pack\u{A0}· hard", "no line begins with a dot or a unit")
 func step(_ kcal: Double) -> Flow.Step {
     .init(kind: "exercise", title: "Other", icon: "other", detail: "garden work", kcal: kcal, from: 0, to: kcal)
 }
