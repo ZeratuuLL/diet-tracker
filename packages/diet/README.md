@@ -351,21 +351,21 @@ null `change`; `change` needs two points.
  "previous": "2026-12-14", "next": "2026-12-28", "empty": false, "counted": 6,
  "partial": "6 of 7 days counted: 1 without food.",
  "days": [{"date": "2026-12-21", "state": "counted"}],
- "net": {"value": -1283, "unit": "kcal", "days": 6, "note": "6 of 7 days"},
+ "net": {"value": -1283, "unit": "kcal", "days": 6, "note": null},
  "weight": {"value": 82.1, "unit": "kg", "date": "2026-12-27", "note": "82.1 kg on Dec 27",
             "change": {"value": -0.7, "since": "2026-12-20"}},
  "weight_line": {"unit": "kg", "low": 81.5, "high": 82.5,
                  "ticks": [{"value": 81.5, "label": "81.5"}, {"value": 82, "label": "82.0"}, {"value": 82.5, "label": "82.5"}],
                  "points": [null, null, {"value": 82.4, "label": "82.4 kg"}]},
- "calories": {"average": 1687, "pct": 86, "goal_days": 6, "high": 2173,
+ "calories": {"average": 1687, "pct": 86, "goal_days": 6, "high": 2113, "high_pct": 107, "share": "86% of budget", "no_goal": null,
               "headline": {"met": 5, "days": 6, "note": "5 of 6 days on goal"},
               "days": [{"date": "2026-12-23", "state": "counted", "net": 179, "budget": 1800, "note": null,
                         "burned": {"kcal": 1740, "parts": [{"type": "base", "title": "Base burn", "icon": "base",
                                                             "kcal": 1740, "detail": "Base burn, 1740 kcal"}]},
                         "eaten": {"kcal": 1919, "parts": [{"type": "lunch", "title": "Lunch", "icon": "lunch",
                                                            "kcal": 704, "detail": "Lunch, 704 kcal"}]},
-                        "goal": {"over": 119, "note": "119 over", "spoken": "119 kcal over",
-                                 "detail": "1919 of 1800 kcal"}}]},
+                        "goal": {"pct": 107, "note": "107%", "over": 119, "detail": "1919 of 1800 kcal · 119 over",
+                                 "spoken": "107% of budget, 1919 of 1800 kcal, 119 over"}}]},
  "no_goals": null,
  "trackers": [{"name": "protein_g", "title": "Protein", "unit": "g", "kind": "reach", "no_goal": null,
                "average": 100.9, "pct": 78, "pct_note": null, "goal": 130, "goal_days": 6, "high": 130, "high_pct": 100,
@@ -382,14 +382,17 @@ null `change`; `change` needs two points.
   first. A day's `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Sums,
   averages and shares of food are over the counted days, and the totals of `exercise` over every day before today.
   Today has its amounts so far, and a future day only the goals of the trackers.
-- `net.value` is null when `net.days` is 0; `note` then says why. `weight.value` and
+- `net.value` is null when `net.days` is 0. `net.note` is null when the net covers the days that `partial` speaks of,
+  the counted ones; else it says which it covers, or why there is none. `weight.value` and
   `weight_line` are null without a weigh-in, `change` also without an earlier one.
-- `calories` is for a card with two bars a day, and null when no day up to today has food or exercise. `burned` is the
+- `calories` is for a card with two views, of each day's parts and of its budget, and null when no day up to today has food or exercise. `burned` is the
   day's base burn, then each type of exercise, and null without a base burn. `eaten` is each type of food, and null
   without food. Their `parts` are in the order of the types and add up to `kcal`. `budget` is the day's with its
-  exercise, null without food or a calorie target. `goal`, for a counted day with a budget, says how far the day was
-  over it, 0 when it was not. `headline` counts these days, and is null without one. `high` is the largest `burned`,
-  `eaten` or `budget`. `average`, `pct` and `goal_days` are as in a tracker, for the chat.
+  exercise, null without food or a calorie target. `goal`, for a day with a budget, also for today, says how
+  the day stands against it; `over` is 0 when it was not over. `headline` and `share` are over the counted days among
+  these, never today, and null without one. `no_goal` is the words for a week in which no day has a calorie target, also
+  none without food, else null. `high` is the largest `burned` or `eaten`, and `high_pct` the largest `pct` of a day, at
+  least 100. `average`, `pct` and `goal_days` are as in a tracker.
 - `trackers` has `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food. An
   `amount` is null on a day without food, and 0 when the foods add up to 0. A `goal` is the target in force that day.
   `average` is null without a counted day. The week's `goal` is the average of those of the `goal_days` counted days

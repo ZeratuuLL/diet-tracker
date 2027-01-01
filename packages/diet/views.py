@@ -255,8 +255,8 @@ def week(document: dict, day: str, today: str) -> dict:
             "counted": sums["counted"], "partial": _partial(sums["counted"], [one["state"] for one in days]),
             "days": [{"date": one["date"], "state": one["state"]} for one in days],
             "net": {"value": sums["net"]["value"], "unit": "kcal", "days": sums["net"]["days"],
-                    "note": f"{sums['net']['days']} of 7 days" if sums["net"]["days"] else
-                    "No base burn on days with food" if sums["counted"] else "No finished day with food"},
+                    "note": None if sums["net"]["days"] == sums["counted"] else f"{sums['net']['days']} of 7 days" if sums["net"]["days"]
+                    else "No base burn on days with food"},
             **_week_weight(document, days, sums, monday == this_monday),
             "calories": _calories_card(days, sums) if any(one["food"] or one["exercise"] for one in days) else None,
             "no_goals": None if aimed else "No goals set, so there are no percentages to show. You can set one in chat.",
@@ -280,9 +280,9 @@ def _week_day(document: dict, date_: str, today: str) -> dict:
     against = {row["name"]: row for row in _targets(document, date_, totals)}
     items = {}
     for name in ("kcal", *_TRACKERS):
-        row = against.get(name, {"budget": None, "pct": None, "over": None})
+        row = against.get(name, {"budget": None, "pct": None, "left": None, "over": None})
         items[name] = {"amount": totals["kcal_eaten" if name == "kcal" else name] if food else None,
-                       "goal": row["budget"], **{key: row[key] if food else None for key in ("pct", "over")}}
+                       "goal": row["budget"], **{key: row[key] if food else None for key in ("pct", "left", "over")}}
     return {"date": date_, "state": "future" if future else "today" if date_ == today else "counted" if food else "empty",
             "food": food, "exercise": exercise, "weight": weight and {"date": date_, "value": weight["value"]}, "items": items,
             "resting": energy["resting"], "burned": None if future else energy["burned"], "net": energy["net"]}
@@ -319,7 +319,7 @@ def _week_weight(document: dict, days: list[dict], sums: dict, current: bool) ->
 
 
 def _calories_card(days: list[dict], sums: dict) -> dict:
-    """What was burned and eaten on each day of a week, in parts, and how the day stands against its budget."""
+    """What was burned and eaten on each day of a week, in parts, and how each day with food stands against its budget."""
     def parts(kind: str, records: list[dict]) -> list[dict]:
         return [part(kind, name, calc.summed(kind, some)["kcal"]) for name, some in _by_type(kind, records).items()]
 
@@ -327,20 +327,28 @@ def _calories_card(days: list[dict], sums: dict) -> dict:
         words = _title_and_icon(kind, type_)
         return {"type": type_, **words, "kcal": kcal, "detail": f"{words['title']}, {kcal} kcal"}
 
+    def goal(item: dict) -> dict:
+        rest = next((f"{item[key]} {key}" for key in ("over", "left") if item[key]), None)
+        of = f"{item['amount']} of {item['goal']} kcal"
+        return {"pct": item["pct"], "note": f"{item['pct']}%", "over": item["over"], "detail": f"{of} · {rest}" if rest else of,
+                "spoken": ", ".join([f"{item['pct']}% of budget", of, *([rest] if rest else [])])}
+
     def shown(one: dict) -> dict:
-        eaten, budget, over = (one["items"]["kcal"][key] for key in ("amount", "goal", "over"))
+        item = one["items"]["kcal"]
+        eaten = item["amount"]
         return {"date": one["date"], "state": one["state"], "net": one["net"],
-                "budget": None if eaten is None else budget,
+                "budget": None if eaten is None else item["goal"],
                 "note": "no food" if one["state"] == "empty" else None,
                 "burned": None if one["burned"] is None else {
                     "kcal": one["burned"], "parts": [part("steps", "base", one["resting"]), *parts("exercise", one["exercise"])]},
                 "eaten": None if eaten is None else {"kcal": eaten, "parts": parts("food", one["food"])},
-                "goal": None if over is None or one["state"] != "counted" else {
-                    "over": over, "note": f"{over} over" if over else None, "spoken": f"{over} kcal over" if over else "on goal",
-                    "detail": f"{eaten} of {budget} kcal"}}
+                "goal": None if item["pct"] is None else goal(item)}
 
     week, met = sums["items"]["kcal"], sums["calories"]["on_goal"]
-    return {**{key: week[key] for key in ("average", "pct", "goal_days")}, "high": sums["calories"]["high"],
+    return {**{key: week[key] for key in ("average", "pct", "goal_days", "high_pct")}, "high": sums["calories"]["high"],
+            "share": f"{week['pct']}% of budget" if week["goal_days"] else None,
+            "no_goal": None if any(one["items"]["kcal"]["goal"] is not None for one in days) else
+            "No calorie goal set. You can set one in chat.",
             "headline": {"met": met, "days": week["goal_days"], "note": f"{met} of {_days(week['goal_days'])} on goal"}
             if week["goal_days"] else None, "days": [shown(one) for one in days]}
 

@@ -11,6 +11,7 @@ from packages.diet import http, schema, views
 from packages.diet.tests.test_views import Views
 
 PROTEIN, FAT, CARBS, FIBER = range(4)   # the trackers
+NO_CALORIE_GOAL = "No calorie goal set. You can set one in chat."
 NO_GOALS = "No goals set, so there are no percentages to show. You can set one in chat."
 FOOD = ("date", "type", "kcal", "protein_g", "fat_g", "carbs_g", "fiber_g")
 EXERCISE = ("date", "type", "kcal", "minutes", "distance_km")
@@ -42,6 +43,11 @@ def card(part):
              day["goal"] and day["goal"]["over"]) for day in part["days"]]
 
 
+def goals(part):
+    """Each day of the Calories card against its budget: the percent and what a tap on it says."""
+    return [day["goal"] and (day["goal"]["note"], day["goal"]["detail"]) for day in part["days"]]
+
+
 def parts(bar):
     return [(part["type"], part["kcal"]) for part in bar["parts"]]
 
@@ -67,7 +73,7 @@ class Month(Views):
             "start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31", "title": "Last week",
             "previous": "2026-12-14", "next": "2026-12-28", "empty": False, "counted": 6,
             "partial": "6 of 7 days counted: 1 without food.",
-            "net": {"value": -1283, "unit": "kcal", "days": 6, "note": "6 of 7 days"},
+            "net": {"value": -1283, "unit": "kcal", "days": 6, "note": None},
             "weight": {"value": 82.1, "unit": "kg", "date": "2026-12-27", "note": "82.1 kg on Dec 27",
                        "change": {"value": -0.7, "since": "2026-12-20"}},
             "weight_line": {
@@ -110,16 +116,19 @@ class Month(Views):
                  {"type": "lunch", "title": "Lunch", "icon": "lunch", "kcal": 731, "detail": "Lunch, 731 kcal"},
                  {"type": "dinner", "title": "Dinner", "icon": "dinner", "kcal": 761, "detail": "Dinner, 761 kcal"},
                  {"type": "snack", "title": "Snack", "icon": "snack", "kcal": 109, "detail": "Snack, 109 kcal"}]},
-             "goal": {"over": 0, "note": None, "spoken": "on goal", "detail": "1852 of 2069 kcal"}},
+             "goal": {"pct": 90, "note": "90%", "over": 0, "detail": "1852 of 2069 kcal · 217 left",
+                      "spoken": "90% of budget, 1852 of 2069 kcal, 217 left"}},
             {"date": "2026-12-22", "state": "empty", "net": None, "budget": None, "note": "no food",
              "burned": {"kcal": 1740, "parts": [base]}, "eaten": None, "goal": None}])
         self.assertEqual(card(calories)[2:], [(1740, 1919, 179, 1800, 119), (1740, 1720, -20, 1800, 0), (2113, 1448, -665, 2173, 0),
                                               (2060, 1599, -461, 2120, 0), (1740, 1581, -159, 1800, 0)])
-        self.assertEqual(calories["days"][2]["goal"], {"over": 119, "note": "119 over", "spoken": "119 kcal over",
-                                                         "detail": "1919 of 1800 kcal"})
+        self.assertEqual(calories["days"][2]["goal"], {"pct": 107, "note": "107%", "over": 119, "detail": "1919 of 1800 kcal · 119 over",
+                                                         "spoken": "107% of budget, 1919 of 1800 kcal, 119 over"})
+        self.assertEqual([day and day[0] for day in goals(calories)], ["90%", None, "107%", "96%", "67%", "75%", "88%"])
         self.assertEqual(parts(calories["days"][3]["eaten"]), [("breakfast", 370), ("lunch", 551), ("dinner", 599), ("drink", 200)])
         del calories["days"]
-        self.assertEqual(calories, {"average": 1687, "pct": 86, "goal_days": 6, "high": 2173,
+        self.assertEqual(calories, {"average": 1687, "pct": 86, "goal_days": 6, "high": 2113, "high_pct": 107,
+                                    "share": "86% of budget", "no_goal": None,
                                     "headline": {"met": 5, "days": 6, "note": "5 of 6 days on goal"}})
 
     def test_each_day_is_as_day_shows_it(self):
@@ -142,14 +151,14 @@ class Month(Views):
     def test_the_current_week(self):
         week = self.week("2026-12-28")
         self.assertEqual((week["title"], week["next"], week["partial"], week["net"]["value"], week["net"]["note"]),
-                         ("This week", None, "3 of 7 days counted: today is still open, 3 to come.", -2229, "3 of 7 days"))
+                         ("This week", None, "3 of 7 days counted: today is still open, 3 to come.", -2229, None))
         self.assertEqual(week["weight"], {"value": 81.2, "unit": "kg", "date": "2026-12-30", "note": "now 81.2 kg",
                                           "change": {"value": -0.9, "since": "2026-12-27"}})
         self.assertEqual([tick["value"] for tick in week["weight_line"]["ticks"]], [81, 81.5, 82])
         self.assertEqual([point and point["value"] for point in week["weight_line"]["points"]], [None, 81.7, 81.2] + [None] * 4)
         calories = week["calories"]
-        self.assertEqual((calories["average"], calories["pct"], calories["high"], calories["headline"]["note"]),
-                         (1345, 62, 2202, "3 of 3 days on goal"))
+        self.assertEqual((calories["average"], calories["pct"], calories["high"], calories["high_pct"], calories["share"],
+                          calories["headline"]["note"]), (1345, 62, 2132, 100, "62% of budget", "3 of 3 days on goal"))
         self.assertEqual(card(calories), [(2003, 1454, -549, 2073, 0), (2132, 1275, -857, 2202, 0), (2129, 1306, -823, 2199, 0),
                                           (1730, None, None, None, None)] + [(None,) * 5] * 3)
         self.assertEqual(calories["days"][4], {"date": "2027-01-01", "state": "future", "net": None, "budget": None, "note": None,
@@ -167,7 +176,9 @@ class Month(Views):
         self.records.add_many("exercise", [exercise("2026-12-31", "walking", 200, 45, None)])
         after = self.week("2026-12-28")
         self.assertEqual(after["trackers"][CARBS]["days"][3], {"amount": 27, "goal": 180, "pct": 15, "detail": "15% · 27 of 180 g"})
-        self.assertEqual(card(after["calories"])[3], (1930, 2105, 175, 2000, None))   # over the budget, and yet no mark
+        self.assertEqual(card(after["calories"])[3], (1930, 2105, 175, 2000, 105))
+        self.assertEqual(goals(after["calories"])[3], ("105%", "2105 of 2000 kcal · 105 over"))
+        self.assertEqual(after["calories"].pop("high_pct"), week["calories"].pop("high_pct") + 5)
         for one in (week, after):
             for part in (one["calories"], *one["trackers"]):
                 part["days"].pop(3)
@@ -180,9 +191,9 @@ class Month(Views):
             ((-0.5, "2026-11-30"), (0, "2026-12-06"), (-0.5, "2026-12-13"), (-0.7, "2026-12-20"), (-0.9, "2026-12-27"))])
         first, second = weeks[:2]
         self.assertEqual((first["partial"], first["net"]["value"], first["net"]["note"], first["title"]),
-                         (None, -1398, "7 of 7 days", None))
+                         (None, -1398, None, None))
         self.assertEqual([tick["label"] for tick in first["weight_line"]["ticks"]], ["82.5", "83.0", "83.5", "84.0"])
-        self.assertEqual((second["weight"]["note"], second["net"]["note"]), ("83.3 kg on Dec 13", "6 of 7 days"))
+        self.assertEqual((second["weight"]["note"], second["net"]["note"]), ("83.3 kg on Dec 13", None))
         self.assertEqual([week["calories"]["headline"]["note"] for week in weeks[:3]],
                          ["6 of 7 days on goal", "6 of 6 days on goal", "7 of 7 days on goal"])
         self.assertEqual([day["date"] for day in first["calories"]["days"] if day["goal"]["over"] == 74], ["2026-12-05"])
@@ -215,7 +226,7 @@ class Month(Views):
         week = self.week()
         calories = week["calories"]
         self.assertEqual((week["net"]["value"], calories["average"], calories["pct"]), (-1163, 1765, 87))
-        self.assertEqual((calories["headline"]["note"], calories["days"][6]["goal"]["note"]), ("4 of 6 days on goal", "251 over"))
+        self.assertEqual((calories["headline"]["note"], goals(calories)[6]), ("4 of 6 days on goal", ("114%", "2051 of 1800 kcal · 251 over")))
         self.assertEqual(parts(calories["days"][6]["eaten"]),
                          [("breakfast", 363), ("lunch", 538), ("dinner", 680), ("sweets", 320), ("alcohol", 150)])
         self.assertEqual(parts(calories["days"][3]["burned"]), [("base", 1740), ("other", 350)])
@@ -251,8 +262,10 @@ class Month(Views):
                              ([None] * 7, None, 100, "No goal set"))
         self.assertEqual(week["no_goals"], NO_GOALS)
         calories = week["calories"]
-        self.assertEqual((calories["average"], calories["pct"], calories["goal_days"], calories["headline"], calories["high"]),
-                         (1687, None, 0, None, 2113))
+        self.assertEqual({key: value for key, value in calories.items() if key != "days"}, {
+            "average": 1687, "pct": None, "goal_days": 0, "high": 2113, "high_pct": 100, "share": None, "no_goal": NO_CALORIE_GOAL,
+            "headline": None})
+        self.assertEqual(goals(calories), [None] * 7)
         self.assertEqual(card(calories)[2], (1740, 1919, 179, None, None))
 
         self.records.set_targets("2026-11-30", {"kcal": 1800})   # the calorie budget is no goal of a tracker
@@ -276,7 +289,7 @@ class FewRecords(Views):
         week = self.week()
         self.assertEqual(week["weight"], {"value": 80, "unit": "kg", "date": "2026-03-11", "note": "first weigh-in", "change": None})
         self.assertEqual([tick["label"] for tick in week["weight_line"]["ticks"]], ["79.5", "80.0", "80.5"])
-        self.assertEqual((week["net"], week["empty"]), ({"value": None, "unit": "kcal", "days": 0, "note": "No finished day with food"}, False))
+        self.assertEqual((week["net"], week["empty"]), ({"value": None, "unit": "kcal", "days": 0, "note": None}, False))
         self.assertEqual((week["calories"], week["trackers"], week["food_types"]["rows"], week["exercise"]["rows"]), (None, [], [], []))
 
         self.eat("11", 450, 30, 15, 45, 4)
@@ -287,6 +300,12 @@ class FewRecords(Views):
                          ((None, 450, None, None, None), None, 450))
         self.assertEqual((week["counted"], week["food_types"]["rows"]), (0, []))
         self.assertEqual(week["partial"], "No day counted yet: 2 without food, today is still open, 4 to come.")
+
+        self.records.set_targets("2026-03-11", {"kcal": 400})   # only today has food: drawn, and not counted
+        calories = self.week()["calories"]
+        self.assertEqual(goals(calories), [None, None, ("113%", "450 of 400 kcal · 50 over")] + [None] * 4)
+        self.assertEqual([calories[key] for key in ("headline", "share", "no_goal", "pct", "goal_days", "high_pct")],
+                         [None, None, None, None, 0, 113])
 
         self.records.set_targets("2026-03-11", {"protein_g": 120})
         week = self.week()
@@ -306,10 +325,13 @@ class FewRecords(Views):
         self.assertEqual((week["calories"]["days"][1]["eaten"]["kcal"], parts(week["calories"]["days"][1]["eaten"])), (0, [("drink", 0)]))
         self.assertEqual(rows(week["food_types"]), [("Drink", 1, 0, None)])
         self.assertEqual(week["net"], {"value": None, "unit": "kcal", "days": 0, "note": "No base burn on days with food"})
-        self.records.set_targets("2026-03-10", {"fiber_g": 28})
+        self.records.set_targets("2026-03-10", {"fiber_g": 28, "kcal": 1800})
+        calories = self.week()["calories"]
+        self.assertEqual((goals(calories)[1], calories["headline"]["note"], calories["share"], calories["high_pct"]),
+                         (("0%", "0 of 1800 kcal · 1800 left"), "1 of 1 day on goal", "0% of budget", 100))
         self.assertEqual(self.week()["trackers"][FIBER]["days"][1]["detail"], "0% · 0 of 28 g")
         self.records.set_resting("2026-03-10", 1700)
-        self.assertEqual(self.week()["net"], {"value": -1700, "unit": "kcal", "days": 1, "note": "1 of 7 days"})
+        self.assertEqual(self.week()["net"], {"value": -1700, "unit": "kcal", "days": 1, "note": None})
 
     def test_a_base_burn_that_starts_after_the_first_food(self):
         self.eat("02", 1500)
@@ -337,6 +359,23 @@ class FewRecords(Views):
         calories = self.week("2026-03-02")["calories"]
         self.assertEqual((of_days(calories, "budget"), calories["pct"], calories["goal_days"], calories["headline"]),
                          ([2000] + [None] * 6, 50, 1, {"met": 1, "days": 1, "note": "1 of 1 day on goal"}))
+        self.assertEqual((goals(calories), calories["share"], calories["no_goal"]),
+                         ([("50%", "1000 of 2000 kcal · 1000 left")] + [None] * 6, "50% of budget", None))
+
+    def test_a_goal_that_starts_and_days_at_and_far_above_it(self):
+        for day, kcal in (("02", 1000), ("04", 1800), ("05", 1801), ("06", 9000)):
+            self.eat(day, kcal)
+        self.records.set_targets("2026-03-04", {"kcal": 1800})
+        calories = self.week("2026-03-02")["calories"]
+        self.assertEqual(goals(calories), [None, None, ("100%", "1800 of 1800 kcal"), ("100%", "1801 of 1800 kcal · 1 over"),
+                                           ("500%", "9000 of 1800 kcal · 7200 over"), None, None])
+        self.assertEqual(calories["days"][2]["goal"]["spoken"], "100% of budget, 1800 of 1800 kcal")
+        self.assertEqual((calories["headline"]["note"], calories["share"], calories["high_pct"], calories["high"]),
+                         ("1 of 3 days on goal", "233% of budget", 500, 9000))
+        self.records.delete_targets("2026-03-04", ["kcal"])
+        self.records.set_targets("2026-03-08", {"kcal": 1800})   # a goal, and no food on its only day
+        calories = self.week("2026-03-02")["calories"]
+        self.assertEqual((calories["no_goal"], calories["headline"], goals(calories)), (None, None, [None] * 7))
 
     def test_shares_add_up_and_equals_keep_the_order_of_the_types(self):
         for type_ in ("drink", "dinner", "breakfast"):

@@ -139,7 +139,7 @@ def week(days: list[dict], before: dict | None, food: dict[str, list[dict]], exe
     """Every figure of a week that is not one day's own.
 
     Each of the seven ``days`` has its ``state``, ``burned``, ``net``, ``weight`` (``date`` and shown ``value``) and,
-    in ``items``, the ``amount``, ``goal``, ``pct`` and ``over`` of calories and each nutrient; what it does not have
+    in ``items``, the ``amount``, ``goal``, ``pct``, ``left`` and ``over`` of calories and each nutrient; what it does not have
     is None. Only days that are ``counted`` are summed. ``before`` is the last weigh-in before the week. ``food``
     and ``exercise`` are the records that count, by type in the order of the types.
     """
@@ -158,10 +158,8 @@ def week(days: list[dict], before: dict | None, food: dict[str, list[dict]], exe
                        "high": max(item[key] or 0 for item in every for key in ("amount", "goal")) or 1,
                        "high_pct": max(100, *(item["pct"] or 0 for item in every))}
 
-    drawn = [day["burned"] or 0 for day in days]   # and, on a day with food, what was eaten and the budget
-    drawn += [item[key] or 0 for day in days for item in [day["items"]["kcal"]] if item["amount"] is not None
-              for key in ("amount", "goal")]
-    calories = {"on_goal": sum(day["items"]["kcal"]["over"] == 0 for day in counted), "high": max(drawn) or 1}
+    calories = {"on_goal": sum(day["items"]["kcal"]["over"] == 0 for day in counted),
+                "high": max(amount or 0 for day in days for amount in (day["burned"], day["items"]["kcal"]["amount"])) or 1}
 
     by_type = {kind: sorted(({"type": name, **summed(kind, records)} for name, records in types.items()),
                             key=lambda row: -row["kcal"]) for kind, types in (("food", food), ("exercise", exercise))}
