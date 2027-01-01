@@ -6,6 +6,7 @@ struct DashboardScreen: View {
     @State private var model: DashboardModel
     @State private var selected: String?  // a slice of the day's calories or a step of the day, until anything else is tapped
     @State private var boxHeight = 0.0
+    @State private var bottom = Double.infinity
     @Environment(\.scenePhase) private var phase
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
@@ -37,7 +38,13 @@ struct DashboardScreen: View {
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
                 }
-                .environment(\.page, page).environment(\.boxHeight, $boxHeight)
+                // Behind the page, and so without the part under the tab bar.
+                .background {
+                    GeometryReader { box in
+                        Color.clear.onChange(of: box.frame(in: .global).maxY, initial: true) { bottom = $1 }
+                    }
+                }
+                .environment(\.page, page).environment(\.pageBottom, bottom).environment(\.boxHeight, $boxHeight)
                 .onChange(of: selected) { boxHeight = 0 }
                 .simultaneousGesture(DragGesture().onChanged { _ in selected = nil }, including: selected == Trackers.notice ? .all : .subviews)
             }
@@ -122,6 +129,8 @@ struct DashboardScreen: View {
 extension EnvironmentValues {
     /// Scrolls the page.
     @Entry var page: ScrollViewProxy?
+    /// Where the part of the screen that shows the page ends.
+    @Entry var pageBottom = Double.infinity
     /// Of the chart's open detail. Its place would not do: that depends on the page, which depends on this.
     @Entry var boxHeight: Binding<Double> = .constant(0)
 }

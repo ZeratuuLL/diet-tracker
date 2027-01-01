@@ -61,6 +61,8 @@ struct WeekRecords: Decodable, Equatable {
             let note: String?  // in place of what was eaten
             let burned, eaten: Bar?
             let goal: Goal?
+
+            var details: [String] { ((burned?.parts ?? []) + (eaten?.parts ?? [])).map(\.detail) + (goal.map { [$0.detail] } ?? []) }
         }
 
         let high: Double
