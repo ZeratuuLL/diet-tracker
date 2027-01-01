@@ -148,11 +148,12 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and colors. The web page has the same; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
   that have no target. The app remembers on the phone whether it is open.
-- Week opens on the current one. The arrows go a week back or forward, up to the current one. An older week
-  without a name has its dates and a button back to this week.
+- Week opens on the current one, or on the week from which a day was opened. The arrows go a week back or
+  forward, up to the current one. An older week without a name has its dates and a button back to this week.
 - Its cards of days share one grid, a margin for the scale and seven equal columns (`Columns`), so a weekday stands
   at the same place in all. What a tap says stands beside the card's title in place of its figure, above the day it
-  belongs to, and covers no bar. When the title is out of sight, the page scrolls to it.
+  belongs to, and covers no bar. Where the longest has no room there, the figure is under the title from the start,
+  so that a tap moves nothing. When the title is out of sight, the page scrolls to it.
 - Weight is a line of its own color in Week too: no judgement. Days without a weigh-in have no point, and the line
   connects those beside them.
 - Calories has two bars a day on the scale of `high`: burned, and eaten by type. A tap takes the nearest part, because
@@ -160,7 +161,7 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   of the budget. An icon is left out where its part is too low or the goal's line runs through it.
 - One switch sets the nutrients to amounts or percentages of the goal, and the app remembers it on the phone. In a week
   without any goal it stays on amounts, and pressing the percentages shows the server's reason until the next tap or
-  scroll. A day without a goal has a gray bar, or a dash in place of a percentage.
+  scroll, under the switch, or above it where the page ends too soon. A day without a goal has a gray bar, or a dash in place of a percentage.
 - The web page has the same measures and colors for all of Week; change both.
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
   only for older builds and means something else.

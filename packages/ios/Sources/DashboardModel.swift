@@ -18,10 +18,17 @@ import SwiftUI
         case scans(ScanRecords)
     }
 
-    var page = Page.day
+    var page = Page.day {
+        didSet {
+            guard page != oldValue else { return }
+            if page == .week { chosenWeek = openedFrom }
+            openedFrom = nil
+        }
+    }
     private(set) var today = Day.today()
     private var chosen: Day?  // nil: today, also after midnight
     private var chosenWeek: Day?  // its Monday; nil: the one with today
+    private var openedFrom: Day?  // the chosen week with the day that was opened, until another view
     private var answers: [Request: Answer] = [:]
     private var problems: [Request: APIError] = [:]
     @ObservationIgnored private var reads = 0
@@ -56,11 +63,12 @@ import SwiftUI
         chosenWeek = next == today.monday ? nil : next
     }
 
-    func moveToToday() { (chosen, chosenWeek) = (nil, nil) }
+    func moveToToday() { (chosen, chosenWeek, openedFrom) = (nil, nil, nil) }
 
     func open(_ day: Day) {
         chosen = day == today ? nil : day
         page = .day
+        openedFrom = chosenWeek
     }
 
     func load() async {

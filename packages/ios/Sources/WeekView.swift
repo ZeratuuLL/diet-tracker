@@ -16,10 +16,10 @@ struct WeekPage: View {
             if let calories = week.calories { CaloriesCard(calories: calories, days: week.days, selected: $selected, open: open) }
             if !week.trackers.isEmpty { Trackers(week: week, selected: $selected) }
             if !week.foodTypes.rows.isEmpty {
-                Shares(title: "Food types", kind: "food", total: figure(week.foodTypes.kcal, "kcal"), rows: week.foodTypes.rows)
+                Shares(title: "Food", count: nil, kind: "food", total: figure(week.foodTypes.kcal, "kcal"), rows: week.foodTypes.rows)
             }
             if !week.exercise.rows.isEmpty {
-                Shares(title: "Exercise", kind: "exercise", total: "\(week.exercise.count) \(week.exercise.count == 1 ? "time" : "times") · \(figure(week.exercise.kcal, "kcal"))", rows: week.exercise.rows)
+                Shares(title: "Exercise", count: week.exercise.count, kind: "exercise", total: figure(week.exercise.kcal, "kcal"), rows: week.exercise.rows)
             }
         }
     }
@@ -141,10 +141,13 @@ private struct WeekPlot<Content: View>: View {
 }
 
 /// A card's name with its figure; what a tapped day says stands in the figure's place, above that day, so that it covers
-/// no day and no name.
+/// no day and no name. Where the longest has no room beside the name, the figure's place is a line of its own from the
+/// start, so that a tap moves nothing.
 private struct CardHead<Figure: View>: View {
     let title: String
+    let details: [String]  // all that a tap in this card can say
     let detail: (text: String, day: Int)?
+    let selected: String?  // tells two with the same text apart
     @ViewBuilder let figure: Figure  // one view, if only an empty text
     private let margin = Margin()
     @Environment(\.page) private var page
@@ -153,17 +156,20 @@ private struct CardHead<Figure: View>: View {
         Places(margin: margin.width, day: detail?.day) {
             Text(title).font(.headline)
             figure.opacity(detail == nil ? 1 : 0)
-            if let detail {
-                Text(detail.text).font(.footnote.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-                    .padding(.horizontal, 9).padding(.vertical, 3)
-                    .foregroundStyle(Color(.systemBackground))
-                    .background(Color(.label), in: RoundedRectangle(cornerRadius: 7))
-                    .accessibilityHidden(true)
-            }
+            box(details.max { $0.count < $1.count } ?? "").hidden()
+            if let detail { box(detail.text) }
         }
         .id("head of \(title)")
         // The box is seen also when only the lower part of the card was.
-        .onChange(of: detail?.text) { _, text in if text != nil { withAnimation { page?.scrollTo("head of \(title)") } } }
+        .onChange(of: detail == nil ? nil : selected) { _, chosen in if chosen != nil { withAnimation { page?.scrollTo("head of \(title)") } } }
+    }
+
+    private func box(_ text: String) -> some View {
+        Text(text).font(.footnote.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .foregroundStyle(Color(.systemBackground))
+            .background(Color(.label), in: RoundedRectangle(cornerRadius: 7))
+            .accessibilityHidden(true)
     }
 
     private struct Places: Layout {
@@ -172,13 +178,13 @@ private struct CardHead<Figure: View>: View {
         private let gap = 8.0
 
         private func stacked(_ width: CGFloat, _ views: Subviews) -> Bool {
-            views[0].sizeThatFits(.unspecified).width + gap + views[1].sizeThatFits(.unspecified).width > width
+            views[0].sizeThatFits(.unspecified).width + gap + views[1...2].map { $0.sizeThatFits(.unspecified).width }.max()! > width
         }
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
             let width = proposal.replacingUnspecifiedDimensions().width
-            let heights = subviews.prefix(2).map { $0.sizeThatFits(.init(width: width, height: nil)).height }
-            return CGSize(width: width, height: stacked(width, subviews) ? heights[0] + heights[1] : heights.max()!)
+            let heights = subviews.prefix(3).map { $0.sizeThatFits(.init(width: width, height: nil)).height }
+            return CGSize(width: width, height: stacked(width, subviews) ? heights[0] + max(heights[1], heights[2]) : heights[0...1].max()!)
         }
 
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -187,11 +193,12 @@ private struct CardHead<Figure: View>: View {
             subviews[0].place(at: bounds.origin, proposal: .init(width: bounds.width, height: nil))
             subviews[1].place(at: CGPoint(x: stacked ? bounds.minX : bounds.maxX, y: middle), anchor: stacked ? .leading : .trailing,
                               proposal: .init(width: bounds.width, height: nil))
-            guard subviews.count > 2, let day else { return }
+            subviews[2].place(at: bounds.origin, proposal: .zero)  // only for its size
+            guard subviews.count > 3, let day else { return }
             let left = bounds.minX + (stacked ? 0 : title.width + gap), room = bounds.maxX - left
-            let box = subviews[2].sizeThatFits(.init(width: room, height: nil))
+            let box = subviews[3].sizeThatFits(.init(width: room, height: nil))
             let x = bounds.minX + Columns(margin: margin, width: bounds.width).middle(day)
-            subviews[2].place(at: CGPoint(x: min(max(x - box.width / 2, left), bounds.maxX - box.width), y: middle), anchor: .leading,
+            subviews[3].place(at: CGPoint(x: min(max(x - box.width / 2, left), bounds.maxX - box.width), y: middle), anchor: .leading,
                               proposal: .init(box))
         }
     }
@@ -227,7 +234,7 @@ private struct WeightCard: View {
             if let line = week.weightLine {
                 let open = line.points.indices.first { selected == id($0) && line.points[$0] != nil }
                 VStack(alignment: .leading, spacing: 4) {
-                    CardHead(title: "Weigh-ins", detail: open.map { (line.points[$0]!.label, $0) }) { Text("") }
+                    CardHead(title: "Weigh-ins", details: line.points.compactMap { $0?.label }, detail: open.map { (line.points[$0]!.label, $0) }, selected: selected) { Text("") }
                         .accessibilityElement(children: .ignore).accessibilityLabel("Weigh-ins").accessibilityAddTraits(.isHeader)
                     WeekPlot(days: week.days, height: height) { columns in plot(line, columns, open) }
                 }
@@ -284,7 +291,7 @@ private struct CaloriesCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
-                CardHead(title: "Calories", detail: detail) {
+                CardHead(title: "Calories", details: calories.days.flatMap(\.details), detail: detail, selected: selected) {
                     Text(calories.headline?.note ?? "").font(.headline).lineLimit(1).minimumScaleFactor(0.6)
                 }
                 .accessibilityElement(children: .ignore)
@@ -465,6 +472,21 @@ struct Trackers: View {
     @Environment(\.dynamicTypeSize) private var textSize
     static let notice = "no goals"  // as what is selected
     private var notice: String { Self.notice }
+    @Environment(\.pageBottom) private var bottom
+
+    /// Under the whole of it, or above it where there is no room below.
+    private struct Beside: Layout {
+        let room: CGFloat
+        private let gap = 6.0
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let size = subviews[0].sizeThatFits(.init(width: bounds.width, height: nil)), below = gap + size.height <= room
+            subviews[0].place(at: CGPoint(x: bounds.maxX, y: below ? bounds.maxY + gap : bounds.minY - gap),
+                              anchor: below ? .topTrailing : .bottomTrailing, proposal: .init(size))
+        }
+    }
 
     var body: some View {
         let percent = wanted && week.noGoals == nil
@@ -478,9 +500,11 @@ struct Trackers: View {
                 }
                 .pickerStyle(.segmented)
             }
-            .overlay(alignment: .bottom) {
-                Color.clear.frame(height: 0).overlay(alignment: .topTrailing) {
-                    if selected == notice, let words = week.noGoals { explanation(words).offset(y: 6) }
+            .overlay {
+                if selected == notice, let words = week.noGoals {
+                    GeometryReader { box in
+                        Beside(room: bottom - box.frame(in: .global).maxY) { explanation(words) }
+                    }
                 }
             }
             .zIndex(1)
@@ -494,7 +518,7 @@ struct Trackers: View {
         AccessibilityNotification.Announcement(words).post()
     }
 
-    /// Over what is below the switch, so that nothing moves; until the next tap, or a few seconds.
+    /// Over what is beside the switch, so that nothing moves; until the next tap, or a few seconds.
     private func explanation(_ words: String) -> some View {
         Text(words).font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14).padding(.vertical, 10)
@@ -521,7 +545,7 @@ private struct TrackerCard: View {
         let headline = tracker.headline(percent: percent)
         Card {
             VStack(alignment: .leading, spacing: 4) {
-                CardHead(title: tracker.title, detail: open.map { (tracker.days[$0].detail, $0) }) {
+                CardHead(title: tracker.title, details: tracker.days.map(\.detail), detail: open.map { (tracker.days[$0].detail, $0) }, selected: selected) {
                     if without == nil {
                         Text("\(Text(headline.figure).font(.headline))\(Text(headline.rest).font(.subheadline).foregroundStyle(.secondary))")
                             .lineLimit(1).minimumScaleFactor(0.6)
@@ -580,6 +604,7 @@ private struct TrackerCard: View {
 /// Types with what they came to, in the server's order. A food type has its share of the whole, an exercise its detail.
 private struct Shares: View {
     let title: String
+    let count: Int?
     let kind: String  // as in `Color.disc`
     let total: String
     let rows: [WeekRecords.Share]
@@ -589,7 +614,7 @@ private struct Shares: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 0) {
-                let name = Text(title).accessibilityAddTraits(.isHeader), sum = Text(total).monospacedDigit()
+                let name = Text("\(title)\(Text(count.map { " \($0)×" } ?? "").font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary))").accessibilityLabel(([title] + (count.map { [times($0)] } ?? [])).joined(separator: ", ")).accessibilityAddTraits(.isHeader), sum = Text(total).monospacedDigit()
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline) { name; Spacer(); sum }
                     VStack(alignment: .leading, spacing: 2) { name; sum.minimumScaleFactor(0.6) }
@@ -604,16 +629,18 @@ private struct Shares: View {
         }
     }
 
+    private func times(_ count: Int) -> String { "\(count) \(count == 1 ? "time" : "times")" }
+
     private func row(_ row: WeekRecords.Share) -> some View {
         let circle = min(scaled, 48), large = textSize.isAccessibilitySize
-        let detail = row.detail.map { ["\(row.count) \(row.count == 1 ? "time" : "times")", $0].filter { !$0.isEmpty }.joined(separator: " · ") }
+        let detail = row.detail.flatMap { $0.isEmpty ? nil : $0 }
         let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 12))
         return HStack(spacing: 10) {
             TypeIcon(name: row.icon).foregroundStyle(Color.ink(kind)).frame(width: circle * 0.62, height: circle * 0.62)
                 .frame(width: circle, height: circle).background(Color.disc(kind), in: Circle())
             line {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title).fontWeight(.medium)
+                    Text("\(Text(row.title).fontWeight(.medium))\(Text(" \(row.count)×").foregroundStyle(.secondary))")
                     if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
                     if let pct = row.pct {
                         GeometryReader { box in
@@ -634,7 +661,7 @@ private struct Shares: View {
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([row.title] + (detail.map { [$0] } ?? []) + [figure(row.kcal, "kcal")] + (row.pct.map { [figure($0, "%")] } ?? [])).joined(separator: ", "))
+        .accessibilityLabel(([row.title, times(row.count)] + (detail.map { [$0] } ?? []) + [figure(row.kcal, "kcal")] + (row.pct.map { [figure($0, "%")] } ?? [])).joined(separator: ", "))
     }
 }
 
