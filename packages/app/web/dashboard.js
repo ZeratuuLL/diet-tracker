@@ -44,6 +44,7 @@ window.Dashboard = (() => {
   let barred = '';    // which view the bar above it names
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
+  let hush = null;    // takes the week's notice away at the next thing that is done
   let drawings = new Map();  // the symbols of icons.svg by name, once it is read
   let told = null;    // the button whose description shows; one at a time
   let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
@@ -84,6 +85,7 @@ window.Dashboard = (() => {
 
   // The budget's description moves down, within its card, where the top of the page would cut it off.
   function keepInView() {
+    told?.closest('.week-chart')?.place();
     if (!told?.matches('.donut-budget')) return;
     const words = told.querySelector('.description');
     words.style.translate = '';
@@ -93,6 +95,7 @@ window.Dashboard = (() => {
   }
 
   function tell(button, keep) {
+    if (button) hush?.();
     told?.classList.remove('open');
     button?.classList.add('open');
     told = button;
@@ -671,22 +674,29 @@ window.Dashboard = (() => {
 
   // A card with seven columns, the days from left to right, in the same places in every card of the
   // week. What a button in them has to say stands above them, over its day, and beside the title
-  // where the title is in that line.
+  // where the title is in that line. Where that is scrolled out of view, it stands under them. In a
+  // window too low for both, it covers the end of the chart that is away from the button.
   function weekCard({ title, headline, legend, testid, missing }, columns, back) {
     const name = el('h3', {}, title);
     const chart = el('div', { class: 'week-chart', role: 'group', 'aria-label': title },
       back && el('div', { class: 'week-back', 'aria-hidden': 'true' }, back), columns);
-    const place = ({ currentTarget: button }) => {
-      if (told !== button) return;
-      const words = button.querySelector('.description');
-      const [frame, head, own, day] = [chart, name, words, button.closest('.week-column')].map((node) => node.getBoundingClientRect());
-      const least = head.bottom > own.top && head.right > frame.left ? head.right + 8 - frame.left : 0;
+    chart.place = () => {
+      const words = told.querySelector('.description');
+      const box = (node) => node.getBoundingClientRect();
+      words.classList.remove('under');
+      words.style.translate = '';
+      const [area, frame, head, at, day] = [page.body, chart, name, told, told.closest('.week-column')].map(box);
+      let own = box(words);
+      const beside = own.top >= area.top && head.bottom > own.top && head.right > frame.left;
+      if (own.top < area.top) {
+        words.classList.add('under');
+        own = box(words);
+        const upper = at.top + at.bottom < area.top + area.bottom;
+        if (own.bottom > area.bottom) words.style.translate = `0 ${(upper ? area.bottom - 4 - own.height : area.top + 4) - own.top}px`;
+      }
       const left = day.left + day.width / 2 - own.width / 2 - frame.left;
-      words.style.left = `${Math.max(least, Math.min(left, frame.width - own.width))}px`;
+      words.style.left = `${Math.max(beside ? head.right + 8 - frame.left : 0, Math.min(left, frame.width - own.width))}px`;
     };
-    for (const words of chart.querySelectorAll('.description')) {
-      for (const event of ['pointerenter', 'focus', 'click']) words.parentNode.addEventListener(event, place);
-    }
     chart.redraw = () => { if (chart.contains(told)) tell(null, false); };  // the words would keep their old place
     resizes.observe(chart);
     return el('section', { class: 'card week-card', testid }, el('div', { class: 'week-head' }, name, headline),
@@ -808,8 +818,8 @@ window.Dashboard = (() => {
     }, columns, last && tick(percent ? '100%' : last.goal, level(last)));
   }
 
-  // One switch for all. Without any goal it says so for a while and stays on the amounts; what was
-  // chosen before is kept for the weeks with one.
+  // One switch for all. Without any goal it says so, until the next thing that is done or for a
+  // while, and stays on the amounts; what was chosen before is kept for the weeks with one.
   function weekTrackers({ trackers: all, days, no_goals: noGoals }) {
     if (!all.length) return null;
     const list = el('div', { class: 'trackers' });
@@ -820,10 +830,10 @@ window.Dashboard = (() => {
       notice.textContent = words;
       if (words) timer = setTimeout(say, 7000, '');
     };
+    hush = () => { if (notice.textContent) say(''); };
     const choices = [['amount', 'Amount'], ['percent', '% of goal']].map(([choice, label]) => el('button', {
       type: 'button', 'data-view': choice, testid: `dash-view-${choice}`, onclick: () => {
         if (choice === 'percent' && noGoals) { say(noGoals); return; }
-        say('');
         remember(TRACKERS_KEY, choice);
         draw(choice);
       } }, label));
@@ -837,9 +847,9 @@ window.Dashboard = (() => {
   }
 
   // The types of a week's food or exercise, the largest first, as the server orders them.
-  function typesCard(name, title, { rows, kcal }) {
+  function typesCard(name, title, { rows, count: all, kcal }) {
     return rows.length > 0 && el('section', { class: `card types ${name}`, testid: `dash-week-${name}` },
-      el('div', { class: 'types-head' }, el('h3', {}, title), amount(kcal, 'kcal')),
+      el('div', { class: 'types-head' }, el('h3', {}, title, all && el('span', { class: 'unit' }, ` ${all}\u00d7`)), amount(kcal, 'kcal')),
       el('ul', { class: 'items' }, rows.map(({ type, title: word, icon, count, kcal: sum, pct, detail }) => {
         const share = pct > 0 && el('span', { class: 'type-share', 'aria-hidden': 'true' }, el('span', {}));
         if (share) share.firstChild.style.width = `${pct}%`;
@@ -1005,7 +1015,7 @@ window.Dashboard = (() => {
         readDrawings()]);
       if (token !== latest) return;
       resizes.disconnect();
-      unpick = null;
+      unpick = hush = null;
       if (tab === 'week') drawBar(date, data.title);
       nodes = { day: drawDay, week: drawWeek, month: drawMonth, scans: drawScans }[tab](data);
     } catch (error) {
@@ -1042,11 +1052,15 @@ window.Dashboard = (() => {
 
   // On the way down: Safari on iPhone sends no click for what cannot be clicked.
   const letGo = ({ target }) => {
+    hush?.();
     if (!target.closest('[data-slice]')) unpick?.();
     if (!told?.contains(target)) tell(null, false);
   };
 
-  const escape = ({ key }) => { if (key === 'Escape') tell(null, false); };
+  const escape = ({ key }) => {
+    hush?.();
+    if (key === 'Escape') tell(null, false);
+  };
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 
@@ -1075,7 +1089,7 @@ window.Dashboard = (() => {
     page = { container, tabs, steps, range, title, sub, today: back, failure, notice, content, body };
     container.replaceChildren(
       el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), range), body);
-    body.addEventListener('scroll', keepInView);
+    body.addEventListener('scroll', () => { hush?.(); keepInView(); });
     document.addEventListener('visibilitychange', comeBack);
     document.addEventListener('pointerdown', letGo);
     document.addEventListener('keydown', escape);
@@ -1093,7 +1107,7 @@ window.Dashboard = (() => {
     page = null;
     view.date = null;  // it opens on today the next time, in the same view
     drawn = barred = '';
-    unpick = null;
+    unpick = hush = null;
   }
 
   return { show, hide };
