@@ -5,10 +5,12 @@
 "parameter", "message"}`` or ``{"status": "error", "error", "message"}``. The chat
 service counts only these as a tool's own answer.
 """
+import math
 from pathlib import Path
 
-from . import dates, views
-from .store import EXERCISE_TYPES, KINDS, MASSES, TARGETS, CloseRefused, Invalid, NotFound, Records
+from . import calc, dates, schema, views
+from .schema import KINDS, MASSES, TARGETS, Invalid
+from .store import CloseRefused, NotFound, Records, Unusable
 
 _DAY = {
     "date": {"type": "string", "description": "Calendar date, YYYY-MM-DD, when the person named one. Not together with days_ago."},
@@ -16,67 +18,83 @@ _DAY = {
                  "description": "Days before today: 1 is yesterday. With neither date nor days_ago the day is today."},
 }
 _TIME = {"type": "string", "description": "24-hour clock time, HH:MM, only when the person stated one."}
-_UNIT = {"type": "string", "enum": ["kg", "lb"], "description": "The unit the person used."}
 
 
 def _object(properties: dict, required: list[str]) -> dict:
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
 
 
-def _grams(what: str) -> dict:
-    return {"type": "number", "minimum": 0, "description": f"{what} in grams, for the whole quantity eaten."}
+def _types(kind: str) -> str:
+    return "\n".join(f"- {entry['id']}: {entry['covers']}" for entry in schema.TYPES[kind])
 
 
-_FOOD = {
-    "name": {"type": "string", "description": "The food in the person's own words and language, with its quantity."},
-    "kcal": {"type": "number", "minimum": 0, "description": "Calories (kcal) for the whole quantity eaten."},
-    "protein_g": _grams("Protein"), "fat_g": _grams("Fat"), "carbs_g": _grams("Carbohydrates"),
-    "fiber_g": _grams("Fiber"),
-    "estimated": {"type": "boolean", "description": "False only when every number came from the person, else true."},
-}
-_LENGTH = {   # of an exercise
-    "minutes": {"type": "number", "description": "How long it took, in minutes, only when the person said so. "
-                                                 "It is saved as a whole number."},
-    "distance": {"type": "number", "description": "How far, as stated and only when stated in km or miles. It is "
-                                                  "saved with up to two decimals. Together with distance_unit."},
-    "distance_unit": {"type": "string", "enum": ["km", "mi"], "description": "The unit the person used for distance."},
-}
-_EXERCISE = {
-    "name": {"type": "string", "description": "The exercise in the person's own words and language, with the "
-                                              "distance and duration they gave."},
-    "kcal": {"type": "number", "minimum": 0, "description": "Calories (kcal) burned by the whole exercise."},
-    "estimated": {"type": "boolean", "description": "False only when the person stated the calories, else true."},
-    "type": {"type": "string", "enum": list(EXERCISE_TYPES),
-             "description": "What kind of exercise it is. " + "; ".join(
-                 f"{name}: {what}" for name, what in EXERCISE_TYPES.items() if what) + "."},
-}
-_WEIGHT = {"value": {"type": "number", "description": "The body weight, exactly as stated."}, "unit": _UNIT}
-_SCAN = {
-    "method": {"type": "string", "description": "The kind of scan as the person named it, such as DEXA."},
-    "unit": {**_UNIT, "description": "The unit of every mass of this scan. Required with a mass."},
-    "body_fat_pct": {"type": "number", "description": "Body fat in percent."},
-    **{field: {"type": "number", "description": f"{field.replace('_', ' ').capitalize()}, in unit."} for field in MASSES},
-    "note": {"type": "string", "description": "Other figures of the scan that have no field here."},
-}
+def _input(kind: str, descriptions: dict[str, str]) -> dict:
+    """The saved fields of a kind as a tool takes them, in the order of ``descriptions``. An amount that
+    is taken in several units has its unit beside it and no range."""
+    taken = {name: (field, units) for field, (name, units) in schema.TAKEN.items()} if kind == "exercise" else {}
+    properties = {}
+    for name, description in descriptions.items():
+        field, units = taken.get(name, (name, ()))
+        form = {"type": "number"} if units else schema.RECORDS[kind][field].json()
+        properties[name] = {**form, "description": description}
+        if units:
+            properties[f"{name}_unit"] = {"type": "string", "enum": list(units),
+                                          "description": f"The unit the person used. Only together with {name}."}
+    return properties
 
 
-def _nullable(schema: dict) -> dict:
-    options = {"enum": [*schema["enum"], None]} if "enum" in schema else {}
-    return {**schema, **options, "type": [schema["type"], "null"]}
+_STATED = "only when the person stated it"
+_FOOD = _input("food", {
+    "name": "What was eaten or drunk, in the person's own words and language, with the quantities they gave.",
+    "type": "Which of these it is; always choose one, from the words and the time, without asking:\n" + _types("food"),
+    "kcal": "Calories (kcal) for the whole quantity eaten.",
+    **{field: f"{what} in grams, for the whole quantity eaten." for field, what in (
+        ("protein_g", "Protein"), ("fat_g", "Fat"), ("carbs_g", "Carbohydrates"), ("fiber_g", "Fiber"))},
+    "estimated": "False only when every number came from the person, else true."})
+_EXERCISE = _input("exercise", {
+    "type": "Which of these it is; always choose one, without asking:\n" + _types("exercise"),
+    "kcal": "Calories (kcal) burned by the whole exercise.",
+    "estimated": "False only when the person stated the calories, else true.",
+    "note": "The person's own words that no other field holds, such as treadmill. Required when type is other: what it was.",
+    "minutes": f"How long it took, in minutes, {_STATED}. It is saved as a whole number.",
+    "distance": f"How far, as stated and {_STATED}. It is saved in kilometres.",
+    "steps": f"Number of steps, {_STATED}.",
+    "incline": f"Incline in percent, {_STATED}.",
+    "elevation_gain": f"Metres or feet climbed, {_STATED}. It is saved in metres.",
+    "pack_weight": f"Weight of the pack carried, {_STATED}. It is saved in kilograms.",
+    "intensity": f"How hard it was, {_STATED}.",
+    "avg_heart_rate": f"Average heart rate in beats per minute, {_STATED}."})
+_EXERCISE_REQUIRED = ("type", "kcal", "estimated")
+_WEIGHT = _input("weight", {"value": "The body weight, exactly as stated.", "unit": "The unit the person used."})
+_SCAN = _input("scan", {
+    "method": "The kind of scan as the person named it, such as DEXA.",
+    "unit": "The unit of every mass of this scan. Required with a mass.",
+    "body_fat_pct": "Body fat in percent.",
+    **{field: f"{field.replace('_', ' ').capitalize()}, in unit." for field in MASSES},
+    "note": "Other figures of the scan that have no field here."})
+
+
+def _nullable(form: dict) -> dict:
+    options = {"enum": [*form["enum"], None]} if "enum" in form else {}
+    return {**form, **options, "type": [form["type"], "null"]}
 
 
 # Any field of any kind; the store refuses one that the record's kind does not have.
 _CHANGES = _object({
     **_DAY, "time": _nullable(_TIME),
-    "name": {"type": "string", "description": "Food or exercise: the corrected name, with its quantity."},
-    "kcal": {"type": "number", "minimum": 0, "description": "Food or exercise: calories eaten or burned."},
-    **{field: _FOOD[field] for field in ("protein_g", "fat_g", "carbs_g", "fiber_g", "estimated")},
-    "type": _EXERCISE["type"], **{field: _nullable(schema) for field, schema in _LENGTH.items()},
-    **_WEIGHT, **{field: _nullable(schema) for field, schema in _SCAN.items() if field != "unit"},
+    "name": {"type": "string", "description": "Food: the corrected name, with its quantities."},
+    "type": {"type": "string", "enum": list(dict.fromkeys(entry["id"] for kind in ("food", "exercise") for entry in schema.TYPES[kind])),
+             "description": f"Food is one of:\n{_types('food')}\nExercise is one of:\n{_types('exercise')}"},
+    "kcal": {**_FOOD["kcal"], "description": "Food or exercise: calories eaten or burned."},
+    **{field: _FOOD[field] for field in (*calc.NUTRIENTS, "estimated")},
+    **{field: _nullable(form) for field, form in _EXERCISE.items() if field not in _EXERCISE_REQUIRED},
+    **_WEIGHT, **{field: _nullable(form) for field, form in _SCAN.items() if field != "unit"},
+    "note": {"type": ["string", "null"], "description": "Exercise: the person's own words. Scan: other figures of it."},
 }, [])
-_CHANGES["description"] = ("Only the fields to change, with their new values. When the quantity changes, give the new "
-                           "name and every number that follows from it. Null clears an exercise's minutes or its "
-                           "distance with the unit, and a scan's measure, method or note.")
+_CHANGES["description"] = ("Only the fields to change, with their new values; type alone moves an entry to another type and "
+                           "keeps everything else. When the quantity changes, give every number that follows from it. Null "
+                           "clears what may be empty: an exercise's amounts, intensity, heart rate and note, and a scan's "
+                           "measure, method or note.")
 
 _TARGET_NAMES = {"kcal": "calories (kcal)", "protein_g": "protein in grams", "fat_g": "fat in grams",
                  "carbs_g": "carbohydrates in grams", "fiber_g": "fiber in grams"}
@@ -99,14 +117,15 @@ def _tool(name: str, label: str, description: str, properties: dict, required: t
 
 DEFINITIONS: list[dict] = [
     _tool("log_food", "Log food",
-          f"Save what the person ate or drank on one day, one item per food. Returns the saved records. {_CLOSE_OPEN}",
+          f"Save what the person ate or drank on one day. What was eaten together as one meal or snack is one item; each "
+          f"sweet, each drink and each alcoholic drink is an item of its own. Returns the saved records. {_CLOSE_OPEN}",
           {"items": {"type": "array", "minItems": 1, "maxItems": 20, "items": _object(_FOOD, list(_FOOD))},
            **_DAY, "time": _TIME}, ("items",)),
     _tool("log_exercise", "Log exercise",
           "Save one exercise with the calories it burned. An estimate that depends on body weight uses "
           "get_latest_weight; when that has none, ask the person for their weight before calling this. "
           f"Returns the saved record. {_CLOSE_OPEN}",
-          {**_EXERCISE, **_LENGTH, **_DAY, "time": _TIME}, tuple(_EXERCISE)),
+          {**_EXERCISE, **_DAY, "time": _TIME}, _EXERCISE_REQUIRED),
     _tool("log_weight", "Log weight",
           f"Save one weigh-in, as stated. Returns the saved record. {_CLOSE_OPEN}",
           {**_WEIGHT, **_DAY, "time": _TIME}, tuple(_WEIGHT)),
@@ -126,8 +145,8 @@ DEFINITIONS: list[dict] = [
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_burned is exercise "
           "alone), energy: the base burn in force and since when, exercise, burned (the total of both) and net "
           "(calories eaten minus that total), calories: what the calorie budget, or without one or past it the "
-          "calories eaten, is made up of (other is what the grams of protein, fat and carbs do not explain, left is unused), the saved day summary "
-          "if there is one and, in targets, what was eaten of that day's calorie budget, which exercise adds to, "
+          "calories eaten, is made up of (other is what the grams of protein, fat and carbs do not explain, such as alcohol, "
+          "left is unused), the saved day summary if there is one and, in targets, what was eaten of that day's calorie budget, which exercise adds to, "
           "and of each target, with the percentage and what is left or over. target_starts gives the start day of the "
           "entry in force for each of the five, also when it says none, and null where there is no entry.",
           _DAY, read_only=True),
@@ -237,7 +256,27 @@ def _when(arguments: dict, zone: str | None) -> dict:
 
 def _written(records: Records, data: dict, *days: str) -> dict:
     """The answer of a write that changed what a recap of ``days`` shows; it says when one is open."""
-    return {**data, "close_open": True} if any(records.close_open(day) for day in days) else data
+    return {**data, "close_open": True} if any(day in records.written["closes"] for day in days) else data
+
+
+def _fields(arguments: dict) -> dict:
+    """What a tool was given for one record, without the request's ``days_ago``, which ``_when`` and ``_day`` read."""
+    return {name: value for name, value in arguments.items() if name != "days_ago"}
+
+
+def _metric(arguments: dict) -> dict:
+    """The arguments with each amount of ``schema.TAKEN`` under its saved name and in its saved unit."""
+    saved = dict(arguments)
+    for field, (name, units) in schema.TAKEN.items():
+        given, value, unit = name in saved, saved.pop(name, None), saved.pop(f"{name}_unit", None)
+        if units and (unit not in units if value is not None else unit is not None):
+            raise Invalid(f"{name}_unit", f"{name}_unit must be {', '.join(units[:-1])} or {units[-1]}, and goes with {name}.")
+        if given:
+            definition = schema.RECORDS["exercise"][field]
+            if units and type(value) in (int, float) and math.isfinite(value):
+                value = calc.converted(value, unit, definition.unit)
+            saved[field] = definition.given(name, value)
+    return saved
 
 
 def _log_food(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -254,23 +293,25 @@ def _log_food(arguments: dict, records: Records, zone: str | None, turn: str) ->
 def _log_one(kind: str):
     def run(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
         when = _when(arguments, zone)
-        return _written(records, {"saved": records.add_many(kind, [{**arguments, **when}])}, when["date"])
+        saved = records.add_many(kind, [{**_metric(_fields(arguments)), **when}])
+        return _written(records, {"saved": saved}, when["date"])
     return run
 
 
 def _log_scan(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"saved": records.add_many("scan", [{**arguments, "date": _day(arguments, zone)}])}
+    return {"saved": records.add_many("scan", [{**_fields(arguments), "date": _day(arguments, zone)}])}
 
 
 def _update_record(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    changes = dict(arguments["changes"])
+    changes = arguments["changes"]
     document = records.read()
     before = [r["date"] for kind in KINDS for r in document[kind] if r["id"] == arguments["id"]]
     try:
+        if "type" in changes and changes["type"] is None:
+            raise Invalid("type", "A record's type cannot be removed; give another one.")
         if "days_ago" in changes:
-            changes["date"] = _day(changes, zone)
-            del changes["days_ago"]
-        updated = records.change(arguments["id"], changes)
+            changes = {**_fields(changes), "date": _day(changes, zone)}
+        updated = records.change(arguments["id"], _metric(changes))
     except Invalid as error:
         if error.parameter != "changes":
             error.parameter = f"changes.{error.parameter}"
@@ -284,16 +325,15 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
     return _written(records, {"deleted": deleted}, *([] if deleted["kind"] == "scan" else [deleted["date"]]))
 
 
-def _day_view(records: Records, day: str) -> dict:
+def _day_view(document: dict, day: str) -> dict:
     """The dashboard's day without what only older apps read, and since when its budget and targets hold.
     ``calories`` says what ``split`` does."""
-    document = records.read()
     shown = {key: value for key, value in views.day(document, day).items() if key != "split"}
     return {**views.without_old_net(shown), "target_starts": views.target_starts(document, day)}
 
 
 def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return _day_view(records, _day(arguments, zone))
+    return _day_view(records.read(), _day(arguments, zone))
 
 
 def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -331,7 +371,7 @@ def _delete_resting_burn(arguments: dict, records: Records, zone: str | None, tu
 def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     day = _day(arguments, zone)
     records.open_close(day, turn)
-    return {**_day_view(records, day), "close": "open"}
+    return {**_day_view(records.written, day), "close": "open"}
 
 
 def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -356,6 +396,8 @@ def call(name: str, arguments: dict, *, home: Path, zone: str | None, turn: str)
     except Invalid as error:
         return {"status": "rejected", "error": "invalid_parameter",
                 "parameter": error.parameter, "message": error.message}
+    except Unusable as error:
+        return {"status": "error", "error": error.code, "message": error.message}
     except NotFound:
         return {"status": "error", "error": "not_found",
                 "message": f"No record has the id {arguments['id']}. Find it with get_day or get_scans."}

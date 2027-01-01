@@ -10,27 +10,28 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from packages.diet import dates
-from packages.diet.store import KINDS, Records
+from packages.diet.schema import KINDS
+from packages.diet.store import Records
 
 
-def _food(day: str, time: str | None, name: str, kcal: float, protein: float, fat: float, carbs: float, fiber: float,
+def _food(day: str, time: str | None, type_: str, name: str, kcal: float, protein: float, fat: float, carbs: float, fiber: float,
           estimated: bool = True) -> dict:
-    return {"date": day, "time": time, "name": name, "kcal": kcal, "protein_g": protein, "fat_g": fat,
+    return {"date": day, "time": time, "name": name, "type": type_, "kcal": kcal, "protein_g": protein, "fat_g": fat,
             "carbs_g": carbs, "fiber_g": fiber, "estimated": estimated}
 
 
 def write(records: Records, today: date) -> None:
     def day(back: int) -> str:
         return (today - timedelta(days=back)).isoformat()
-    records.add_many("food", [_food(day(0), "08:10", "two boiled eggs", 155, 12.6, 10.6, 1.1, 0),
-                              _food(day(0), "08:10", "a banana", 105, 1.3, 0.4, 27, 3.1),
-                              _food(day(0), "15:30", "a protein bar", 210, 20, 7, 22, 5, estimated=False),
-                              _food(day(1), None, "a bowl of beef noodles", 650, 35, 20, 80, 4)])
+    records.add_many("food", [_food(day(0), "08:10", "breakfast", "two boiled eggs", 155, 12.6, 10.6, 1.1, 0),
+                              _food(day(0), "08:10", "breakfast", "a banana", 105, 1.3, 0.4, 27, 3.1),
+                              _food(day(0), "15:30", "snack", "a protein bar", 210, 20, 7, 22, 5, estimated=False),
+                              _food(day(1), None, "lunch", "a bowl of beef noodles", 650, 35, 20, 80, 4)])
     records.add_many("exercise", [
-        {"date": day(0), "time": "07:00", "name": "5 km run in 30 minutes", "kcal": 410, "estimated": True,
-         "type": "running", "minutes": 30, "distance": 5, "distance_unit": "km"},
-        {"date": day(1), "time": None, "name": "40 minutes of yoga", "kcal": 140, "estimated": True,
-         "type": "yoga", "minutes": 40}])
+        {"date": day(0), "time": "07:00", "type": "running", "minutes": 30, "distance_km": 5,
+         "note": "treadmill", "kcal": 410, "estimated": True},
+        {"date": day(1), "time": None, "type": "other", "minutes": 40, "note": "yoga", "kcal": 140,
+         "estimated": True}])
     records.add_many("weight", [{"date": day(0), "time": "07:30", "value": 82.4, "unit": "kg"},
                                 {"date": day(1), "time": "07:30", "value": 82.9, "unit": "kg"}])
     records.add_many("scan", [

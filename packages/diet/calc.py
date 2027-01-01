@@ -5,9 +5,11 @@ binary floats. Results are plain JSON numbers; a whole one has no decimal point.
 """
 from decimal import ROUND_HALF_UP, Decimal
 
-WHOLE, TENTH, HUNDREDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01")
+WHOLE, TENTH, HUNDREDTH, THOUSANDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01"), Decimal("0.001")
 NUTRIENTS = ("protein_g", "fat_g", "carbs_g", "fiber_g")
-KG_PER_LB = Decimal("0.45359237")
+# Each unit of length in metres and of mass in kilograms.
+_UNITS = {"m": Decimal(1), "km": Decimal(1000), "mi": Decimal("1609.344"), "yd": Decimal("0.9144"), "ft": Decimal("0.3048"),
+          "kg": Decimal(1), "lb": Decimal("0.45359237")}
 # Calories per gram. Fiber is reported in grams only.
 _KCAL_PER_GRAM = {"protein": 4, "fat": 9, "carbs": 4}
 _EXPLAINED = Decimal("0.95")   # of the calories eaten; what is missing above it is rounding on labels
@@ -63,26 +65,27 @@ def net_average(nets: list[int | None]) -> dict:
 
 
 def split(sums: dict) -> dict | None:
-    """Each nutrient's whole percent of the calories in protein, fat and carbs, and its part of
-    the calories eaten; None without any. The parts are whole and add up to ``kcal_eaten``."""
+    """Each nutrient's whole percent of the calories in protein, fat and carbs; None without any."""
     kcal = _kcal_of_grams(sums)
     whole = sum(kcal.values())
-    if not whole:
-        return None
-    return {**{f"{name}_pct": rounded(100 * part / whole, WHOLE) for name, part in kcal.items()},
-            **{f"{name}_kcal": part for name, part in _shares(sums["kcal_eaten"], kcal).items()}}
+    return {f"{name}_pct": rounded(100 * part / whole, WHOLE) for name, part in kcal.items()} if whole else None
 
 
-def calories(sums: dict, budget: int | None) -> dict:
+def calories(sums: dict, budget: int | None, alcohol: list[dict]) -> dict:
     """What the day's calorie budget, or the calories eaten when it is None or passed, is made up of.
 
-    ``total`` is in whole ``slices`` without empty ones. Protein, fat and carbs share the calories
-    eaten when their grams explain nearly all of them or more; else the rest is ``other``.
+    ``total`` is in whole ``slices`` without empty ones. What the records in ``alcohol`` have beyond
+    their own protein, fat and carbs is ``other``. Of the calories left, protein, fat and carbs share
+    all when their grams explain nearly all of them or more; else what is missing is ``other`` too.
     """
     eaten, kcal = sums["kcal_eaten"], _kcal_of_grams(sums)
     explained = sum(kcal.values())
-    if explained < eaten * _EXPLAINED:
+    beyond = sum((max(_exact(record["kcal"]) - sum(_kcal_of_grams(record).values()), Decimal(0)) for record in alcohol), Decimal(0))
+    rest = eaten - beyond
+    if explained < rest * _EXPLAINED or not explained:
         kcal["other"] = eaten - explained
+    else:   # the three share ``rest``; both sides times ``explained``, so that nothing is divided
+        kcal = {**{name: part * rest for name, part in kcal.items()}, "other": beyond * explained}
     within = budget is not None and eaten <= budget
     total = budget if within else eaten
     parts = _shares(eaten, kcal) if eaten else {}
@@ -126,12 +129,14 @@ def averages(sums: dict, days: int) -> dict | None:
             **{field: rounded(_exact(sums[field]) / days, TENTH) for field in NUTRIENTS}}
 
 
+def converted(value: int | float, unit: str, into: str) -> Decimal:
+    """A length or a mass in another unit, not rounded."""
+    return _exact(value) if unit == into else _exact(value) * _UNITS[unit] / _UNITS[into]
+
+
 def mass(value: int | float, unit: str, shown: str) -> int | float:
     """A mass saved in ``unit`` as it is shown in ``shown``, to one decimal."""
-    exact = _exact(value)
-    if unit != shown:
-        exact = exact * KG_PER_LB if shown == "kg" else exact / KG_PER_LB
-    return rounded(exact, TENTH)
+    return rounded(converted(value, unit, shown), TENTH)
 
 
 def change(first: int | float | None, last: int | float | None) -> int | float | None:

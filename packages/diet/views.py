@@ -5,8 +5,9 @@ adds, rounds or converts. ``README.md`` describes the shapes.
 """
 from datetime import date, timedelta
 
-from . import calc
-from .store import MASSES, MEASURES, Invalid, completed, in_force, on_day, targets, valid_date
+from . import calc, schema
+from .schema import MASSES, MEASURES, Invalid, valid_date
+from .store import in_force, on_day
 
 MOST_DAYS = 30
 TREND_DAYS = 14
@@ -19,7 +20,7 @@ def _clock(record: dict) -> tuple:
 
 
 def _on(document: dict, kind: str, day: str) -> list[dict]:
-    return sorted((completed(kind, record) for record in on_day(document, kind, day)), key=_clock)
+    return sorted(on_day(document, kind, day), key=_clock)
 
 
 def _weekday(day: date) -> str:
@@ -65,7 +66,7 @@ def weight_trend(document: dict, day: str) -> dict:
 def _targets(document: dict, day: str, totals: dict) -> list[dict]:
     """The day against its calorie budget and targets. Calories burned add to the budget only."""
     rows = []
-    for name, entries in targets(document).items():
+    for name, entries in document["targets"].items():
         entry = in_force(entries, day)
         if entry is None or entry["value"] is None:
             continue
@@ -79,17 +80,18 @@ def _targets(document: dict, day: str, totals: dict) -> list[dict]:
 
 def target_starts(document: dict, day: str) -> dict[str, str | None]:
     """Since when the budget and each target, or none, holds on ``day``; None where no entry does."""
-    return {name: (in_force(entries, day) or {"date": None})["date"] for name, entries in targets(document).items()}
+    return {name: (in_force(entries, day) or {"date": None})["date"] for name, entries in document["targets"].items()}
 
 
 def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
     """The day's base burn and since when it, or none, holds, exercise, both together, and net."""
-    entry = in_force(document.get("resting", []), day) or {"kcal": None, "date": None}
+    entry = in_force(document["resting"], day) or {"kcal": None, "date": None}
     return {"resting": entry["kcal"], "resting_since": entry["date"],
             **calc.energy(totals, entry["kcal"], bool(food))}
 
 
 def day(document: dict, date_: str) -> dict:
+    """The day's records, as saved, and its figures."""
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
@@ -98,32 +100,73 @@ def day(document: dict, date_: str) -> dict:
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
     return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
             "totals": totals, "energy": _energy(document, date_, food, totals),
-            "calories": calc.calories(totals, budget), "split": calc.split(totals), "targets": against,
+            "calories": calc.calories(totals, budget, [record for record in food if record["type"] == "alcohol"]), "split": calc.split(totals), "targets": against,
             "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 
 
-def flow(shown: dict) -> dict:
-    """How the calories of ``shown``, an answer of ``day``, move step by step: the base burn, each
-    food and exercise in one order, and the net. Empty without food and exercise."""
+def _amounts(record: dict) -> list[str]:
+    """What an exercise states of distance, minutes and steps, in words."""
+    km, words = record["distance_km"], []
+    if km is not None:
+        words.append(f"{calc.rounded(calc.converted(km, 'km', 'm'), calc.WHOLE)} m" if km < 1 else
+                     f"{calc.rounded(km, calc.HUNDREDTH)} km")
+    return words + [f"{record[field]} {unit}" for field, unit in (("minutes", "min"), ("steps", "steps")) if record[field] is not None]
+
+
+def _in_words(record: dict) -> dict:
+    """A food or exercise with what a dashboard writes: ``title``, ``icon``, ``beside`` the icon in the list,
+    and ``detail``. An exercise also has the ``name`` and distance that iPhone builds from before these read."""
+    kind = record["kind"]
+    type_ = schema.type_of(kind, record["type"])
+    words = {"title": type_["name"], "icon": type_["icon"]}
+    if kind == "food":
+        return {**record, **words, "beside": record["name"], "detail": f"{type_['name']} · {record['name']}"}
+    amounts, note, km = _amounts(record), record["note"], record["distance_km"]
+    further = [f"{record[field]}{unit}" for field, unit in (
+        ("incline_pct", "% incline"), ("elevation_gain_m", " m up"), ("pack_weight_kg", " kg pack"), ("intensity", ""),
+        ("avg_heart_rate", " bpm")) if record[field] is not None]
+    return {**record, **words, "beside": note if record["type"] == "other" else " · ".join(amounts[:2]),
+            "detail": " · ".join([type_["name"], *amounts, *further, *([note] if note else [])]),
+            "name": note or type_["name"], "distance": None if km is None else calc.rounded(km, calc.HUNDREDTH),
+            "distance_unit": None if km is None else "km"}
+
+
+def on_screen(shown: dict) -> dict:
+    """``shown``, an answer of ``day``, as the dashboards get it: its foods and exercises in words, and its ``flow``."""
+    shown = {**shown, **{kind: [_in_words(record) for record in shown[kind]] for kind in ("food", "exercise")}}
+    return {**shown, "flow": _flow(shown)}
+
+
+def _flow(shown: dict) -> dict:
+    """How the calories of the day move step by step: the base burn, each food and exercise in one
+    order, and the net. Empty without food and exercise."""
     resting, net = shown["energy"]["resting"], shown["energy"]["net"]
     # The sort keeps equals in place: food before exercise, and each as in its list.
     items = sorted([*shown["food"], *shown["exercise"]], key=lambda record: (*_clock(record), record["created_at"]))
     if not items:
         return {"low": 0, "high": 0, "steps": []}
-    steps = [{"kind": record["kind"], "id": record["id"], "name": record["name"], "type": record.get("type"),
+    # ``name`` and ``type`` are for iPhone builds from before ``title``.
+    steps = [{**{key: record[key] for key in ("kind", "id", "title", "icon", "detail", "name")},
+              "type": record["type"] if record["kind"] == "exercise" else None,
               "kcal": record["kcal"] if record["kind"] == "food" else -record["kcal"]} for record in items]
-    unnamed = {"id": None, "name": None, "type": None}
     if resting is not None:
-        steps.insert(0, {"kind": "base", **unnamed, "kcal": -resting})
+        steps.insert(0, _bare_step("base", -resting))
     spans = calc.levels([step["kcal"] for step in steps])
     if net is not None:
-        steps.append({"kind": "net", **unnamed, "kcal": net})
+        steps.append(_bare_step("net", net))
         spans.append((0, net))
     reached = [0, *(level for span in spans for level in span)]
     return {"low": min(reached), "high": max(reached),
             "steps": [{**step, "from": start, "to": end} for step, (start, end) in zip(steps, spans)]}
+
+
+def _bare_step(kind: str, kcal: int) -> dict:
+    """A step that is no record."""
+    words = schema.type_of("steps", kind)
+    return {"kind": kind, "id": None, "title": words["name"], "icon": words["icon"], "detail": words["name"],
+            "name": None, "type": None, "kcal": kcal}
 
 
 def without_old_net(value):

@@ -6,16 +6,17 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from packages.diet import tools, views
-from packages.diet.store import KINDS, TARGETS, Records
+from packages.diet.schema import KINDS, RECORDS, TAKEN, TARGETS, TYPES
+from packages.diet.store import Records
 from packages.testing import scratch
 
 ZONE = "Pacific/Kiritimati"   # UTC+14, so its date is ahead of most desktops' for much of the day
 DAY = "2026-03-10"
-EGGS = {"name": "two boiled eggs", "kcal": 154.5, "protein_g": 12.55, "fat_g": 10.6, "carbs_g": 1.1,
+EGGS = {"name": "two boiled eggs", "type": "breakfast", "kcal": 154.5, "protein_g": 12.55, "fat_g": 10.6, "carbs_g": 1.1,
         "fiber_g": 0, "estimated": True}
-BANANA = {"name": "一根香蕉", "kcal": 105, "protein_g": 1.3, "fat_g": 0.4, "carbs_g": 27.0, "fiber_g": 3.1,
+BANANA = {"name": "一根香蕉", "type": "snack", "kcal": 105, "protein_g": 1.3, "fat_g": 0.4, "carbs_g": 27.0, "fiber_g": 3.1,
           "estimated": True}
-RUN = {"name": "5 km run", "kcal": 410, "estimated": True, "type": "running", "distance": 5, "distance_unit": "km"}
+RUN = {"kcal": 410, "estimated": True, "type": "running", "distance": 5, "distance_unit": "km"}
 
 
 def for_chat(day):
@@ -65,13 +66,26 @@ class Registry(unittest.TestCase):
                          ["Day recap", "Set base burn", "Delete base burn", "Unknown tool"])
 
 
+    def test_inputs_follow_the_schema(self):
+        inputs = {d["name"]: d["input_schema"]["properties"] for d in tools.DEFINITIONS}
+        food, exercise = inputs["log_food"]["items"]["items"], inputs["log_exercise"]
+        self.assertEqual(food["required"], list(food["properties"]))
+        self.assertEqual({*food["properties"], "date", "time"}, set(RECORDS["food"]))
+        taken = {TAKEN[field][0] if field in TAKEN else field for field in RECORDS["exercise"]}
+        self.assertEqual({*exercise} - {"days_ago", "distance_unit", "elevation_gain_unit", "pack_weight_unit"}, taken)
+        for form, kind in ((food["properties"]["type"], "food"), (exercise["type"], "exercise")):
+            self.assertEqual(form["enum"], [entry["id"] for entry in TYPES[kind]])
+            for entry in TYPES[kind]:
+                self.assertIn(f"{entry['id']}: {entry['covers']}", form["description"])
+
+
 class Logging(Tools):
     def test_food_is_saved_with_rounded_numbers(self):
         eggs, banana = self.data("log_food", items=[EGGS, BANANA], date=DAY, time="08:10")["saved"]
         stamps = {"created_at": eggs["created_at"], "updated_at": eggs["created_at"]}
         self.assertEqual(eggs, {"id": "f1", "kind": "food", "date": DAY, "time": "08:10",
-                                "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
-                                "carbs_g": 1.1, "fiber_g": 0, "estimated": True, **stamps})
+                                "name": "two boiled eggs", "type": "breakfast", "kcal": 155, "protein_g": 12.6,
+                                "fat_g": 10.6, "carbs_g": 1.1, "fiber_g": 0, "estimated": True, **stamps})
         self.assertEqual((banana["id"], banana["name"], str(banana["carbs_g"])), ("f2", "一根香蕉", "27"))
         self.assertEqual(self.document()["food"], [eggs, banana])
 
@@ -89,11 +103,67 @@ class Logging(Tools):
         run = self.data("log_exercise", **RUN, date=DAY)["saved"][0]
         weight = self.data("log_weight", value=82.4, unit="kg", date=DAY, time="07:30")["saved"][0]
         scan = self.data("log_scan", date=DAY, method="DEXA", unit="kg", total_mass=84.0, body_fat_pct=24.8)["saved"][0]
-        self.assertEqual([run[field] for field in ("type", "minutes", "distance", "distance_unit")], ["running", None, 5, "km"])
+        self.assertEqual([run[field] for field in ("type", "minutes", "distance_km", "note")], ["running", None, 5, None])
         self.assertEqual((run["kcal"], run["time"], weight["value"], weight["time"]), (410, None, 82.4, "07:30"))
         self.assertEqual((scan["date"], scan["total_mass"], scan["lean_mass"]), (DAY, 84, None))
         document = self.document()
         self.assertEqual([document[kind] for kind in KINDS], [[], [run], [weight], [scan]])
+
+    def test_an_exercise_in_the_persons_units(self):
+        given = {"type": "walking", "kcal": 700, "estimated": True, "date": DAY}
+        walk = self.data("log_exercise", **given, distance=6, distance_unit="mi", elevation_gain=1500, elevation_gain_unit="ft",
+                         pack_weight=20, pack_weight_unit="lb", incline=2.04, minutes=150.4, steps=14000, intensity="hard",
+                         avg_heart_rate=141, note="hike")["saved"][0]
+        self.assertEqual({field: walk[field] for field in RECORDS["exercise"]}, {
+            "date": DAY, "time": None, "type": "walking", "minutes": 150, "distance_km": 9.656, "steps": 14000, "incline_pct": 2,
+            "elevation_gain_m": 457, "pack_weight_kg": 9.1, "intensity": "hard", "avg_heart_rate": 141, "note": "hike",
+            "kcal": 700, "estimated": True})
+        self.assertEqual(self.data("log_exercise", **given, distance=400, distance_unit="m")["saved"][0]["distance_km"], 0.4)
+        changed = self.data("update_record", id="e1", changes={"distance": 5, "distance_unit": "km", "pack_weight": None,
+                                                               "steps": None, "type": "running"})["updated"]
+        self.assertEqual(changed, {**walk, "distance_km": 5, "pack_weight_kg": None, "steps": None, "type": "running",
+                                   "updated_at": changed["updated_at"]})
+        self.rejected("log_exercise", [({**given, **more}, parameter) for more, parameter in (
+            ({"distance": 5}, "distance_unit"), ({"distance_unit": "km"}, "distance_unit"),
+            ({"distance": 5, "distance_unit": "ft"}, "distance_unit"), ({"distance": 0, "distance_unit": "km"}, "distance"),
+            ({"distance": 1e300, "distance_unit": "mi"}, "distance"), ({"distance": "5", "distance_unit": "mi"}, "distance"),
+            ({"pack_weight": 5, "pack_weight_unit": "g"}, "pack_weight_unit"), ({"incline": 101}, "incline"),
+            ({"avg_heart_rate": 29}, "avg_heart_rate"), ({"intensity": "brutal"}, "intensity"), ({"minutes": 0}, "minutes"),
+            ({"type": "other"}, "note"))])
+
+    def test_rejections_say_what_to_do(self):
+        self.data("log_food", items=[EGGS], date=DAY)
+        for tool, arguments, message in (
+                ("log_food", {"items": [{**EGGS, "type": "supper club"}]},
+                 "type must be one of breakfast, lunch, dinner, snack, sweets, drink, alcohol. Choose by what it was and when it "
+                 "was eaten; food between meals is snack."),
+                ("log_exercise", {**RUN, "type": "yoga"},
+                 "type must be one of walking, running, cycling, swimming, strength, other. Use other, with the person's words in "
+                 "note, for anything else."),
+                ("log_exercise", {"kcal": 1, "estimated": True, "type": "other"},
+                 "other needs note: what it was, in the person's own words."),
+                ("log_exercise", {**RUN, "distance_unit": "ft"}, "distance_unit must be km, mi, m or yd, and goes with distance."),
+                ("log_exercise", {**RUN, "distance": -5}, "distance must be a number from 0.001 to 100000 km with at most three "
+                                                          "decimals or null."),
+                ("update_record", {"id": "f1", "changes": {"type": None}}, "A record's type cannot be removed; give another one."),
+                ("update_record", {"id": "f1", "changes": {"type": "running"}},
+                 "type must be one of breakfast, lunch, dinner, snack, sweets, drink, alcohol. Choose by what it was and when it "
+                 "was eaten; food between meals is snack.")):
+            with self.subTest(message=message):
+                before = Records(self.home).path.read_bytes()
+                self.assertEqual(self.answer(tool, **arguments)["message"], message)
+                self.assertEqual(Records(self.home).path.read_bytes(), before)
+
+    def test_a_file_that_is_not_valid_is_reported_and_kept(self):
+        self.data("log_food", items=[EGGS], date=DAY)
+        path = Records(self.home).path
+        broken = path.read_text().replace('"breakfast"', '"brunch"')
+        path.write_text(broken)
+        for tool, arguments in (("get_day", {}), ("log_food", {"items": [EGGS]}), ("recap_day", {"date": DAY})):
+            answer = self.answer(tool, **arguments)
+            self.assertEqual((answer["status"], answer["error"]), ("error", "records_invalid"))
+            self.assertIn("food f1: type must be one of", answer["message"])
+        self.assertEqual(path.read_text(), broken)
 
     def test_rejected_input_saves_nothing(self):
         self.rejected("log_food", [
@@ -102,17 +172,17 @@ class Logging(Tools):
             ({"items": [{**EGGS, "fat_g": float("nan")}]}, "items[0].fat_g"),
             ({"items": [{**EGGS, "name": " "}]}, "items[0].name"),
             ({"items": [{**EGGS, "date": DAY}]}, "items[0].date"),
-            ({"items": [{"name": "eggs"}]}, "items[0].kcal"),
+            ({"items": [{"name": "eggs"}]}, "items[0].type"),
             ({"items": []}, "items"), ({}, "items"),
             ({"items": [EGGS], "meal": "lunch"}, "meal"),
             ({"items": [EGGS], "date": "2026-02-30"}, "date"),
             ({"items": [EGGS], "date": DAY, "days_ago": 1}, "days_ago"),
             ({"items": [EGGS], "days_ago": -1}, "days_ago"),
             ({"items": [EGGS], "time": "8:10"}, "time")])
-        self.rejected("log_exercise", [({"name": "run", "kcal": 400}, "estimated"),
-                                       ({"name": "run", "kcal": 400, "estimated": True}, "type"),
+        self.rejected("log_exercise", [({"kcal": 400, "type": "running"}, "estimated"),
+                                       ({"kcal": 400, "estimated": True}, "type"),
                                        ({**RUN, "type": "jogging"}, "type"), ({**RUN, "type": None}, "type"),
-                                       ({**RUN, "distance_unit": "m"}, "distance_unit")])
+                                       ({**RUN, "name": "run"}, "name")])
         self.rejected("log_weight", [({"value": 82.4}, "unit"), ({"value": 82.4, "unit": "stone"}, "unit")])
         self.rejected("log_scan", [({"date": DAY, "total_mass": 84}, "unit"), ({"date": DAY}, "total_mass"),
                                    ({"body_fat_pct": 20, "time": "08:00"}, "time")])

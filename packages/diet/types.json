@@ -1,0 +1,23 @@
+{
+  "food": [
+    {"id": "breakfast", "name": "Breakfast", "covers": "the morning meal; the first food of the morning, whatever it is", "icon": "breakfast"},
+    {"id": "lunch", "name": "Lunch", "covers": "the midday meal, brunch", "icon": "lunch"},
+    {"id": "dinner", "name": "Dinner", "covers": "the evening meal", "icon": "dinner"},
+    {"id": "snack", "name": "Snack", "covers": "food between meals and late at night, such as nuts, fruit, chips, yogurt or a protein bar, and anything unusual that is no meal", "icon": "snack"},
+    {"id": "sweets", "name": "Sweets", "covers": "cake, ice cream, chocolate, candy, cookies; its own entry, also with a meal", "icon": "sweets"},
+    {"id": "drink", "name": "Drink", "covers": "coffee, milk tea, juice, soda, a protein shake; its own entry, also with a meal", "icon": "drink"},
+    {"id": "alcohol", "name": "Alcohol", "covers": "beer, wine, cocktails; its own entry, also with a meal", "icon": "alcohol"}
+  ],
+  "exercise": [
+    {"id": "walking", "name": "Walking", "covers": "walks, treadmill walking, hiking", "icon": "walking"},
+    {"id": "running", "name": "Running", "covers": "outdoor, treadmill, trail, track", "icon": "running"},
+    {"id": "cycling", "name": "Cycling", "covers": "road, mountain, stationary bike, spin class", "icon": "cycling"},
+    {"id": "swimming", "name": "Swimming", "covers": "any stroke, pool or open water", "icon": "swimming"},
+    {"id": "strength", "name": "Strength", "covers": "weights, machines, bodyweight training", "icon": "strength"},
+    {"id": "other", "name": "Other", "covers": "everything else, including yoga, sports and gym cardio; needs the person's words in note", "icon": "other"}
+  ],
+  "steps": [
+    {"id": "base", "name": "Base burn", "icon": "base"},
+    {"id": "net", "name": "Net", "icon": null}
+  ]
+}
