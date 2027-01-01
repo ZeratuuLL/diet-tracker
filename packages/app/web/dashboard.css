@@ -667,7 +667,6 @@ button.step-column { cursor: help; }
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 12px;
   align-items: baseline;
-  position: relative;
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
@@ -693,6 +692,7 @@ button.step-column { cursor: help; }
 
 /* As high as the whole row, for a finger. One color for every type: the shape says which it is. */
 .entry-type {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -705,16 +705,19 @@ button.step-column { cursor: help; }
   background: transparent;
   border: 0;
   border-radius: 8px;
-  cursor: help;
 }
+
+button.entry-type { cursor: help; }
 
 /* Text of no width, for the calories to stand on one line with, whether words follow or not. */
 .entry-type::before { content: "\200b"; align-self: baseline; margin-right: -10px; }
 
 .entry-type .type-icon { width: 1.75em; height: 1.75em; margin: -0.125em; }
 
-/* In the place of the row above. */
-.entry-type .description { bottom: calc(100% + 5px); }
+/* In the place of the nutrients of its own row. What it left of them would read as its own figure. */
+.entry-type .description { top: calc(100% - 10px); left: calc(2.43em - 10px); padding: 2px 10px; }
+
+.entry-type.open ~ .entry-details { opacity: 0; }
 
 .summary-text {
   margin-bottom: 6px;

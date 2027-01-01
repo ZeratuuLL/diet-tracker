@@ -59,9 +59,10 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   fourteen days up to the day shown, placed by date. It has no axis, figures or hover, and what it
   shows is in its label. Food and exercise are listed in the order of their times,
   without the times.
-- A food or exercise in the lists is the icon of its type and the words in `beside`. Hovering,
-  focusing or tapping shows `more`, the type and what else is known, over the row above, for one row
-  at a time. Pressing the row again or Escape closes it, even under the pointer.
+- A food or exercise in the lists is the icon of its type and the words in `beside`. Where `more` has
+  what these leave out, the type of a food, hovering, focusing or tapping shows it in place of the
+  row's own nutrients, for one row at a time. Pressing the row again or Escape closes it, even under
+  the pointer. A row without `more` is no button.
 - The page has no list of types: `title`, `icon`, `beside`, `more` and `detail` come from the server.
   What is read aloud is put together here from `title`, `detail` and the figure. `icon`
   is the id of a drawing in `icons.svg`, which the page reads once and the iPhone app copies. To
@@ -71,10 +72,10 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   anything else, and in gray what is left of the budget. Without a budget, or past it, the whole
   ring is what was eaten. Its middle says what was eaten. Beside or under it stand the percentage
   "of" the budget and what is left or over. When exercise added to the budget, hovering, focusing
-  or tapping the budget shows its two parts, `target` and `extra`, in the way of a record's
-  description. Hovering over a part of the ring or picking it, there or in the legend, shows that
-  part's own calories and share instead. The arcs are drawn from `kcal`; a very small one takes
-  room from the others so that it can be seen.
+  or tapping the budget shows its two parts, `target` and `extra`, over the line above, or
+  lower where the top of the page would cut that off. Hovering over a part of the ring or picking
+  it, there or in the legend, shows that part's own calories and share instead. The arcs are drawn
+  from `kcal`; a very small one takes room from the others so that it can be seen.
 - Daily targets has one bar for each nutrient with a target, and the percentage "of" that target,
   which is never cut off. What is left or over is in the text for assistive technology. Nothing in
   the card can be pressed.
@@ -90,7 +91,6 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   button below, lets presses through and covers nothing of the chart. When that is below the
   window's edge, tapping or keyboard focus scrolls just far enough; pointing leaves the page as it
   is. A long name makes it grow downward. It closes when the chart is drawn for another width.
-- No description in Day is cut off by the top of the page: it stands lower there.
 - Under a column stand the icon and the `title` of its type on one line, which is never cut. The
   least width and the size of this text are made for the longest title, now "Swimming": measure a
   longer one.

@@ -79,10 +79,10 @@ window.Dashboard = (() => {
       [...drawing.children].map((shape) => document.importNode(shape, true)));
   }
 
-  // An open description that would be cut off at the top of the page moves down, within its card.
+  // The budget's description moves down, within its card, where the top of the page would cut it off.
   function keepInView() {
-    const words = told?.querySelector('.description');
-    if (!words) return;
+    if (!told?.matches('.donut-budget')) return;
+    const words = told.querySelector('.description');
     words.style.translate = '';
     const [area, outer, now] = [page.body, told.closest('.card'), words].map((node) => node.getBoundingClientRect());
     const down = Math.min(area.top + 2 - now.top, outer.bottom - 2 - now.bottom);
@@ -350,7 +350,6 @@ window.Dashboard = (() => {
       words.style.top = `${box(button.querySelector('.step-type')).bottom + 4 - frame.top}px`;
       const below = box(words).bottom + 4 - box(page.body).bottom;
       if (bring && below > 0) page.body.scrollTop += below;
-      keepInView();
     };
     for (const { button } of columns) {
       for (const event of ['pointerenter', 'focus', 'click']) button.addEventListener(event, place);
@@ -559,15 +558,18 @@ window.Dashboard = (() => {
 
   // ---------- the four views ----------
 
-  // The icon of a record's type and the words the server gives to stand beside it. Its type and what
-  // else is known of it, `more`, show on hover, focus or tap. `under` gives the line below.
+  // The icon of a record's type and the words the server gives to stand beside it. What they leave
+  // out, `more`, shows on hover, focus or tap. `under` gives the line below.
   const entries = (title, testid, records, under = () => null) => records.length > 0 && el('section', { testid },
-    el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) =>
-      el('li', { class: 'entry', 'data-id': record.id },
-        describing({ class: 'entry-type', 'data-type': record.type, 'aria-label': [record.title, record.detail].filter(Boolean).join(', ') },
-          typeIcon(record.icon), el('span', { class: 'entry-name' }, record.beside),
-          el('span', { class: 'description' }, tied(record.more))),
-        amount(record.kcal, 'kcal'), under(record)))));
+    el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) => {
+      const words = [record.title, record.detail].filter(Boolean).join(', ');
+      const props = { class: 'entry-type', 'data-type': record.type };
+      const shown = [typeIcon(record.icon), el('span', { class: 'entry-name', 'aria-hidden': 'true' }, tied(record.beside))];
+      return el('li', { class: 'entry', 'data-id': record.id }, record.more
+        ? describing({ ...props, 'aria-label': words }, shown, el('span', { class: 'description' }, record.more))
+        : el('div', props, shown, el('span', { class: 'sr-only' }, words)),
+      amount(record.kcal, 'kcal'), under(record));
+    })));
 
   const nutrients = (food) => el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
     el('span', { class: name }, `${label} `, amount(food[key], unit))));
