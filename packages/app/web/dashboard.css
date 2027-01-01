@@ -13,6 +13,9 @@
   --level-yellow: #e3b01c;
   --level-orange: #ee8130;
   --level-red: #dc4a41;
+  --increase: #08868c;
+  --decrease: #8652c4;
+  --outcome: #4d5261;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,6 +30,9 @@
     --level-yellow: #e5b93a;
     --level-orange: #f08d45;
     --level-red: #e85f55;
+    --increase: #1f9698;
+    --decrease: #a582e0;
+    --outcome: #c3c6d0;
   }
 }
 
@@ -150,8 +156,10 @@
 }
 
 .card {
+  --side: 20px;
+  --end: 18px;
   min-width: 0;
-  padding: 16px 20px 18px;
+  padding: 16px var(--side) var(--end);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -253,6 +261,22 @@
   gap: 10px;
 }
 
+/* Quiet: the weight and its change are what the card says. Places in it are percentages of what
+   the padding leaves, which keeps the dots whole. */
+.weight-line {
+  width: 100%;
+  max-width: 220px;
+  height: 36px;
+  padding: 4px;
+  overflow: visible;
+}
+
+.weight-line line { stroke: var(--muted); stroke-width: 1.5px; stroke-linecap: round; }
+
+.weight-line circle { fill: var(--muted); }
+
+.weight-line .now { fill: var(--text); }
+
 /* One color for both directions: the arrow says which way, not whether that is good. */
 .change {
   display: inline-flex;
@@ -320,24 +344,6 @@
 }
 
 .open > .description { visibility: visible; }
-
-/* What was burned and the net, then the nutrients without a target from a new row on. */
-.totals {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px 16px;
-}
-
-.total:not(.nutrient) + .nutrient { grid-column-start: 1; }
-
-.totals dt { font-size: 14px; color: var(--muted); }
-
-.totals dd { font-size: 20px; font-weight: 600; line-height: 30px; }
-
-/* Larger, on the same line as the others. */
-.total.net dd { padding-bottom: 3px; font-size: 24px; font-weight: 700; line-height: 27px; }
-
-.totals .unit { font-size: 14px; line-height: 1; }
 
 /* ---------- calories ---------- */
 
@@ -460,96 +466,117 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
   border-radius: 999px;
 }
 
-/* The whole head of the card is its button. */
-.dash .targets-card { padding-top: 0; }
-
-.targets-card h3 { margin: 0; }
-
-.targets-card h3 button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 48px;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.targets-card h3 path {
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 2.2px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.targets-card h3 svg { transition: transform 0.15s; }
-
-.targets-card [aria-expanded="true"] svg { transform: rotate(180deg); }
-
-.targets, .targets-compact { margin: 0; padding: 0; list-style: none; }
-
-.targets-compact { display: flex; flex-wrap: wrap; gap: 14px 28px; cursor: pointer; }
+.targets { display: flex; flex-wrap: wrap; gap: 14px 28px; margin: 0; padding: 0; list-style: none; }
 
 /* Equal widths, unless a long target needs more. One or two keep the size of a row of four. */
-.targets-compact li { position: relative; flex: 1 1 0; max-width: 260px; }
+.targets li { position: relative; flex: 1 1 0; max-width: 260px; }
 
-.targets-compact li > div {
+.targets li > div {
   display: grid;
   grid-template-columns: auto auto;
   gap: 6px;
   align-items: baseline;
 }
 
-.targets-compact .target-name { font-size: 14px; font-weight: 400; color: var(--muted); }
+.targets .level-bar { grid-column: 1 / -1; }
 
-.targets-compact .target-pct { font-size: 17px; }
+.target-name { font-size: 14px; color: var(--muted); }
 
 .target-share { display: flex; align-items: baseline; justify-content: end; gap: 4px; white-space: nowrap; }
 
-.target-of { color: var(--muted); }
+.target-pct { font-size: 17px; font-weight: 650; }
 
-.targets-compact .target-of { font-size: 14px; }
-
-/* The rows share the columns, so the percentages stand under each other. */
-.targets {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 18px 16px;
-}
-
-.target {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  row-gap: 6px;
-  align-items: baseline;
-}
-
-.targets-card .level-bar { grid-column: 1 / -1; }
-
-.target-name { font-weight: 650; }
-
-.target-pct { font-size: 20px; font-weight: 650; }
-
-.target-rest { text-align: right; }
+.target-of { font-size: 14px; color: var(--muted); }
 
 /* Beside the sidebar or on a phone, name and share stand under each other. */
 @container (max-width: 859.98px) {
-  .targets-compact li > div { grid-template-columns: auto; gap: 1px; }
+  .targets li > div { grid-template-columns: auto; gap: 1px; }
 
-  .targets-compact .target-share { justify-content: start; }
+  .target-share { justify-content: start; }
 
-  .targets-compact .level-bar { margin-top: 5px; }
+  .targets .level-bar { margin-top: 5px; }
 }
 
-/* ---------- food and exercise ---------- */
+/* ---------- eaten and burned ---------- */
+
+.account-chart { max-width: 360px; }
+
+.waterfall svg { display: block; margin-bottom: 4px; overflow: visible; }
+
+.waterfall line { stroke: var(--muted); stroke-width: 1px; shape-rendering: crispEdges; }
+
+.waterfall .connector { stroke-dasharray: 2 2; }
+
+.waterfall [data-kind="increase"] { fill: var(--increase); }
+.waterfall [data-kind="decrease"] { fill: var(--decrease); }
+.waterfall [data-kind="outcome"] { fill: var(--outcome); }
+
+/* The gutter of the plot, then a name over a value for each column. */
+.columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+  grid-template-columns: 28px;
+  grid-auto-columns: minmax(0, 1fr);
+  white-space: nowrap;
+  text-align: center;
+}
+
+.column-unit { grid-row: 2; align-self: end; font-size: 12px; line-height: 19px; text-align: left; color: var(--muted); }
+
+.column-name { font-size: 12px; line-height: 18px; color: var(--muted); }
+
+.column-value { font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+.columns [data-kind="outcome"], .account [data-kind="outcome"] { font-weight: 650; }
+
+.account { margin: 0; padding: 0; list-style: none; }
+
+.account li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 2px 0; }
+
+.account li > span:first-child { color: var(--muted); }
+
+.account li[data-kind="outcome"] { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+
+/* The whole width of the card, down to its edge while the lists are closed. */
+.fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(100% + 2 * var(--side));
+  min-height: 44px;
+  margin: 12px calc(-1 * var(--side)) 0;
+  padding: 0 var(--side);
+  font-size: 14px;
+  text-align: left;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  outline-offset: -3px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fold[aria-expanded="false"] { margin-bottom: calc(-1 * var(--end)); }
+
+.fold path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fold svg { flex: none; transition: transform 0.15s; }
+
+.fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.lists { display: grid; gap: 18px; padding-top: 4px; }
+
+.lists h4 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+
 
 .entries, .points { margin: 0; padding: 0; list-style: none; }
 
@@ -635,23 +662,12 @@ button.exercise-row {
 
   .figure.exercise dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
 
-  /* Name and amount, then the percentage and what is left. */
-  .targets { grid-template-columns: minmax(0, 1fr) auto; }
-
-  .target { row-gap: 2px; }
-
-  .target-amount { text-align: right; }
-
-  .target .target-share { justify-content: start; }
-
-  .target .level-bar { margin-top: 4px; }
-
-  .targets-compact { gap: 12px; }
+  .targets { gap: 12px; }
 
   /* In every column, so that the bars stay on one line. */
-  .targets-compact .target-share { flex-direction: column; gap: 0; }
+  .target-share { flex-direction: column; gap: 0; }
 
-  .targets-compact .target-of { font-size: 13px; line-height: 18px; }
+  .target-of { font-size: 13px; line-height: 18px; }
 
   /* The ring, under it the figures and the legend, beside the weight. */
   .calories { grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
@@ -685,8 +701,6 @@ button.exercise-row {
   .donut-detail > p { gap: 0 6px; }
 
   .donut-detail > p > :last-child, .donut-budget { font-size: 13.5px; line-height: 26px; }
-
-  .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Enlarged text on a phone: the figures no longer fit beside each other. In em for that reason;
@@ -694,9 +708,9 @@ button.exercise-row {
 @container (max-width: 17.5em) {
   .top { grid-template-columns: minmax(0, 1fr); }
 
-  .targets-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-  .targets-compact li:only-child { grid-column: 1 / -1; }
+  .targets li:only-child { grid-column: 1 / -1; }
 
   .entry:has(> .exercise-row) { grid-template-columns: minmax(0, 1fr); }
 
@@ -857,7 +871,7 @@ button.exercise-row {
 
   .dash-content { gap: 12px; }
 
-  .card { padding: 14px 16px 16px; }
+  .card { --side: 16px; --end: 16px; padding-top: 14px; }
 
   .top, .trio { gap: 12px; }
 

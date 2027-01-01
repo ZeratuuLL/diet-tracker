@@ -55,7 +55,9 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
 - Day shows how the weight changed since the last earlier day with one: an arrow up or down, or a
   level mark, and the size without its sign, in one color for both directions. The day compared
-  with shows on hover, tap or focus. Food and exercise are listed in the order of their times,
+  with shows on hover, tap or focus. Under it a small line has the weigh-ins of `weight_trend`, the
+  fourteen days up to the day shown, placed by date. It has no axis, figures or hover, and what it
+  shows is in its label. Food and exercise are listed in the order of their times,
   without the times.
 - An exercise is an icon for its `type`, then its distance and minutes. Hovering, focusing or
   tapping shows the type and the person's own words over the row above, for one row at a time.
@@ -71,13 +73,19 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   part's own calories and share instead. The arcs are drawn from `kcal`; a very small one takes
   room from the others so that it can be seen.
 - Daily targets has one bar for each nutrient with a target, and the percentage "of" that target,
-  which is never cut off. Open, it also has what was eaten and what is left or over. The device
-  remembers whether it is open (`diet-tracker.targets` in local storage).
-- Totals has the day's `energy`: resting burn, exercise, both together and Net, each only when
-  there is one, and then the nutrients without a target. Net always has its sign, and the same
-  color above and below zero.
+  which is never cut off. What is left or over is in the text for assistive technology. Nothing in
+  the card can be pressed.
+- "Eaten and burned" has a small waterfall: Eaten goes up from zero, Base burn and Exercise each go
+  down from where the column before ended, and Net runs from zero to the result. Without
+  `energy.net` nothing is added up, so each column starts at zero and no lines join them. Only the
+  columns are placed by subtracting; the figures are `totals.kcal_eaten` and those of `energy`.
+  Where a name or figure does not fit under its column, as with enlarged text, the same figures
+  are lines of text. Its colors (`--increase`, `--decrease`, `--outcome`) are none of a nutrient or
+  a level, and the iPhone app uses the same.
+- Under the chart, one button opens the nutrients without a target, the food and the exercise. The
+  device remembers that (`diet-tracker.day-lists` in local storage).
 - Net is always `energy.net`, in the table of Week and Month too. The `kcal_net` that the API still
-  has is an older figure without the resting burn: do not show it.
+  has is an older figure without the base burn: do not show it.
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
   `--other`, `--left`). They are told apart with color blindness too, so check a changed one
   against the others. The iPhone app uses the same values.
@@ -87,10 +95,12 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - In Week and Month, calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.
+- Coming back from a chat or the chat list, the dashboard shows today in the view that was chosen.
+  Until then it stays on the day the person went to.
 - A day without food or exercise is a blank row and counts in no average. Its weight and summary
   still show.
 - The records are read when a view is opened, when the page is looked at again and on reload.
   Nothing is updated while it is only on screen. When a read fails, the page says so: the figures
   of the same view stay, marked as possibly out of date, and those of another view are cleared.
 - Charts are SVG built with attributes, because of the page policy above. Each value in a chart
-  is also in text below it.
+  is also in text below it, except the earlier weigh-ins of the small line in Day.
