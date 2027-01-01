@@ -1,4 +1,4 @@
-// The dashboard's four views. Order and size follow what matters most: on a day the calories, the weight and
+// The dashboard: its four views, of which the week is in WeekView.swift. Order and size follow what matters most: on a day the calories, the weight and
 // the targets, over a period calories, protein and fat, then carbs and fiber.
 import SwiftUI
 
@@ -26,6 +26,7 @@ struct DashboardScreen: View {
                         }
                         switch model.answer {
                         case .day(let day): DayPage(day: day, selected: $selected)
+                        case .week(let week): WeekPage(week: week, selected: $selected, open: model.open)
                         case .period(let period): PeriodPage(period: period)
                         case .scans(let scans): ScansPage(records: scans)
                         case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
@@ -38,6 +39,7 @@ struct DashboardScreen: View {
                 }
                 .environment(\.page, page).environment(\.boxHeight, $boxHeight)
                 .onChange(of: selected) { boxHeight = 0 }
+                .simultaneousGesture(DragGesture().onChanged { _ in selected = nil }, including: selected == Trackers.notice ? .all : .subviews)
             }
             .background(Color(.systemGroupedBackground))
             // What a slice, its name or a button does not take, also beside and below the cards.
@@ -57,6 +59,7 @@ struct DashboardScreen: View {
         }
         // On coming back from the chats, but not when the app returns to the front.
         .onAppear { model.moveToToday() }
+        .onDisappear { selected = nil }
         .onChange(of: model.request) { selected = nil }
         .onChange(of: model.answer == nil) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
@@ -74,29 +77,49 @@ struct DashboardScreen: View {
         switch model.page {
         case .day:
             HStack {
-                step("Previous day", "chevron.left", -1)
+                step("Previous day", "chevron.left") { model.move(-1) }
                 Spacer()
                 let back = model.day == model.today ? "Today" : model.day == model.today.adding(-1) ? "Yesterday" : nil
                 Heading(title: back ?? model.day.text(), detail: back == nil ? nil : model.day.text())
                 Spacer()
-                step("Next day", "chevron.right", 1).disabled(model.day == model.today)
+                step("Next day", "chevron.right") { model.move(1) }.disabled(model.day == model.today)
             }
-        case .week, .month:
-            let days = model.page == .week ? 7 : 30
-            Heading(title: "Last \(days) days", detail: "\(model.today.adding(1 - days).text()) – \(model.today.text())")
+        case .week: week
+        case .month:
+            Heading(title: "Last 30 days", detail: "\(model.today.adding(-29).text()) – \(model.today.text())")
         case .scans: Heading(title: "Body scans", detail: nil)
         }
     }
 
-    private func step(_ name: String, _ symbol: String, _ days: Int) -> some View {
-        Button { model.move(days) } label: {
+    /// With the server's name for the week, or its dates and the way back to this one.
+    private var week: some View {
+        let dates = model.week.text(to: model.week.adding(6), seen: model.today), current = model.week == model.today.monday
+        return HStack {
+            step("Previous week", "chevron.left") { model.move(weeks: -1) }
+            Spacer()
+            if case .week(let week) = model.answer, let title = week.title {
+                Heading(title: title, detail: dates)
+            } else {
+                VStack(spacing: 2) {
+                    Text(dates).font(.headline).accessibilityAddTraits(.isHeader)
+                    Button("This week") { model.moveToToday() }.font(.subheadline).opacity(current ? 0 : 1).disabled(current)
+                }
+                .frame(minHeight: 48)
+            }
+            Spacer()
+            step("Next week", "chevron.right") { model.move(weeks: 1) }.disabled(current)
+        }
+    }
+
+    private func step(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(name)
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// Scrolls the page.
     @Entry var page: ScrollViewProxy?
     /// Of the chart's open detail. Its place would not do: that depends on the page, which depends on this.
@@ -225,7 +248,7 @@ private struct ScansPage: View {
 
 // MARK: parts
 
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     var title: String?
     var detail: String?
     var value: String?
@@ -989,7 +1012,7 @@ private struct WeightLine: View {
 }
 
 /// The drawing of a type in the color of text, or nothing for a name without one.
-private struct TypeIcon: View {
+struct TypeIcon: View {
     let name: String?
 
     var body: some View { Shaped(drawing: name.flatMap { Drawing.all[$0] }) }
@@ -1225,7 +1248,7 @@ private struct LineChart: View {
     }
 }
 
-private struct NoRecords: View {
+struct NoRecords: View {
     var body: some View {
         ContentUnavailableView("No records", systemImage: "fork.knife", description: Text("What you log in a chat appears here."))
             .padding(.top, 60)
@@ -1238,7 +1261,7 @@ private struct NoFoodOrExercise: View {
     }
 }
 
-private extension Color {
+extension Color {
     static func pair(_ light: Int, _ dark: Int) -> Color {
         Color(UIColor {
             let hex = $0.userInterfaceStyle == .dark ? dark : light
@@ -1265,9 +1288,10 @@ private extension Color {
     static let track = pair(0xE4E6EB, 0x363842)
     static let trend = pair(0x257DE0, 0x338CED)
 
-    static func status(_ row: TargetRow) -> Color {
+    static func status(_ row: TargetRow) -> Color { status(row.kind, row.fraction) }
+    static func status(_ kind: String, _ fraction: Double) -> Color {
         Color(UIColor {
-            let tone = Tone.status(row.kind, row.fraction, dark: $0.userInterfaceStyle == .dark)
+            let tone = Tone.status(kind, fraction, dark: $0.userInterfaceStyle == .dark)
             return UIColor(red: tone.red, green: tone.green, blue: tone.blue, alpha: 1)
         })
     }
