@@ -15,4 +15,4 @@ sleep 1  # a build started right after this one gets a later second, and so a hi
 echo "$ipa"
 describe "$copy/dist/build/Payload/DietTracker.app"
 echo "Built from $(git rev-parse HEAD)"
-if [ -n "$(git status --porcelain -- .)" ]; then echo "with uncommitted changes in packages/ios"; fi
+if [ -n "$(git status --porcelain -- . ../app/web/icons.svg)" ]; then echo "with uncommitted changes in packages/ios or the shared icons"; fi

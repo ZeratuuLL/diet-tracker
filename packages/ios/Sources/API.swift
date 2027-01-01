@@ -119,6 +119,8 @@ struct APIError: Error, Equatable {
 
     /// The server answered and refused, so nothing changed.
     var refused: Bool { (400..<500).contains(status) || code == "catalog_unavailable" }
+    /// The server cannot use the saved records as they are, so no figure read from them stands any more.
+    var recordsRefused: Bool { ["records_invalid", "records_unconverted"].contains(code) }
     /// The app's copy of a model list is out of date.
     var staleCatalog: Bool { ["catalog_unavailable", "model_not_in_catalog", "effort_invalid"].contains(code) }
 }

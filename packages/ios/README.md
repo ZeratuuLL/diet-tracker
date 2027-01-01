@@ -18,7 +18,7 @@ The app declares no entitlements, so a free Apple account can sign it. The tool 
 adds the signature.
 
 `packages/ios/test.sh` checks event parsing, a live turn's state, decoding, addresses, model search,
-Markdown, a draft and the dashboard's answers on the Mac. It does not run the app.
+Markdown, a draft, the icons and the dashboard's answers on the Mac. It does not run the app.
 
 `packages/ios/build-sim.sh [--test]` builds the same sources for the iPhone Simulator, with debug
 information, as `dist/sim/DietTracker.app` or, with `--test`, `dist/sim/DietTrackerTest.app`. Install
@@ -139,22 +139,27 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
   carbs have fixed colors that are none of these. The web page uses the same values; change both.
 - "Eaten and burned" draws the server's `flow`: the base burn, each food and exercise in the order of the
-  day, each from where the one before it ended, and Net from zero to the result, which also stands at the
-  top. There is no Net without food or without a base burn. A day that does not fit scrolls sideways, and
-  half a column that fades at the edge says so. A tap on a column brings it into view and shows its full
-  name, until the chart scrolls or anything else is tapped. `FlowLayout` and `Color.flow` hold its sizes
-  and colors. The web page has the same; change both.
+  day, each from where the one before it ended, and a marker where the day ended, whose figure also stands
+  at the top. There is no Net without food or without a base burn. A day that does not fit scrolls sideways,
+  and half a column that fades at the edge says so. Under each column stand the icon and the name of its
+  type. A tap on a column brings it into view and shows the step's `detail` in a box under those, which
+  covers nothing of the chart, until the chart scrolls or changes its size or anything else is tapped. The
+  box always has the whole text. When it opens out of sight, the page scrolls to it once. Nothing opens for an
+  empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and colors. The web page has the same; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
   that have no target. The app remembers on the phone whether it is open.
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
   only for older builds and means something else.
 - Food and exercise are listed in the order of their times, without the times.
-- An exercise shows the icon of its `type` and the distance and minutes that were stated; a tap shows
-  the type and the name. The icons are in `DayRecords.Exercise.symbols`, by the type names of
-  `packages/diet`. A type that is not there, `other`, or none shows a plain figure and
-  the name. The web page has icons of its own that look alike; change both.
+- A food or exercise in the lists is the icon of its type with the server's `beside`; a tap shows `more`.
+  VoiceOver reads the type, `detail` and the figures. The app has no list of types: `title`, `icon` and
+  these words come from the server.
+- The icons are the web page's `packages/app/web/icons.svg`: `bundle.sh` copies it with its licenses into
+  the app, and `Drawing` reads it. A name that the file does not have shows no icon. `test.sh` checks that
+  every drawing can be read and that every type of `packages/diet/types.json` has one.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
-  There is no live update. If a read fails, the earlier figures stay below the reason.
+  There is no live update. If a read fails, the earlier figures stay below the reason. They go when the
+  server refuses the records themselves (`records_invalid`, `records_unconverted`).
 - "Today" is the day on the phone. Day goes back from there, not forward. On coming back from the chats
   it shows today again; the app returning to the front leaves the day as it was.
 - A scan's missing measures are left out, and a chart has no point for them.
@@ -165,6 +170,7 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - `Sources/Dashboard.swift`: the dashboard's answers and how figures are written
 - `Sources/DashboardModel.swift`, `Sources/DashboardView.swift`: its reads and its four views
 - `Sources/Draft.swift`: the unsent text in a message box
+- `Sources/Drawing.swift`: the icons of the types, read from the web page's file
 - `Sources/LiveTurn.swift`: a turn shown live, across the streams that carry it
 - `Sources/Markdown.swift`: a reply as blocks, from Foundation's Markdown parser
 - `Sources/Model.swift`: app and chat state, sending, joining and reading back

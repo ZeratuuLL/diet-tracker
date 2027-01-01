@@ -20,7 +20,7 @@ import SwiftUI
     private(set) var today = Day.today()
     private var chosen: Day?  // nil: today, also after midnight
     private var answers: [Request: Answer] = [:]
-    private var problems: [Request: String] = [:]
+    private var problems: [Request: APIError] = [:]
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var newest: [Request: Int] = [:]  // the latest started read that an answer shows
     private let api: AgentAPI
@@ -38,9 +38,9 @@ import SwiftUI
         }
     }
 
-    /// An earlier answer stays on screen while it is read again, and when that fails.
+    /// An earlier answer stays on screen while it is read again, and when that fails, unless the server refuses the records.
     var answer: Answer? { answers[request] }
-    var problem: String? { problems[request] }
+    var problem: APIError? { problems[request] }
 
     func move(_ days: Int) {
         let next = day.adding(days)
@@ -66,7 +66,13 @@ import SwiftUI
             answers[request] = answer
             problems[request] = nil
         } catch {
-            if !Task.isCancelled, number > newest[request] ?? 0 { problems[request] = (error as? APIError)?.message ?? error.localizedDescription }
+            guard !Task.isCancelled, number > newest[request] ?? 0 else { return }
+            let problem = error as? APIError ?? APIError(status: 0, code: "failed", message: error.localizedDescription)
+            problems[request] = problem
+            if problem.recordsRefused {
+                newest[request] = number
+                answers = [:]  // of the other views too: they are of the same records
+            }
         }
     }
 }

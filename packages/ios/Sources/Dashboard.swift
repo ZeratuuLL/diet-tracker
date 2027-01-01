@@ -181,39 +181,21 @@ struct Tone {
 }
 
 struct DayRecords: Decodable, Equatable {
-    struct Food: Decodable, Equatable, Identifiable {
+    /// A food or an exercise, in the server's words.
+    struct Entry: Decodable, Equatable, Identifiable {
         let id: String
-        let name: String
-        let kcal, proteinG, fatG, carbsG, fiberG: Double
-    }
-    struct Exercise: Decodable, Equatable, Identifiable {
-        let id: String
-        let name: String  // in the person's own words
+        let title: String   // the type's name
+        let icon: String?   // the name of a `Drawing`
+        let beside: String  // the icon; can be empty
+        let more: String    // what a tap shows: the type and what is not beside the icon
+        let detail: String  // without the type; can be empty
         let kcal: Double
-        let type: String?
-        let minutes, distance: Double?  // only as stated
-        let distanceUnit: String?
+        let proteinG, fatG, carbsG, fiberG: Double?  // of a food
 
-        /// The types and their icons; every other record keeps its name in the list.
-        private static let symbols = [
-            "walking": "figure.walk", "running": "figure.run", "hiking": "figure.hiking", "cycling": "figure.outdoor.cycle",
-            "swimming": "figure.pool.swim", "strength": "figure.strengthtraining.traditional", "cardio": "bolt.heart.fill",
-            "yoga": "figure.mind.and.body", "sports": "soccerball",
-        ]
-        /// "Running", or nothing for `other`, an unknown type and none.
-        static func title(_ type: String?) -> String? { type.flatMap { symbols[$0] == nil ? nil : $0.capitalized } }
-        private var known: String? { type.flatMap { Self.symbols[$0] } }
-
-        var symbol: String { known ?? "figure" }
-        /// Beside the icon: "5 km · 28 min", nothing when no amount was stated, or the name when the icon does not say what it was.
-        var shown: String { known == nil ? name : amount }
-        /// "Running · 5 km run", or nothing when the name is there already.
-        var details: String? { Self.title(type).map { "\($0) · \(name)" } }
-        var spoken: String { "\(Self.title(type) ?? "Other"), \(name), \(figure(kcal, "kcal"))" }
-
-        private var amount: String {
-            [distance.map { figure($0, distanceUnit ?? "") }, minutes.map { figure($0, "min") }].compactMap { $0 }.joined(separator: " · ")
+        var nutrients: [String] {
+            [("Protein", proteinG), ("Fat", fatG), ("Carbs", carbsG), ("Fiber", fiberG)].compactMap { name, grams in grams.map { "\(name) \(figure($0, "g"))" } }
         }
+        var spoken: String { ([title, detail].filter { !$0.isEmpty } + [figure(kcal, "kcal")] + nutrients).joined(separator: ", ") }
     }
     struct Weight: Decodable, Equatable { let value: Double; let unit: String }
     struct WeightChange: Decodable, Equatable {
@@ -246,8 +228,7 @@ struct DayRecords: Decodable, Equatable {
     let calories: CalorieParts
     let flow: Flow?
     let targets: [TargetRow]
-    let food: [Food]
-    let exercise: [Exercise]
+    let food, exercise: [Entry]
     let weight: Weight?
     let weightChange: WeightChange?
     let weightTrend: WeightTrend?
@@ -287,53 +268,65 @@ struct DayRecords: Decodable, Equatable {
 }
 
 /// The day's calories step by step, computed by the server: the base burn, each food and exercise in the order of the day,
-/// each from where the one before it ended, and the net from zero to the result.
+/// each from where the one before it ended, and the net.
 struct Flow: Decodable, Equatable {
     struct Step: Decodable, Equatable {
         let kind: String  // base, food, exercise or net
-        let name, type: String?
+        let title: String  // under the column, as "Lunch"
+        let icon: String?  // the name of a `Drawing`; none for the net
+        let detail: String  // what the chart does not show, as "5 km · 28 min"; can be empty, and is for the net
         let kcal, from, to: Double
 
-        /// What stands under the column.
-        var title: String { kind == "base" ? "Base burn" : kind == "net" ? "Net" : name ?? "" }
-        /// "Running · 5 km run · −399 kcal", where no line begins with a dot or a unit, and the same as VoiceOver reads it.
-        var details: String { words.joined(separator: " · ") + "\u{A0}· \(signed(kcal))\u{A0}kcal" }
-        var spoken: String { (words + [signed(kcal, "kcal")]).joined(separator: ", ") }
-
-        private var words: [String] { [DayRecords.Exercise.title(type), title].compactMap { $0 } }
+        /// VoiceOver reads all of it: "Running, 5 km · 28 min, −399 kcal".
+        var spoken: String { [title, detail, signed(kcal, "kcal")].filter { !$0.isEmpty }.joined(separator: ", ") }
     }
 
     let low, high: Double  // of all the steps and zero
     let steps: [Step]
 
-    /// Not without food or without a base burn.
-    var net: Double? { steps.last { $0.kind == "net" }?.kcal }
+    /// Where the day ended: no column, but a mark. Not without food or without a base burn.
+    var net: Step? { steps.last { $0.kind == "net" } }
+    var columns: [Step] { steps.filter { $0.kind != "net" } }
 }
 
-/// Where the columns of a `Flow` stand. The web page has the same numbers; change both.
+/// A detail in which no line begins with the dot between two parts.
+func tied(_ detail: String) -> String { detail.replacingOccurrences(of: " · ", with: "\u{A0}· ") }
+
+/// Where the columns of a `Flow` stand, and the mark after them. The web page has the same numbers; change both.
 struct FlowLayout {
     static let leastShare = 64.0, mostShare = 130.0        // of a column with the room beside its bar
     static let barPart = 0.62, mostBar = 72.0, corner = 3.0, leastBar = 2.0
-    static let above = 18.0, valueGap = 5.0, below = 6.0   // the room for the highest value, under each value, and over the names
+    static let above = 18.0, valueGap = 5.0, below = 6.0   // the room for the highest value, under each value, and under the plot
+    static let icon = 18.0, wordGap = 2.0                  // under the plot: the type's icon and its word
+    static let boxGap = 4.0, boxAside = 12.0               // what a tap shows: under the words, and as far beside the chart
     static let fade = 28.0                                 // at an edge with more behind it
-    static func plot(_ width: Double) -> Double { width >= 600 ? 120 : 96 }
+    static let lead = 0.19, markHeight = 4.0, markRound = 2.0, markGap = 6.0, markEnd = 4.0  // before the mark, in columns; to its word; after that
+    static func isWide(_ width: Double) -> Bool { width >= 600 }
+    static func plot(_ width: Double) -> Double { isWide(width) ? 120 : 96 }
 
     let flow: Flow
-    let share, bar, plot, above: Double
+    let share, bar, plot, above, mark: Double
+    /// The left edge of the mark, and the right one of everything.
+    let markStart, end: Double
     let scrolls: Bool
-    private let left: Double
+    private let left, scale: Double
 
-    /// `scale` is how much larger than usual the text is.
-    init(_ flow: Flow, width: Double, scale: Double = 1) {
-        let count = Double(flow.steps.count), least = Self.leastShare * scale
+    /// `word` is how wide the word beside the mark is, and `scale` how much larger than usual the text is.
+    init(_ flow: Flow, width: Double, word: Double = 0, scale: Double = 1) {
+        let least = Self.leastShare * scale
+        mark = Self.isWide(width) ? 24 : 16
+        let count = Double(flow.columns.count) + (flow.net == nil ? 0 : Self.lead), after = flow.net == nil ? 0 : mark + Self.markGap + word + Self.markEnd
         let whole = (width / least - 0.5).rounded(.down)  // columns in view, beside the half one which says that there are more
         self.flow = flow
-        scrolls = count * least > width
-        share = !scrolls ? min(width / count, max(Self.mostShare, least)) : whole < 1 ? least : width / (whole + 0.5)
+        self.scale = scale
+        scrolls = count * least + after > width
+        share = !scrolls ? min((width - after) / count, max(Self.mostShare, least)) : whole < 1 ? least : width / (whole + 0.5)
         bar = min(share * Self.barPart, Self.mostBar)
         plot = Self.plot(width)
         above = Self.above * scale
-        left = scrolls ? 0 : (width - share * count) / 2
+        left = scrolls ? 0 : (width - share * count - after) / 2
+        markStart = left + share * count
+        end = markStart + after
     }
 
     /// The left edge of a column, and of the bar in it.
@@ -346,8 +339,8 @@ struct FlowLayout {
     func cut(_ at: Int, in width: Double, scrolled: Double) -> Side? {
         guard scrolls else { return nil }
         if scrolled > 1, column(at) - scrolled < Self.fade - 1 { return .before }
-        let end = scrolled + width
-        return end < column(flow.steps.count) - 1 && column(at + 1) > end - Self.fade + 1 ? .after : nil
+        let seen = scrolled + width
+        return seen < end - 1 && column(at + 1) > seen - Self.fade + 1 ? .after : nil
     }
 
     func y(_ level: Double) -> Double {
@@ -361,9 +354,10 @@ struct FlowLayout {
         return step.kcal > 0 ? (y(step.from) - height, y(step.from)) : (y(step.from), y(step.from) + height)
     }
 
-    /// Where a detail of this height begins, from the top of the chart: over it, but in view and in the card.
-    static func detail(_ height: Double, room: (above: Double, below: Double), seen: Double) -> Double {
-        min(max(-height - 1, -room.above, seen + 2), room.below - height)
+    /// The middle of the word beside the mark: level with it, but never on the zero line.
+    func word(_ level: Double) -> Double {
+        let free = 9.6 * scale
+        return abs(y(level) - y(0)) >= free ? y(level) : y(0) + (level < 0 ? free : -free)
     }
 
     /// Where a value stands on.
