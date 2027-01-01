@@ -2,7 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .store import Invalid, valid_date
+from .schema import Invalid, valid_date
 
 
 def _utc_now() -> datetime:

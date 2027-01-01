@@ -3,13 +3,15 @@ import json
 import shutil
 import unittest
 
-from packages.diet.store import TARGETS, CloseRefused, Invalid, NotFound, Records, in_force, targets
+from packages.diet import store
+from packages.diet.schema import TARGETS, Invalid
+from packages.diet.store import CloseRefused, NotFound, Records, Unusable, in_force
 from packages.testing import scratch
 
 DAY = "2026-03-10"
-FOOD = {"date": DAY, "time": "08:10", "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
+FOOD = {"date": DAY, "time": "08:10", "name": "two boiled eggs", "type": "breakfast", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
         "carbs_g": 1.1, "fiber_g": 0, "estimated": True}
-RUN = {"date": DAY, "time": None, "name": "5 km run", "kcal": 409.5, "estimated": True, "type": "running"}
+RUN = {"date": DAY, "time": None, "kcal": 409.5, "estimated": True, "type": "running"}
 WEIGHT = {"date": DAY, "time": "07:30", "value": 82.405, "unit": "kg"}
 SCAN = {"date": DAY, "method": "DEXA", "unit": "lb", "total_mass": 185.2, "body_fat_pct": 24.8, "visceral_fat": 1.09}
 
@@ -78,55 +80,14 @@ class EveryKind(Base):
 
 
 class Exercise(Base):
-    LENGTH = ("type", "minutes", "distance", "distance_unit")
-
-    def of(self, record):
-        return tuple(record[field] for field in self.LENGTH)
-
-    def test_type_and_length_as_stated(self):
-        for given, saved in (
-                ({}, ("running", None, None, None)),
-                ({"type": "swimming"}, ("swimming", None, None, None)),
-                ({"type": "yoga", "minutes": 40.0}, ("yoga", 40, None, None)),
-                ({"type": "hiking", "minutes": 95, "distance": 3.1, "distance_unit": "mi"}, ("hiking", 95, 3.1, "mi")),
-                ({"minutes": 28.5, "distance": 5.23, "distance_unit": "km"}, ("running", 29, 5.23, "km")),
-                ({"minutes": 28.4, "distance": 42.195, "distance_unit": "km"}, ("running", 28, 42.2, "km")),
-                ({"distance": 5.0, "distance_unit": "km"}, ("running", None, 5, "km"))):
-            with self.subTest(given=given):
-                self.assertEqual(self.of(self.add("exercise", {**RUN, **given})), saved)
-        for given, parameter in (
-                ({"type": "chess"}, "type"), ({"type": None}, "type"), ({"minutes": 0}, "minutes"), ({"minutes": 0.4}, "minutes"),
-                ({"minutes": "40"}, "minutes"), ({"distance": 0, "distance_unit": "km"}, "distance"),
-                ({"distance": 0.004, "distance_unit": "km"}, "distance"), ({"distance": 5}, "distance_unit"),
-                ({"distance": 400, "distance_unit": "m"}, "distance_unit"), ({"distance_unit": "km"}, "distance")):
-            with self.subTest(given=given):
-                self.refused(parameter, self.add, "exercise", {**RUN, **given})
-
-    def test_changes(self):
-        self.add("exercise", {**RUN, "type": "running", "minutes": 28, "distance": 5, "distance_unit": "km"})
-        for changes, saved in (
-                ({"type": "cycling", "name": "5 km ride", "kcal": 150}, ("cycling", 28, 5, "km")),
-                ({"distance": 3, "distance_unit": "mi"}, ("cycling", 28, 3, "mi")),
-                ({"minutes": None}, ("cycling", None, 3, "mi")), ({"distance": None}, ("cycling", None, None, None))):
-            with self.subTest(changes=changes):
-                self.assertEqual(self.of(self.records.change("e1", changes)), saved)
-        for changes, parameter in (({"distance": 5}, "distance_unit"), ({"distance_unit": "km"}, "distance"),
-                                   ({"type": "chess"}, "type"), ({"type": None}, "type"), ({"minutes": -1}, "minutes")):
-            with self.subTest(changes=changes):
-                self.refused(parameter, self.records.change, "e1", changes)
-
-    def test_a_record_from_before_these_fields(self):
-        for item in (RUN, {**RUN, "name": "an hour of walking"}):
-            self.add("exercise", item)
-        document = self.records.read()
-        for record in document["exercise"]:
-            for field in self.LENGTH:
-                del record[field]
-        self.records.path.write_text(json.dumps(document))
-        changed = self.records.change("e1", {"type": "running", "minutes": 30, "distance": 5, "distance_unit": "km"})
-        self.assertEqual(self.of(changed), ("running", 30, 5, "km"))
-        self.assertEqual(self.records.read()["exercise"], [changed, document["exercise"][1]])
-        self.assertEqual(self.of(self.records.change("e2", {"kcal": 200})), (None,) * 4)
+    def test_other_keeps_its_words(self):
+        self.refused("note", self.add, "exercise", {**RUN, "type": "other"})
+        self.add("exercise", {**RUN, "type": "other", "note": " badminton ", "minutes": 60})
+        moved = self.records.change("e1", {"type": "strength"})
+        self.assertEqual((moved["type"], moved["note"], moved["minutes"], moved["kcal"]), ("strength", "badminton", 60, 410))
+        self.records.change("e1", {"note": None})
+        self.refused("note", self.records.change, "e1", {"type": "other"})
+        self.assertEqual(self.records.change("e1", {"type": "other", "note": "squash"})["note"], "squash")
 
 
 def entries(**series):
@@ -136,7 +97,7 @@ def entries(**series):
 
 class Targets(Base):
     def holds(self, name, day):
-        return (in_force(targets(self.records.read())[name], f"2026-03-{day}") or {"value": "no entry"})["value"]
+        return (in_force(self.records.read()["targets"][name], f"2026-03-{day}") or {"value": "no entry"})["value"]
 
     def test_each_has_its_own_entries(self):
         set_, delete = self.records.set_targets, self.records.delete_targets
@@ -187,37 +148,6 @@ class Targets(Base):
             with self.subTest(changes=changes):
                 self.refused(parameter, self.records.set_targets, DAY, changes)
 
-    def write(self, saved):
-        """Put ``saved`` in the file as its targets, or leave them out when it is None."""
-        self.add("food", FOOD)
-        document = {**self.records.read(), "targets": saved}
-        if saved is None:
-            del document["targets"]
-        self.records.path.write_text(json.dumps(document))
-        return document
-
-    def test_an_older_list_of_whole_entries(self):
-        document = self.write([{"date": f"2026-03-{day}", **dict(zip(TARGETS, values))} for day, *values in (
-            ("01", 1800, None, None, None, 30), ("05", 1800, None, 60, None, 30), ("10", 1700, None, None, None, 30),
-            ("12", 1800, None, None, 200, 30), ("15", 1800, None, 60, 200, None))])
-        series = {"kcal": [("01", 1800), ("10", 1700), ("12", 1800)], "fat_g": [("05", 60), ("10", None), ("15", 60)],
-                  "carbs_g": [("12", 200)], "fiber_g": [("01", 30), ("15", None)]}
-        self.assertEqual(targets(self.records.read()), entries(**series))
-        self.add("weight", WEIGHT)
-        self.assertEqual(self.records.read()["targets"], document["targets"])   # only a change of targets writes the series
-        answer = self.records.set_targets("2026-03-03", {"kcal": 1900})
-        self.assertEqual(answer, entries(**{**series, "kcal": [("01", 1800), ("03", 1900), ("10", 1700), ("12", 1800)]}))
-        self.assertEqual(self.records.read()["targets"], answer)
-
-    def test_a_file_from_before_targets(self):
-        document = self.write(None)
-        self.assertEqual(targets(self.records.read()), entries())
-        self.refused("date", self.records.delete_targets, DAY, ["kcal"])
-        self.assertNotIn("targets", self.records.read())
-        self.assertEqual(self.records.set_targets(DAY, {"kcal": 2000}), entries(kcal=[("10", 2000)]))
-        self.assertEqual(self.records.read()["food"], document["food"])
-
-
 class Resting(Base):
     def test_each_day_has_the_last_entry_up_to_it(self):
         set_, delete = self.records.set_resting, self.records.delete_resting
@@ -251,16 +181,6 @@ class Resting(Base):
         self.refused("date", self.records.set_resting, "2026-02-30", 1700)
         self.refused("date", self.records.delete_resting, "2026-03-11")
 
-    def test_a_file_from_before_it(self):
-        self.add("food", FOOD)
-        document = self.records.read()
-        del document["resting"]
-        self.records.path.write_text(json.dumps(document))
-        self.refused("date", self.records.delete_resting, DAY)
-        self.assertEqual(self.records.read(), document)
-        self.assertEqual(self.records.set_resting(DAY, 1700), [{"date": DAY, "kcal": 1700}])
-        self.assertEqual(self.records.read()["food"], document["food"])
-
 
 class DayClose(Base):
     def setUp(self):
@@ -279,8 +199,8 @@ class DayClose(Base):
     def test_saved_in_a_later_turn_of_the_chat_that_showed_the_recap(self):
         self.save("chat:1", "no_recap")
         self.records.open_close(DAY, "chat:1")
-        self.assertTrue(self.records.close_open(DAY))
-        self.assertFalse(self.records.close_open("2026-03-09"))
+        self.assertTrue(DAY in self.records.read()["closes"])
+        self.assertFalse("2026-03-09" in self.records.read()["closes"])
         self.save("chat:1", "same_turn")
         self.save("other:2", "other_chat")
         self.refused("text", self.records.save_summary, DAY, " ", "chat:2")
@@ -290,7 +210,7 @@ class DayClose(Base):
                                               "protein_g": 12.6, "fat_g": 10.6, "carbs_g": 1.1, "fiber_g": 0,
                                               "estimated": {"eaten": True, "burned": True, "net": True}}})
         self.assertEqual(self.records.read()["day_summary"], [summary])
-        self.assertFalse(self.records.close_open(DAY))
+        self.assertFalse(DAY in self.records.read()["closes"])
 
     def test_any_change_of_the_day_needs_a_new_recap(self):
         changes = [lambda: self.add("weight", WEIGHT), lambda: self.records.change("w1", {"value": 82.1}),
@@ -320,6 +240,52 @@ class DayClose(Base):
             self.records.open_close(DAY, f"chat:{turn}")
             self.save(f"chat:{turn + 1}", text=text)
         self.assertEqual([s["text"] for s in self.records.read()["day_summary"]], ["Eggs and a run."])
+
+    def test_a_recap_from_another_version_is_out_of_date(self):
+        document = self.records.read()
+        self.assertNotEqual(store._digest(document, DAY), store._digest({**document, "version": 1}, DAY))
+
+
+class TheFile(Base):
+    def unusable(self, code, act):
+        before = self.records.path.read_bytes()
+        with self.assertRaises(Unusable) as raised:
+            act()
+        self.assertEqual(raised.exception.code, code)
+        self.assertEqual(self.records.path.read_bytes(), before)
+        self.assertEqual(sorted(path.name for path in self.records.folder.iterdir()), ["records.json", "records.lock"])
+        return raised.exception.message
+
+    def test_a_file_that_does_not_fit_is_neither_read_nor_written(self):
+        document = self.add("food", FOOD) and self.records.read()
+        document["food"][0]["type"] = "brunch"
+        for text, code, words in (
+                (json.dumps(document), "records_invalid",
+                 "The records file is not valid and was left as it is: food f1: type must be one of breakfast, lunch, dinner, "
+                 "snack, sweets, drink, alcohol. Correct that entry or put back a backup."),
+                ("{", "records_invalid", "it is not JSON"), ("[]", "records_invalid", "the file must be an object."),
+                ('{"version": 1}', "records_unconverted", "These records are version 1; this app reads version 2. Run `bin/diet convert`"),
+                ('{"version": 3}', "records_unconverted", "These records are version 3; this app reads version 2. Update the app.")):
+            with self.subTest(text=text[:20]):
+                self.records.path.write_text(text)
+                for act in (self.records.read, lambda: self.add("food", FOOD), lambda: self.records.delete("f1")):
+                    self.assertIn(words, self.unusable(code, act))
+
+    def test_a_change_that_would_break_the_schema_is_not_written(self):
+        self.add("food", FOOD)
+        def act():
+            with self.records._writing() as document:
+                document["food"][0]["kcal"] = -5
+        self.assertIn("food f1: kcal must be a whole number from 0 to 100000.", self.unusable("records_invalid", act))
+        self.assertIsNone(Records(self.home).written)
+
+    def test_a_file_changed_during_a_write_is_not_overwritten(self):
+        self.add("food", FOOD)
+        other = json.dumps({**self.records.read(), "resting": [{"date": DAY, "kcal": 1700}]})
+        with self.assertRaises(Unusable) as raised, self.records._writing() as document:
+            document["food"].clear()
+            self.records.path.write_text(other)
+        self.assertEqual((raised.exception.code, self.records.path.read_text()), ("records_replaced", other))
 
 
 if __name__ == "__main__":

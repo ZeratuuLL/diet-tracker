@@ -8,9 +8,10 @@ import unittest
 from datetime import date
 from unittest import mock
 
-from packages.diet import http, records_cli, views
+from packages.diet import http, records_cli, schema, views
 from packages.diet.calc import NUTRIENTS
-from packages.diet.store import MEASURES, TARGETS, Records
+from packages.diet.schema import MEASURES, TARGETS
+from packages.diet.store import Records
 from packages.diet.tests import example
 from packages.paths import HOME_SETTING
 from packages.testing import scratch
@@ -23,13 +24,6 @@ TENTH = {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.
          "fiber_g": 8.1, "estimated": ESTIMATED}
 NINTH = {"kcal_eaten": 650, "kcal_burned": 140, "kcal_net": 510, "protein_g": 35, "fat_g": 20, "carbs_g": 80,
          "fiber_g": 4, "estimated": ESTIMATED}
-
-
-def flow(low, high, *steps):
-    """``steps`` are (kind, id, name, type, kcal, from, to); base and net have only the last three."""
-    full = [step if len(step) == 7 else (step[0], None, None, None, *step[1:]) for step in steps]
-    return {"low": low, "high": high,
-            "steps": [dict(zip(("kind", "id", "name", "type", "kcal", "from", "to"), step)) for step in full]}
 
 
 def energy(resting, since, exercise, burned, net):
@@ -65,15 +59,25 @@ class Example(Views):
             "calories": {"whole": "eaten", "total": 470, "slices": [
                 {"name": "protein", "kcal": 128, "pct": 27}, {"name": "fat", "kcal": 153, "pct": 33},
                 {"name": "carbs", "kcal": 189, "pct": 40}]},
-            "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
-                      "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
+            "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
             "targets": [],
-            "food": saved["food"][:3], "exercise": saved["exercise"][:1],
+            "food": [
+                {**saved["food"][0], "title": "Breakfast", "icon": "breakfast", "beside": "two boiled eggs",
+                 "detail": "Breakfast · two boiled eggs"},
+                {**saved["food"][1], "title": "Breakfast", "icon": "breakfast", "beside": "a banana", "detail": "Breakfast · a banana"},
+                {**saved["food"][2], "title": "Snack", "icon": "snack", "beside": "a protein bar", "detail": "Snack · a protein bar"}],
+            "exercise": [{**saved["exercise"][0], "title": "Running", "icon": "running", "beside": "5 km · 30 min",
+                          "detail": "Running · 5 km · 30 min · treadmill", "name": "treadmill", "distance": 5, "distance_unit": "km"}],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
-            "flow": flow(-410, 60, ("exercise", "e1", "5 km run in 30 minutes", "running", -410, 0, -410),
-                         ("food", "f1", "two boiled eggs", None, 155, -410, -255),
-                         ("food", "f2", "a banana", None, 105, -255, -150),
-                         ("food", "f3", "a protein bar", None, 210, -150, 60)),
+            "flow": {"low": -410, "high": 60, "steps": [
+                {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "Running · 5 km · 30 min · treadmill",
+                 "name": "treadmill", "type": "running", "kcal": -410, "from": 0, "to": -410},
+                {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "Breakfast · two boiled eggs",
+                 "name": "two boiled eggs", "type": None, "kcal": 155, "from": -410, "to": -255},
+                {"kind": "food", "id": "f2", "title": "Breakfast", "icon": "breakfast", "detail": "Breakfast · a banana",
+                 "name": "a banana", "type": None, "kcal": 105, "from": -255, "to": -150},
+                {"kind": "food", "id": "f3", "title": "Snack", "icon": "snack", "detail": "Snack · a protein bar",
+                 "name": "a protein bar", "type": None, "kcal": 210, "from": -150, "to": 60}]},
             "weight_change": {"value": -0.5, "since": "2026-03-09"},
             "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
                              "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]}})
@@ -231,7 +235,7 @@ class Edges(Views):
             "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
-            "flow": flow(0, 0), "weight_change": None,
+            "flow": {"low": 0, "high": 0, "steps": []}, "weight_change": None,
             "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": None, "points": []}})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
@@ -306,18 +310,9 @@ class Edges(Views):
 
     def test_day_order_is_time_then_creation(self):
         run = {"date": "2026-03-10", "kcal": 100, "estimated": False, "type": "running"}
-        self.records.add_many("exercise", [{**run, "name": name, "time": time} for name, time in
+        self.records.add_many("exercise", [{**run, "note": name, "time": time} for name, time in
                                            (("a", None), ("b", "18:00"), ("c", "07:00"), ("d", "18:00"), ("e", None))])
-        self.assertEqual([r["name"] for r in self.get("day/2026-03-10")["exercise"]], ["c", "b", "d", "a", "e"])
-
-    def test_an_exercise_from_before_types_reads_as_null(self):
-        run = {"date": "2026-03-10", "time": None, "name": "5 km run", "kcal": 400, "estimated": True, "type": "running"}
-        saved = self.records.add_many("exercise", [run])[0]
-        document = self.records.read()
-        for field in ("type", "minutes", "distance", "distance_unit"):
-            del document["exercise"][0][field]
-        self.assertEqual(views.day(document, "2026-03-10")["exercise"], [{**saved, "type": None}])
-        self.assertNotIn("type", document["exercise"][0])
+        self.assertEqual([r["note"] for r in self.get("day/2026-03-10")["exercise"]], ["c", "b", "d", "a", "e"])
 
     def test_scans_with_missing_measures(self):
         self.records.add_many("scan", [{"date": "2026-03-01", "unit": "lb", "total_mass": 180, "body_fat_pct": 24},
@@ -330,6 +325,59 @@ class Edges(Views):
         self.assertIsNone(views.scans(self.records.read(), from_date="2026-04-01")["unit"])
 
 
+class Words(Views):
+    def shown(self, kind, **fields):
+        record = {**dict.fromkeys(schema.RECORDS[kind]), "kind": kind, **fields}
+        return views._in_words(record)
+
+    def test_exercise(self):
+        every = {"distance_km": 5, "minutes": 28, "steps": 6000, "incline_pct": 2, "elevation_gain_m": 120, "pack_weight_kg": 9.1,
+                 "intensity": "hard", "avg_heart_rate": 152, "note": "treadmill"}
+        for fields, beside, detail, old in (
+                ({"type": "swimming"}, "", "Swimming", ("Swimming", None, None)),
+                ({"type": "running", **every}, "5 km · 28 min", "Running · 5 km · 28 min · 6000 steps · 2% incline · 120 m up · "
+                 "9.1 kg pack · hard · 152 bpm · treadmill", ("treadmill", 5, "km")),
+                ({"type": "walking", "distance_km": 9.656}, "9.66 km", "Walking · 9.66 km", ("Walking", 9.66, "km")),
+                ({"type": "walking", "distance_km": 0.4, "steps": 500}, "400 m · 500 steps", "Walking · 400 m · 500 steps",
+                 ("Walking", 0.4, "km")),
+                ({"type": "other", "minutes": 60, "note": "badminton"}, "badminton", "Other · 60 min · badminton",
+                 ("badminton", None, None))):
+            with self.subTest(fields=fields):
+                shown = self.shown("exercise", **fields)
+                self.assertEqual((shown["beside"], shown["detail"]), (beside, detail))
+                self.assertEqual((shown["name"], shown["distance"], shown["distance_unit"]), old)
+
+    def test_every_type_has_its_title_and_icon(self):
+        for kind in ("food", "exercise"):
+            for entry in schema.TYPES[kind]:
+                shown = self.shown(kind, type=entry["id"], name="x", note="x")
+                self.assertEqual((shown["title"], shown["icon"]), (entry["name"], entry["icon"]))
+
+    def test_base_and_net(self):
+        self.example()
+        self.records.set_resting("2026-03-10", 1730)
+        steps = self.get("day/2026-03-10")["flow"]["steps"]
+        self.assertEqual(steps[0], {"kind": "base", "id": None, "title": "Base burn", "icon": "base", "detail": "Base burn",
+                                    "name": None, "type": None, "kcal": -1730, "from": 0, "to": -1730})
+        self.assertEqual(steps[-1], {"kind": "net", "id": None, "title": "Net", "icon": None, "detail": "Net",
+                                     "name": None, "type": None, "kcal": -1670, "from": 0, "to": -1670})
+
+    def test_alcohol_in_the_ring(self):
+        self.records.add_many("food", [{"date": "2026-03-10", "name": name, "type": type_, "kcal": kcal, "protein_g": grams, "fat_g": 0,
+                                        "carbs_g": 0, "fiber_g": 0, "estimated": True}
+                                       for name, type_, kcal, grams in (("bar", "snack", 100, 25), ("vodka", "alcohol", 100, 0))])
+        self.assertEqual([(part["name"], part["kcal"]) for part in self.get("day/2026-03-10")["calories"]["slices"]],
+                         [("protein", 100), ("other", 100)])
+
+    def test_a_file_that_cannot_be_used_is_503(self):
+        self.example()
+        for text, code in (("{", "records_invalid"), ('{"version": 1}', "records_unconverted")):
+            self.records.path.write_text(text)
+            for path in ("day/2026-03-10", "period/2026-03-10/7", "scans"):
+                status, body = http.handle(path.split("/"), self.home)
+                self.assertEqual((status, body["error"]["code"]), (503, code))
+
+
 class Flow(Views):
     """The day as steps. Each record is (kind, name, kcal, time) with, when it matters, its creation."""
     DAY = "2026-03-10"
@@ -337,18 +385,19 @@ class Flow(Views):
                  ("food", "milk tea", 319, "15:00"), ("exercise", "run", 399, "18:30")]
 
     def shown(self, records, resting=None):
-        document = self.records.read()
+        document = schema.empty()
         document["resting"] = [{"date": "2026-03-01", "kcal": resting}]
         for index, (kind, name, kcal, time, *created) in enumerate(records, 1):
             document[kind].append({
-                "id": f"{kind[0]}{index}", "kind": kind, "date": self.DAY, "time": time, "name": name, "kcal": kcal,
+                **dict.fromkeys(schema.RECORDS[kind]),
+                "id": f"{kind[0]}{index}", "kind": kind, "date": self.DAY, "time": time, "kcal": kcal,
                 "estimated": True, "created_at": f"2026-03-10T20:00:{created[0] if created else index:02}Z",
-                **({"type": "running"} if kind == "exercise" else dict.fromkeys(NUTRIENTS, 0))})
-        return views.day(document, self.DAY)
+                **({"type": "running", "note": name} if kind == "exercise" else
+                   {"type": "snack", "name": name, **dict.fromkeys(NUTRIENTS, 0)})})
+        return views.on_screen(views.day(document, self.DAY))
 
     def spans(self, *given):
-        shown = self.shown(*given)
-        found = views.flow(shown)
+        found = self.shown(*given)["flow"]
         return found["low"], found["high"], [(s["name"] or s["kind"], s["kcal"], s["from"], s["to"]) for s in found["steps"]]
 
     def test_each_step_starts_where_the_one_before_ended(self):
@@ -378,7 +427,7 @@ class Flow(Views):
                    ("exercise", "no time, in between", 6, None, 20), ("exercise", "same time, created first", 7, "12:00", 35),
                    ("exercise", "tie, exercise", 8, "09:00", 30), ("exercise", "first", 9, "07:00", 60)]
         shown = self.shown(records)
-        self.assertEqual([step["name"] for step in views.flow(shown)["steps"]], [
+        self.assertEqual([step["name"] for step in shown["flow"]["steps"]], [
             "first", "tie", "tie, second in its list", "tie, exercise", "same time, created first",
             "same time, created later", "no time", "no time, in between", "no time, created last"])
         self.assertEqual([record["name"] for record in shown["exercise"]], [

@@ -21,20 +21,20 @@ class Calc(unittest.TestCase):
                                   "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
                                   "estimated": {"eaten": True, "burned": True, "net": True}})
         self.assertEqual(str(totals["fat_g"]), "18")
-        self.assertEqual(calc.split(totals), {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40,
-                                              "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189})
+        self.assertEqual(calc.split(totals), {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40})
 
-    def test_split_calories_add_up_to_the_calories_eaten(self):
+    def test_slices_add_up_to_the_calories_eaten(self):
         for eaten, protein, fat, carbs, expected in (
                 (650, 35, 20, 80, (142, 183, 325)),      # 142.2, 182.8, 325: rounding each is enough
                 (100, 9, 4, 9, (34, 33, 33)),            # three equal thirds: the first takes the rest
                 (101, 9, 4, 9, (34, 34, 33)),
-                (200, 9, 4, 9, (67, 67, 66)),            # rounding each would give 201
+                (110, 9, 4, 9, (37, 37, 36)),            # rounding each would give 111
                 (89, 0, 0, 27, (0, 0, 89)),
                 (0, 1, 1, 1, (0, 0, 0))):
             with self.subTest(eaten=eaten, grams=(protein, fat, carbs)):
-                split = calc.split(calc.totals([food(eaten, protein, fat, carbs, 0)], []))
-                self.assertEqual(tuple(split[f"{name}_kcal"] for name in ("protein", "fat", "carbs")), expected)
+                slices = calc.calories(calc.totals([food(eaten, protein, fat, carbs, 0)], []), None, [])["slices"]
+                found = {part["name"]: part["kcal"] for part in slices}
+                self.assertEqual(tuple(found.get(name, 0) for name in ("protein", "fat", "carbs")), expected)
 
     def test_what_the_calories_are_made_of(self):
         for name, (eaten, *grams), budget, whole, total, expected in (
@@ -53,10 +53,27 @@ class Calc(unittest.TestCase):
                 ("nothing eaten", (0, 0, 0, 0), 1800, "budget", 1800, [("left", 1800, 100)]),
                 ("nothing at all", (0, 0, 0, 0), None, "eaten", 0, [])):
             with self.subTest(name):
-                answer = calc.calories(calc.totals([food(eaten, *grams, 0)], []), budget)
+                answer = calc.calories(calc.totals([food(eaten, *grams, 0)], []), budget, [])
                 self.assertEqual((answer["whole"], answer["total"]), (whole, total))
                 self.assertEqual([tuple(part.values()) for part in answer["slices"]], expected)
                 self.assertEqual(sum(part["kcal"] for part in answer["slices"]), total)
+
+    def test_what_alcohol_adds_beyond_its_grams_is_other(self):
+        day = [food(500, 25, 20, 55, 0), food(900, 60, 40, 75, 0), food(690, 45, 30, 60, 0)]
+        beer, spirit = food(150, 2, 0, 13, 0), food(150, 0, 0, 0, 0)
+        for name, eaten, alcohol, budget, expected in (
+                ("a beer in a full day", [*day, beer], [beer], 2400, {"protein": 528, "fat": 810, "carbs": 812, "other": 90, "left": 160}),
+                ("the same as a drink", [*day, beer], [], 2400, {"protein": 550, "fat": 844, "carbs": 846, "left": 160}),
+                ("grams that explain too much", [food(100, 30, 0, 0, 0), spirit], [spirit], None, {"protein": 100, "other": 150}),
+                ("food that is not explained either", [food(100, 10, 0, 0, 0), spirit], [spirit], None, {"protein": 40, "other": 210}),
+                ("alcohol alone", [spirit], [spirit], None, {"other": 150}),
+                ("more grams than calories", [food(100, 0, 0, 30, 0)], [food(100, 0, 0, 30, 0)], None, {"carbs": 100}),
+                ("parts of a calorie", [food(155, 1.6, 0, 12.6, 0), food(210, 20, 7, 22, 0)], [food(155, 1.6, 0, 12.6, 0)], None,
+                 {"protein": 80, "fat": 59, "carbs": 128, "other": 98})):
+            with self.subTest(name):
+                answer = calc.calories(calc.totals(eaten, []), budget, alcohol)
+                self.assertEqual({part["name"]: part["kcal"] for part in answer["slices"]}, expected)
+                self.assertEqual(sum(part["kcal"] for part in answer["slices"]), answer["total"])
 
     def test_energy(self):
         for name, sums, resting, ate, burned, net in (
@@ -120,6 +137,13 @@ class Calc(unittest.TestCase):
         self.assertEqual(calc.mass(180, "lb", "kg"), 81.6)
         self.assertEqual(str(calc.mass(82.1, "kg", "lb")), "181")
         self.assertEqual(calc.mass(82.45, "kg", "kg"), 82.5)
+
+    def test_lengths_convert_to_metric(self):
+        for value, unit, into, step, expected in ((3.1, "mi", "km", calc.THOUSANDTH, 4.989), (6, "mi", "km", calc.THOUSANDTH, 9.656),
+                                                  (400, "m", "km", calc.THOUSANDTH, 0.4), (100, "yd", "km", calc.THOUSANDTH, 0.091),
+                                                  (1500, "ft", "m", calc.WHOLE, 457), (20, "lb", "kg", calc.TENTH, 9.1)):
+            with self.subTest(unit=unit):
+                self.assertEqual(calc.rounded(calc.converted(value, unit, into), step), expected)
 
     def test_change(self):
         self.assertEqual(calc.change(82.9, 82.4), -0.5)

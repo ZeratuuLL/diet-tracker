@@ -1,6 +1,6 @@
 """Command-line entry: ``bin/diet serve`` and ``bin/diet records``.
 
-``serve`` runs the one server for a storage folder. ``records`` hands its arguments to
+``serve`` runs the one server for a storage folder, when its records can be read. ``records`` hands its arguments to
 ``packages.diet.records_cli``.
 """
 import argparse
@@ -8,7 +8,9 @@ import sys
 from urllib.parse import urlsplit
 
 from . import server
+from .. import paths
 from ..diet import records_cli
+from ..diet.store import Records, Unusable
 
 
 def _host_name(value: str) -> str:
@@ -35,6 +37,11 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["records"]:
         return records_cli.main(argv[1:])
     args = parser.parse_args(argv)
+    try:
+        Records(paths.home()).read()
+    except Unusable as error:
+        print(error.message, file=sys.stderr)
+        return 1
     return server.serve(args.port, args.allow_host)
 
 
