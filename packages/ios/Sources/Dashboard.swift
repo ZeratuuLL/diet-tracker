@@ -1,4 +1,4 @@
-// The dashboard's three answers, as packages/diet/README.md describes them, and how their figures are written.
+// The dashboard's answers but the week's, as packages/diet/README.md describes them, and how their figures are written.
 // Every figure is final: nothing here adds, rounds or converts.
 // Foundation only, so it also compiles into the macOS checks.
 import Foundation
@@ -44,7 +44,22 @@ struct Day: Decodable, Hashable {
         return Day(noon: calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12))!)
     }
 
+    /// Of the same week.
+    var monday: Day { adding(-((Self.calendar.component(.weekday, from: noon) + 5) % 7)) }
+
+    /// "Wed", or "W", or "Wednesday".
+    func weekday(_ width: Date.FormatStyle.Symbol.Weekday = .abbreviated) -> String {
+        noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).weekday(width))
+    }
+
     func adding(_ days: Int) -> Day { Day(noon: Self.calendar.date(byAdding: .day, value: days, to: noon)!) }
+
+    /// "Dec 21 – 27", "Dec 28 – Jan 3", or "Nov 3, 2025 – Nov 9, 2025" when none of it is in the year of the given day.
+    func text(to end: Day, seen today: Day) -> String {
+        let parts = { Self.calendar.dateComponents([.year, .month, .day], from: $0) }, last = parts(end.noon)
+        if ![parts(noon).year, last.year].contains(parts(today.noon).year) { return "\(text(year: true)) – \(end.text(year: true))" }
+        return "\(text(weekday: false)) – \(last.month == parts(noon).month ? "\(last.day!)" : end.text(weekday: false))"
+    }
 
     /// "Wed, Dec 30", or "Dec 30" without the weekday, or "Dec 30, 2026" with the year.
     func text(year: Bool = false, weekday: Bool = true) -> String {
