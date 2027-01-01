@@ -9,6 +9,15 @@
       "versions": [
         {
           "version": "1.0",
+          "buildVersion": "270101.55642",
+          "date": "2026-12-31",
+          "minOSVersion": "17.4",
+          "size": 1218419,
+          "sha256": "bb325f88a5c26640fdec1b4dc3fe6e7ee7309c002135ed38d4b6fff54205f771",
+          "downloadURL": "https://github.com/ZeratuuLL/diet-tracker/releases/download/ios-test-270101.55642/DietTrackerTest.ipa"
+        },
+        {
+          "version": "1.0",
           "buildVersion": "270101.40541",
           "date": "2026-12-31",
           "minOSVersion": "17.4",
