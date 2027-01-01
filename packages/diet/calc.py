@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 WHOLE, TENTH, HUNDREDTH, THOUSANDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01"), Decimal("0.001")
 NUTRIENTS = ("protein_g", "fat_g", "carbs_g", "fiber_g")
+AMOUNTS = ("minutes", "distance_km", "steps", "elevation_gain_m")   # of an exercise, that can be added up
 # Each unit of length in metres and of mass in kilograms.
 _UNITS = {"m": Decimal(1), "km": Decimal(1000), "mi": Decimal("1609.344"), "yd": Decimal("0.9144"), "ft": Decimal("0.3048"),
           "kg": Decimal(1), "lb": Decimal("0.45359237")}
@@ -39,6 +40,19 @@ def totals(food: list[dict], exercise: list[dict]) -> dict:
     return {"kcal_eaten": number(eaten), "kcal_burned": number(burned), "kcal_net": number(eaten - burned),
             **{field: number(_sum(food, field)) for field in NUTRIENTS},
             "estimated": {**estimated, "net": any(estimated.values())}}
+
+
+def summed(kind: str, records: list[dict]) -> dict:
+    """How many foods or exercises these are and their sums. An exercise's amounts are optional, so each
+    sum comes with how many ``records`` state it, and is None when none does."""
+    if kind == "food":
+        amounts = {field: number(_sum(records, field)) for field in NUTRIENTS}
+    else:
+        stated = {field: [record for record in records if record[field] is not None] for field in AMOUNTS}
+        amounts = {field: {"sum": number(_sum(some, field)) if some else None, "records": len(some)}
+                   for field, some in stated.items()}
+    return {"count": len(records), "kcal": number(_sum(records, "kcal")), **amounts,
+            "estimated": any(record["estimated"] for record in records)}
 
 
 def energy(sums: dict, resting: int | None, ate: bool) -> dict:

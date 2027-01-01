@@ -56,12 +56,12 @@ class Tools(unittest.TestCase):
 class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
-                                         "delete_record", "get_day", "get_period", "get_scans", "get_latest_weight",
+                                         "delete_record", "get_day", "get_period", "get_records", "get_scans", "get_latest_weight",
                                          "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
                                          "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
-                         ["get_day", "get_period", "get_scans", "get_latest_weight"])
+                         ["get_day", "get_period", "get_records", "get_scans", "get_latest_weight"])
         self.assertEqual([tools.label(name) for name in ("recap_day", "set_resting_burn", "delete_resting_burn", "nope")],
                          ["Day recap", "Set base burn", "Delete base burn", "Unknown tool"])
 
@@ -77,6 +77,51 @@ class Registry(unittest.TestCase):
             self.assertEqual(form["enum"], [entry["id"] for entry in TYPES[kind]])
             for entry in TYPES[kind]:
                 self.assertIn(f"{entry['id']}: {entry['covers']}", form["description"])
+
+
+class RecordsOfAType(Tools):
+    def test_sums_and_records(self):
+        for day, item in (("2026-03-02", EGGS), ("2026-03-01", BANANA), ("2026-02-28", EGGS), ("2026-03-03", EGGS)):
+            self.data("log_food", items=[item], date=day)
+        run = {"type": "running", "estimated": False}
+        for day, fields in (("2026-03-02", {"kcal": 300, "distance": 5, "distance_unit": "km", "minutes": 30}),
+                            ("2026-03-01", {"kcal": 200, "distance": 3.1, "distance_unit": "mi"}),
+                            ("2026-03-03", {"kcal": 100}), ("2026-03-03", {"kcal": 50, "type": "other", "note": "yoga", "minutes": 20})):
+            self.data("log_exercise", **{**run, **fields}, date=day)
+        span = {"from_date": "2026-03-01", "to_date": "2026-03-31"}
+        eggs = self.data("get_records", kind="food", type="breakfast", **span)
+        self.assertEqual({key: eggs[key] for key in eggs if key != "records"}, {
+            "kind": "food", "type": "breakfast", **span, "count": 2, "kcal": 310, "protein_g": 25.2, "fat_g": 21.2, "carbs_g": 2.2,
+            "fiber_g": 0, "estimated": True})
+        self.assertEqual([record["id"] for record in eggs["records"]], ["f1", "f4"])
+        runs = self.data("get_records", kind="exercise", type="running", **span)
+        none = {"steps": {"sum": None, "records": 0}, "elevation_gain_m": {"sum": None, "records": 0}}
+        sums = {"count": 3, "kcal": 600, "minutes": {"sum": 30, "records": 1}, "distance_km": {"sum": 9.989, "records": 2}, **none,
+                "estimated": False}
+        self.assertEqual({key: runs[key] for key in sums}, sums)
+        self.assertEqual([record["id"] for record in runs["records"]], ["e2", "e1", "e3"])
+        every = self.data("get_records", kind="exercise", **span)
+        self.assertEqual((every["count"], every["kcal"], every["minutes"]), (4, 650, {"sum": 50, "records": 2}))
+        self.assertEqual(every["by_type"], [
+            {"type": "running", **sums},
+            {"type": "other", "count": 1, "kcal": 50, "minutes": {"sum": 20, "records": 1}, "distance_km": {"sum": None, "records": 0},
+             **none, "estimated": False}])
+        self.assertEqual(self.data("get_records", kind="food", from_date="2026-03-03")["count"], 1)   # up to today
+
+    def test_at_most_100_records(self):
+        self.data("log_food", items=[EGGS] * 20, date=DAY)
+        for _ in range(4):
+            self.data("log_food", items=[EGGS] * 20, date=DAY)
+        self.assertEqual(len(self.data("get_records", kind="food", from_date=DAY, to_date=DAY)["records"]), 100)
+        self.data("log_food", items=[BANANA], date=DAY)
+        answer = self.data("get_records", kind="food", from_date=DAY, to_date=DAY)
+        self.assertEqual((answer["count"], answer["records"]), (101, None))
+
+    def test_refused(self):
+        self.rejected("get_records", [({"kind": "food", "from_date": DAY, **more}, parameter) for more, parameter in (
+            ({"kind": "weight"}, "kind"), ({"type": "running"}, "type"), ({"type": "brunch"}, "type"), ({"from_date": "March"}, "from_date"),
+            ({"to_date": "2026-02-01"}, "from_date"), ({"from_date": "2025-01-01", "to_date": "2026-01-02"}, "from_date"))])
+        self.assertEqual(self.data("get_records", kind="food", from_date="2024-01-01", to_date="2024-12-31")["count"], 0)
 
 
 class Logging(Tools):

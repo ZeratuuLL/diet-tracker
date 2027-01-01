@@ -10,6 +10,7 @@ from .schema import MASSES, MEASURES, Invalid, valid_date
 from .store import in_force, on_day
 
 MOST_DAYS = 30
+MOST_RECORD_DAYS, MOST_RECORDS = 366, 100   # of ``records``
 TREND_DAYS = 14
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
 
@@ -210,6 +211,24 @@ def period(document: dict, end: str, days: int) -> dict:
             "energy": calc.net_average([entry["energy"]["net"] for entry in per_day]),
             "weight": {"unit": unit, "points": points,
                        "change": calc.change(points[0]["value"], points[-1]["value"]) if len(points) > 1 else None}}
+
+
+def records(document: dict, kind: str, from_date: str, to_date: str, type_: str | None = None) -> dict:
+    """The foods or exercises of ``from_date`` to ``to_date``, both included, and their sums: of ``type_``,
+    or of all with the same sums for each type."""
+    first, last = valid_date(from_date, "from_date"), valid_date(to_date, "to_date")
+    if not 0 <= (date.fromisoformat(last) - date.fromisoformat(first)).days < MOST_RECORD_DAYS:
+        raise Invalid("from_date", f"from_date must be on or before {last}, and the days from it to that one at most "
+                                   f"{MOST_RECORD_DAYS}.")
+    types = schema.RECORDS[kind]["type"]
+    wanted = types.values if type_ is None else [types.given("type", type_)]
+    found = sorted((record for record in document[kind] if first <= record["date"] <= last and record["type"] in wanted),
+                   key=_clock)
+    answer = {"kind": kind, "type": type_, "from_date": first, "to_date": last, **calc.summed(kind, found)}
+    if type_ is None:
+        each = {name: [record for record in found if record["type"] == name] for name in wanted}
+        answer["by_type"] = [{"type": name, **calc.summed(kind, some)} for name, some in each.items() if some]
+    return {**answer, "records": found if len(found) <= MOST_RECORDS else None}
 
 
 def scans(document: dict, from_date: str | None = None, to_date: str | None = None) -> dict:
