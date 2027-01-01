@@ -98,6 +98,7 @@ struct ListNotice: Equatable {
     var listNotice: ListNotice?  // why a delete did not happen, or where a new chat went
     var path: [Route] = []
     @ObservationIgnored private var loadingCatalogs: [String: UUID] = [:]  // the current read of each runtime
+    @ObservationIgnored private var weightUnitRead = 0  // the latest read; an earlier one says nothing any more
     @ObservationIgnored private var listEpoch = 0  // bumps when this app adds or removes a chat
     private var chats: [String: Chat] = [:]
 
@@ -126,25 +127,20 @@ struct ListNotice: Equatable {
     /// On opening Settings: it can have been changed in a chat or on another device.
     func readWeightUnit() async {
         guard let api, weightUnit.wanted == nil else { return }
-        weightUnit = WeightUnit()
-        let changes = weightUnitChanges
+        weightUnitRead += 1
+        let read = weightUnitRead
+        weightUnit.ask()
         let answer = await Self.asked { try await api.weightUnit() }
-        // A choice made while this was on its way has its own answer.
-        if api.server == server, weightUnit.wanted == nil, weightUnitChanges == changes, !Task.isCancelled { weightUnit.read(answer) }
+        if api.server == server, read == weightUnitRead, !Task.isCancelled { weightUnit.read(answer) }
     }
 
     func chooseWeightUnit(_ unit: String) async {
-        guard let api, weightUnit.wanted == nil, unit != weightUnit.saved else { return }
+        guard let api, weightUnit.open, unit != weightUnit.saved else { return }
         weightUnit.choose(unit)
         let answer = await Self.asked { try await api.weightUnit(saving: unit) }
         guard api.server == server else { return }
         weightUnit.answered(answer)
-        if case .failure(let error) = answer, !error.unanswered { return }
-        if weightUnit.wanted != nil {
-            let now = await Self.asked { try await api.weightUnit() }
-            guard api.server == server else { return }
-            weightUnit.read(now)
-        }
+        if weightUnit.unconfirmed != nil { await readWeightUnit() } else if weightUnit.problem != nil { return }
         weightUnitChanges += 1
     }
 

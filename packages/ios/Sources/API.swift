@@ -122,7 +122,7 @@ struct APIError: Error, Equatable {
     /// The server cannot use the saved records as they are, so no figure read from them stands any more.
     var recordsRefused: Bool { ["records_invalid", "records_unconverted"].contains(code) }
     /// The server did not say what became of the request: it may have been carried out.
-    var unanswered: Bool { status == 0 || status >= 500 && !recordsRefused }
+    var unanswered: Bool { status == 0 || status >= 500 && !recordsRefused && code != "records_replaced" }
     /// The app's copy of a model list is out of date.
     var staleCatalog: Bool { ["catalog_unavailable", "model_not_in_catalog", "effort_invalid"].contains(code) }
 }
@@ -266,29 +266,42 @@ func replyParts(_ text: String?, _ calls: [ToolCall], _ thinking: [Thinking] = [
 
 /// The unit of every body weight, which the server keeps for all devices, and what became of a choice of another.
 struct WeightUnit: Equatable {
-    private(set) var saved: String?   // as the server last said; nil while that is not known
-    private(set) var wanted: String?  // on its way to the server
+    private(set) var saved: String?        // as the server last said; nil while that is not known
+    private(set) var wanted: String?       // on its way to the server
+    private(set) var unconfirmed: String?  // sent, and never answered
+    private(set) var reading = false
     private(set) var problem: String?
 
     /// The one to mark as the current one, if any.
     var marked: String? { wanted ?? saved }
+    /// Another can be chosen: there is a saved one to go back to.
+    var open: Bool { saved != nil && wanted == nil }
 
-    mutating func choose(_ unit: String) { (wanted, problem) = (unit, nil) }
+    mutating func choose(_ unit: String) { self = WeightUnit(saved: saved, wanted: unit) }
 
-    /// The server's answer to the choice. Without one it is not known what was saved, and the unit has to be read.
+    /// The server's answer to the choice. Without one it is not known which unit is saved until the next read.
     mutating func answered(_ answer: Result<String, APIError>) {
         switch answer {
         case .success(let unit): self = WeightUnit(saved: unit)
-        case .failure(let error): (wanted, problem) = (error.unanswered ? wanted : nil, error.message)
+        case .failure(let error) where error.unanswered: lose(wanted, error)
+        case .failure(let error): self = WeightUnit(saved: saved, problem: error.message)
         }
     }
 
-    /// What was read, on its own or after a choice without an answer.
+    /// A read is on its way. What was said about a choice without an answer stands until the read is there.
+    mutating func ask() { self = WeightUnit(unconfirmed: unconfirmed, reading: true, problem: unconfirmed == nil ? nil : problem) }
+
     mutating func read(_ answer: Result<String, APIError>) {
         switch answer {
-        case .success(let unit): self = WeightUnit(saved: unit, problem: wanted == nil || wanted == unit ? nil : problem)
-        case .failure(let error): self = WeightUnit(problem: (wanted.map { "It is not known whether \($0) was saved. " } ?? "") + error.message)
+        case .success(let unit):
+            let other = unconfirmed.flatMap { $0 == unit ? nil : "The server still has \(unit). Choose \($0) again." }
+            self = WeightUnit(saved: unit, problem: other)
+        case .failure(let error): lose(unconfirmed, error)
         }
+    }
+
+    private mutating func lose(_ unit: String?, _ error: APIError) {
+        self = WeightUnit(unconfirmed: unit, problem: (unit.map { "It is not known whether \($0) was saved. " } ?? "") + error.message)
     }
 }
 
