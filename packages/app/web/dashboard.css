@@ -499,7 +499,8 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
 
 /* ---------- eaten and burned ---------- */
 
-.account-chart { max-width: 360px; }
+/* Wider only once the card has room to spare beside it. */
+.account-chart { max-width: clamp(360px, 100% - 40px, 560px); }
 
 .waterfall svg { display: block; margin-bottom: 4px; overflow: visible; }
 

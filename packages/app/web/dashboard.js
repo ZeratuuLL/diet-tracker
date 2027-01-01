@@ -331,7 +331,7 @@ window.Dashboard = (() => {
 
     root.redraw = (width) => {
       const room = (width - gutter) / columns.length;
-      const thick = Math.min(room / 2, 40);
+      const thick = Math.min(room / 2, Math.max(40, width / 10));
       const left = (index) => gutter + room * (index + 0.5) - thick / 2;
       plot.replaceChildren(
         svg('line', { class: 'zero', x2: width, y1: y(0), y2: y(0) }),
