@@ -6,12 +6,14 @@ import SwiftUI
 
     enum Request: Hashable {
         case day(Day)
+        case week(Day, today: Day)  // its Monday
         case period(Day, days: Int)
         case scans
     }
 
     enum Answer {
         case day(DayRecords)
+        case week(WeekRecords)
         case period(PeriodRecords)
         case scans(ScanRecords)
     }
@@ -19,6 +21,7 @@ import SwiftUI
     var page = Page.day
     private(set) var today = Day.today()
     private var chosen: Day?  // nil: today, also after midnight
+    private var chosenWeek: Day?  // its Monday; nil: the one with today
     private var answers: [Request: Answer] = [:]
     private var problems: [Request: APIError] = [:]
     @ObservationIgnored private var reads = 0
@@ -28,11 +31,12 @@ import SwiftUI
     init(api: AgentAPI) { self.api = api }
 
     var day: Day { chosen ?? today }
+    var week: Day { chosenWeek ?? today.monday }
 
     var request: Request {
         switch page {
         case .day: .day(day)
-        case .week: .period(today, days: 7)
+        case .week: .week(week, today: today)
         case .month: .period(today, days: 30)
         case .scans: .scans
         }
@@ -47,7 +51,17 @@ import SwiftUI
         chosen = next == today ? nil : next
     }
 
-    func moveToToday() { chosen = nil }
+    func move(weeks: Int) {
+        let next = week.adding(7 * weeks)
+        chosenWeek = next == today.monday ? nil : next
+    }
+
+    func moveToToday() { (chosen, chosenWeek) = (nil, nil) }
+
+    func open(_ day: Day) {
+        chosen = day == today ? nil : day
+        page = .day
+    }
 
     func load() async {
         if today != .today() { today = .today() }
@@ -57,6 +71,7 @@ import SwiftUI
         do {
             let answer: Answer = switch request {
             case .day(let day): .day(try await api.day(day))
+            case .week(let week, let today): .week(try await api.week(week, today: today))
             case .period(let end, let days): .period(try await api.period(end, days: days))
             case .scans: .scans(try await api.scans())
             }
