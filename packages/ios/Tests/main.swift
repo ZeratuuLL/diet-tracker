@@ -552,16 +552,24 @@ check(dates("2026-12-21", seen: "2026-12-31") == "Dec 21 – 27" && dates("2026-
 let unitRefused = APIError(status: 400, code: "invalid", message: "No such unit."), unitLost = APIError(status: 0, code: "network", message: "Lost.")
 let unitGateway = APIError(status: 502, code: "gateway", message: "No server.")
 func unitAfter(_ steps: (inout WeightUnit) -> Void...) -> WeightUnit { steps.reduce(into: WeightUnit()) { $1(&$0) } }
-func says(_ unit: WeightUnit, _ marked: String?, _ problem: String?) -> Bool { unit.marked == marked && unit.problem == problem }
-check(says(unitAfter(), nil, nil) && says(unitAfter({ $0.read(.success("kg")) }), "kg", nil) && says(unitAfter({ $0.read(.failure(unitLost)) }), nil, "Lost."), "no unit is claimed before the server says it")
-check(says(unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }), "lb", nil)
-      && says(unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }, { $0.answered(.success("lb")) }), "lb", nil)
-      && says(unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }, { $0.answered(.failure(unitRefused)) }), "kg", "No such unit."), "a choice that is saved stays, and a refused one goes back")
-for error: APIError in [unitLost, unitGateway] {
-    let open = unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") }, { $0.answered(.failure(error)) })
-    func then(_ answer: Result<String, APIError>) -> WeightUnit { var next = open; next.read(answer); return next }
-    check(open.wanted == "lb" && says(then(.success("lb")), "lb", nil) && says(then(.success("kg")), "kg", error.message)
-          && says(then(.failure(unitLost)), nil, "It is not known whether lb was saved. Lost."), "a choice without an answer is what is read next")
+let unitReplaced = APIError(status: 503, code: "records_replaced", message: "Nothing was saved.")
+func says(_ unit: WeightUnit, _ marked: String?, _ problem: String?, open: Bool) -> Bool { unit.marked == marked && unit.problem == problem && unit.open == open }
+check(says(unitAfter(), nil, nil, open: false) && says(unitAfter({ $0.ask() }), nil, nil, open: false)
+      && says(unitAfter({ $0.ask() }, { $0.read(.success("kg")) }), "kg", nil, open: true)
+      && says(unitAfter({ $0.ask() }, { $0.read(.failure(unitLost)) }), nil, "Lost.", open: false), "no unit is claimed or can be chosen before the server says which is saved")
+let unitChosen = unitAfter({ $0.read(.success("kg")) }, { $0.choose("lb") })
+func unitThen(_ unit: WeightUnit, _ step: (inout WeightUnit) -> Void) -> WeightUnit { var next = unit; step(&next); return next }
+check(says(unitChosen, "lb", nil, open: false) && says(unitThen(unitChosen) { $0.answered(.success("lb")) }, "lb", nil, open: true), "a choice that is saved stays")
+for error in [unitRefused, unitReplaced] {
+    check(says(unitThen(unitChosen) { $0.answered(.failure(error)) }, "kg", error.message, open: true), "a refused choice goes back")
+}
+for error in [unitLost, unitGateway] {
+    let lost = unitThen(unitChosen) { $0.answered(.failure(error)) }, asking = unitThen(lost) { $0.ask() }, unknown = "It is not known whether lb was saved. "
+    check(says(lost, nil, unknown + error.message, open: false) && says(asking, nil, unknown + error.message, open: false) && asking.reading,
+          "after a choice without an answer neither unit is claimed, also while the unit is read")
+    check(says(unitThen(asking) { $0.read(.success("lb")) }, "lb", nil, open: true)
+          && says(unitThen(asking) { $0.read(.success("kg")) }, "kg", "The server answered kg. Choose lb again.", open: true)
+          && says(unitThen(asking) { $0.read(.failure(unitLost)) }, nil, unknown + "Lost.", open: false), "only a read settles it")
 }
 
 let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""

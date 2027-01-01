@@ -98,7 +98,8 @@ the chat list) changes or rechecks it. The address stays on the device. iOS refu
 addresses here.
 
 Settings also has the weight unit, kg or lb, which the server keeps for every device. A choice applies
-at once. When its answer is lost, the app reads the unit again; while it cannot, it marks neither.
+at once. Until the server has said which unit is saved, none can be chosen. When the answer to a choice is
+lost, the app marks neither and says so, and reads the unit again.
 
 ## Behavior to know
 

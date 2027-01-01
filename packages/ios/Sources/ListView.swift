@@ -228,10 +228,10 @@ private struct WeightUnitSection: View {
                 Text("kg").accessibilityLabel("Kilograms").tag(String?.some("kg"))
                 Text("lb").accessibilityLabel("Pounds").tag(String?.some("lb"))
             }
-            .pickerStyle(.inline).labelsHidden().disabled(unit.wanted != nil)
+            .pickerStyle(.inline).labelsHidden().disabled(!unit.open)
             if let problem = unit.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
-                if unit.saved == nil { Button("Check again") { Task { await app.readWeightUnit() } } }
+                if unit.saved == nil { Button(unit.reading ? "Checking…" : "Check again") { Task { await app.readWeightUnit() } }.disabled(unit.reading) }
             }
         } header: {
             Text("Weight unit")
