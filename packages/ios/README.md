@@ -149,7 +149,8 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   the name. The web page has icons of its own that look alike; change both.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
-- "Today" is the day on the phone. Day goes back from there, not forward.
+- "Today" is the day on the phone. Day goes back from there, not forward. On coming back from the chats
+  it shows today again; the app returning to the front leaves the day as it was.
 - A scan's missing measures are left out, and a chart has no point for them.
 
 ## Layout

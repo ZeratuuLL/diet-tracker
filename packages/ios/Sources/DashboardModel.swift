@@ -47,6 +47,8 @@ import SwiftUI
         chosen = next == today ? nil : next
     }
 
+    func moveToToday() { chosen = nil }
+
     func load() async {
         if today != .today() { today = .today() }
         let request = request

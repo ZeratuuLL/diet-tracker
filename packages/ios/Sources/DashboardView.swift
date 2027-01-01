@@ -47,6 +47,8 @@ struct DashboardScreen: View {
                 }
             }
         }
+        // On coming back from the chats, but not when the app returns to the front.
+        .onAppear { model.moveToToday() }
         .onChange(of: model.request) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
