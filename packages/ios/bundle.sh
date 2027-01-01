@@ -18,6 +18,9 @@ make_app() {
     --target-device iphone --target-device ipad --app-icon AppIcon \
     --output-partial-info-plist "$folder/icons.plist" --warnings --errors >"$folder/actool.log" || { cat "$folder/actool.log"; exit 1; }
 
+  # The drawings that the web page has too, from the checkout: the test app is built from a copy of this folder only.
+  cp "$(git rev-parse --show-toplevel)"/packages/app/web/icons.{svg,LICENSE} "$app/"
+
   cp Info.plist "$app/Info.plist"
   /usr/libexec/PlistBuddy -c "Merge $folder/icons.plist" "$app/Info.plist" >/dev/null
   # What Xcode records about the SDK; iOS reads it to decide compatibility behaviour.

@@ -1,5 +1,6 @@
 // Checks of the pieces that need no device: event parsing, a live turn, decoding, addresses, model
-// ranking, Markdown blocks, a draft and the dashboard's answers. Run by test.sh as a plain macOS program.
+// ranking, Markdown blocks, a draft, the drawings and the dashboard's answers. Run by test.sh as a plain macOS program.
+import CoreGraphics
 import Foundation
 
 var failures = 0
@@ -101,9 +102,13 @@ for (typed, expected) in [("my-mac.example.ts.net:8443", "https://my-mac.example
                           ("", nil), ("ftp://x", nil), ("two words", nil)] {
     check(AgentAPI.address(typed)?.absoluteString == expected, "address \(typed)")
 }
-let refusal = AgentAPI(server: AgentAPI.address("my-mac.example.ts.net")!)
-    .refusal(403, Data(#"{"error": {"code": "host_not_allowed", "message": "no"}}"#.utf8))
+let refusing = AgentAPI(server: AgentAPI.address("my-mac.example.ts.net")!)
+let refusal = refusing.refusal(403, Data(#"{"error": {"code": "host_not_allowed", "message": "no"}}"#.utf8))
 check(refusal.refused && refusal.message.contains("--allow-host my-mac.example.ts.net"), "a refused host name says how to allow it")
+let records = ["records_invalid", "records_unconverted", "busy"].map { refusing.refusal(503, Data(#"{"error": {"code": "\#($0)", "message": "why"}}"#.utf8)) }
+check(records.map(\.recordsRefused) == [true, true, false] && records.allSatisfy { $0.message == "why" }
+      && !refusing.refusal(503, Data()).recordsRefused && !AgentAPI.unreachable(URLError(.timedOut), refusing.server).recordsRefused,
+      "refused records, and not a lost connection")
 
 func model(_ id: String, _ label: String) -> CatalogModel {
     CatalogModel(id: id, label: label, resolvedId: nil, efforts: ["low", "high"], defaultEffort: "high")
@@ -305,9 +310,11 @@ let dayBody = """
    {"name": "protein", "kcal": 128, "pct": 6}, {"name": "fat", "kcal": 150, "pct": 7}, {"name": "carbs", "kcal": 189, "pct": 9},
    {"name": "other", "kcal": 3, "pct": 0}, {"name": "left", "kcal": 1729, "pct": 79}]},
  "energy": {"resting": 1733, "resting_since": "2026-03-07", "exercise": 410, "burned": 2143, "net": -1673},
- "targets": [], "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
+ "targets": [], "food": [{"id": "f1", "kind": "food", "date": "2026-03-10", "time": null, "name": "two boiled eggs", "type": "breakfast",
+           "title": "Breakfast", "icon": "breakfast", "beside": "two boiled eggs", "more": "Breakfast", "detail": "two boiled eggs", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
            "carbs_g": 1.1, "fiber_g": 0, "estimated": true, "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
- "exercise": [{"id": "e1", "kind": "exercise", "date": "2026-03-10", "time": "07:00", "name": "a run", "kcal": 410, "estimated": false,
+ "exercise": [{"id": "e1", "kind": "exercise", "date": "2026-03-10", "time": "07:00", "type": "running", "minutes": 28, "distance_km": 5,
+               "title": "Running", "icon": "running", "beside": "5 km · 28 min", "more": "Running · 160 bpm", "detail": "5 km · 28 min · 160 bpm", "kcal": 410, "estimated": false,
                "created_at": "2026-03-10T16:10:00Z", "updated_at": "2026-03-10T16:10:00Z"}],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": [],
  "summary": {"text": "A good day.", "totals": {"kcal_eaten": 470}, "confirmed_at": "2026-03-10T21:04:11Z"}}
@@ -321,25 +328,40 @@ check([0, 0.05, 0.2, 0.217, 0.5, 0.999].map { parts.slice(at: $0)?.name } == ["p
       && parts.ends.last == 1, "the slices around the ring, a tiny one among them")
 let ate = try AgentAPI.decoder.decode(CalorieParts.self, from: Data(#"{"whole": "eaten", "total": 200, "slices": [{"name": "fat", "kcal": 200, "pct": 100}]}"#.utf8))
 check(ate.spoken(ate.slices[0]) == "Fat, 200 kcal, 100% of calories eaten", "without a budget, or past it")
-check(eaten.food[0].fatG == 10.6 && eaten.exercise[0].kcal == 410, "its records")
+check(eaten.food[0].beside == "two boiled eggs" && eaten.food[0].nutrients == ["Protein 12.6 g", "Fat 10.6 g", "Carbs 1.1 g", "Fiber 0 g"]
+      && eaten.food[0].spoken == "Breakfast, two boiled eggs, 155 kcal, Protein 12.6 g, Fat 10.6 g, Carbs 1.1 g, Fiber 0 g", "a food in the list")
+check(eaten.exercise[0].icon == "running" && eaten.exercise[0].beside == "5 km · 28 min" && eaten.exercise[0].nutrients.isEmpty
+      && eaten.exercise[0].spoken == "Running, 5 km · 28 min · 160 bpm, 410 kcal", "an exercise in the list")
 check(eaten.weight == .init(value: 82.4, unit: "kg") && eaten.summary?.text == "A good day.", "its weight and summary")
 
-func exercise(_ fields: String) throws -> DayRecords.Exercise {
-    try AgentAPI.decoder.decode(DayRecords.Exercise.self, from: Data(#"{"id": "e1", "kcal": 410, \#(fields)}"#.utf8))
+/// The ends of each piece of a shape, in tenths, with the controls of its curves before them.
+func pieces(_ d: String) -> [[Int]]? {
+    guard let shape = Drawing.shape(d) else { return nil }
+    var pieces: [[Int]] = []
+    shape.applyWithBlock { element in
+        let count = [CGPathElementType.addQuadCurveToPoint: 2, .addCurveToPoint: 3, .closeSubpath: 0][element.pointee.type] ?? 1
+        pieces.append((0..<count).flatMap { [element.pointee.points[$0].x, element.pointee.points[$0].y].map { Int(($0 * 10).rounded()) } })
+    }
+    return pieces
 }
-let ran = try exercise(#""name": "a run by the river", "type": "running", "minutes": 28, "distance": 5.2, "distance_unit": "km""#)
-check(ran.symbol == "figure.run" && ran.shown == "5.2 km · 28 min" && ran.details == "Running · a run by the river"
-      && ran.spoken == "Running, a run by the river, 410 kcal", "an exercise with a type has an icon and its amounts")
-check(try exercise(#""name": "a hike", "type": "hiking", "minutes": null, "distance": 3, "distance_unit": "mi""#).shown == "3 mi"
-      && exercise(#""name": "yoga", "type": "yoga", "minutes": 40, "distance": null, "distance_unit": null"#).shown == "40 min"
-      && exercise(#""name": "weights", "type": "strength", "minutes": null, "distance": null, "distance_unit": null"#).shown == "", "one amount, or none")
-let played = try exercise(#""name": "basketball", "type": "sports", "minutes": 60, "distance": null, "distance_unit": null"#)
-check(played.symbol == "soccerball" && played.details == "Sports · basketball", "sports have a ball")
-for type in [#""other""#, #""juggling""#, "null"] {
-    let other = try exercise(#""name": "garden work", "type": \#(type), "minutes": 30, "distance": null, "distance_unit": null"#)
-    check(other.symbol == "figure" && other.shown == "garden work" && other.details == nil, "type \(type) keeps its name")
-}
-check(eaten.exercise[0].shown == "a run" && eaten.exercise[0].spoken == "Other, a run, 410 kcal", "also a record without the keys")
+check(pieces("M1 2 3,4H5V-6L7 8Z") == [[10, 20], [30, 40], [50, 40], [50, -60], [70, 80], []], "points and lines")
+check(pieces("m10-.5.5.5h1v-2l1 1zl1 0m1 1") == [[100, -5], [105, 0], [115, 0], [115, -20], [125, -10], [], [110, -5], [120, 5]],
+      "from the point before, and after Z from where the shape began")
+check(pieces("M0 0C1 1 2 2 3 0S5 1 6 0") == [[0, 0], [10, 10, 20, 20, 30, 0], [40, -20, 50, 10, 60, 0]]
+      && pieces("m1 1c1 1 2 2 3 0s2 1 3 0") == [[10, 10], [20, 20, 30, 30, 40, 10], [50, -10, 60, 20, 70, 10]], "S goes on from C")
+check(pieces("M0 0Q1 1 2 0T4 0 6 0") == [[0, 0], [10, 10, 20, 0], [30, -10, 40, 0], [50, 10, 60, 0]]
+      && pieces("m1 1q1 1 2 0t2 0h1t2 0") == [[10, 10], [20, 20, 30, 10], [40, 0, 50, 10], [60, 10], [60, 10, 80, 10]], "T goes on from Q only")
+check(["", "L1 1", "M1", "M1 1A1 1 0 0 0 2 2", "M1 1C1 1 2 2", "M1 x", "M0 0Z1"].allSatisfy { Drawing.shape($0) == nil }, "no shape from anything else")
+check(Drawing.read(Data(#"<svg><symbol id="a" viewBox="0 -9 9 9"><path d="M0 0h1"/></symbol><symbol id="b" viewBox="0 0 9 9"><path d="M0 0a1"/></symbol></svg>"#.utf8))
+      .map { [$0.key: $0.value.box] } == [["a": CGRect(x: 0, y: -9, width: 9, height: 9)]], "what cannot be read is left out")
+
+// The files of the web page and the server, from this checkout.
+let icons = try Data(contentsOf: URL(fileURLWithPath: "../app/web/icons.svg")), drawings = Drawing.read(icons)
+check(!drawings.isEmpty && drawings.count == String(decoding: icons, as: UTF8.self).components(separatedBy: "<symbol ").count - 1, "every drawing is read")
+check(drawings.values.allSatisfy { $0.box.contains($0.path.boundingBoxOfPath) && $0.path.boundingBoxOfPath.height > $0.box.height / 2 }, "each fills its box and stays in it")
+let types = try JSONDecoder().decode([String: [[String: String?]]].self, from: Data(contentsOf: URL(fileURLWithPath: "../diet/types.json")))
+let iconNames = types.values.joined().compactMap { $0["icon"] ?? nil }
+check(!iconNames.isEmpty && iconNames.allSatisfy { drawings[$0] != nil }, "every type has its drawing")
 
 let noEnergy = #""energy": {"resting": null, "resting_since": null, "exercise": 0, "burned": null, "net": null}"#
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
@@ -394,52 +416,54 @@ check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients == ["
 check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "a net has its sign")
 
 let usual = """
-{"low": -1730, "high": 0, "steps": [{"kind": "base", "id": null, "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
- {"kind": "food", "id": "f1", "name": "two boiled eggs", "type": null, "kcal": 1306, "from": -1730, "to": -424},
- {"kind": "exercise", "id": "e1", "name": "5 km run", "type": "running", "kcal": -399, "from": -424, "to": -823},
- {"kind": "net", "id": null, "name": null, "type": null, "kcal": -823, "from": 0, "to": -823}]}
+{"low": -1730, "high": 0, "steps": [{"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "since Mar 7", "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
+ {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "two boiled eggs", "name": "two boiled eggs", "type": null, "kcal": 1306, "from": -1730, "to": -424},
+ {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km", "name": "treadmill", "type": "running", "kcal": -399, "from": -424, "to": -823},
+ {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "name": null, "type": null, "kcal": -823, "from": 0, "to": -823}]}
 """
 let stepped = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"flow\": \(usual), \"targets\": [").utf8))
 let steps = stepped.flow!.steps
-check(eaten.flow == nil && stepped.flow?.net == -823, "a day step by step, or none from a server that does not send it")
-check(steps.map(\.title) == ["Base burn", "two boiled eggs", "5 km run", "Net"], "the names of its columns")
-check(steps.map(\.details) == ["Base burn\u{A0}· \u{2212}1730\u{A0}kcal", "two boiled eggs\u{A0}· +1306\u{A0}kcal", "Running · 5 km run\u{A0}· \u{2212}399\u{A0}kcal", "Net\u{A0}· \u{2212}823\u{A0}kcal"]
-      && steps[2].spoken == "Running, 5 km run, \u{2212}399 kcal", "and what a tap shows")
-func step(_ kcal: Double, from: Double = 0, type: String? = nil) -> Flow.Step {
-    .init(kind: "exercise", name: "garden work", type: type, kcal: kcal, from: from, to: from + kcal)
+check(eaten.flow == nil && stepped.flow?.net?.kcal == -823 && stepped.flow?.columns.count == 3, "a day step by step, or none from a server that does not send it")
+check(steps.map(\.icon) == ["base", "breakfast", "running", nil], "the icons of its columns")
+check(steps.map(\.spoken) == ["Base burn, since Mar 7, \u{2212}1730 kcal", "Breakfast, two boiled eggs, +1306 kcal", "Running, 5 km, \u{2212}399 kcal", "Net, \u{2212}823 kcal"],
+      "and what is read of each")
+check(tied("5 km · 28 min") == "5 km\u{A0}· 28 min", "no line begins with a dot")
+func step(_ kcal: Double) -> Flow.Step {
+    .init(kind: "exercise", title: "Other", icon: "other", detail: "garden work", kcal: kcal, from: 0, to: kcal)
 }
-check([nil, "other", "juggling"].allSatisfy { step(-120, type: $0).details == "garden work\u{A0}· \u{2212}120\u{A0}kcal" }, "without a known type only the own words")
 check(Flow(low: 0, high: 249, steps: [step(249)]).net == nil, "no net")
 
-/// Share, bar and plot, whether it scrolls, and the left edge of the first column.
-func laid(_ width: Double, _ count: Int, scale: Double = 1) -> [Double] {
-    let layout = FlowLayout(Flow(low: 0, high: 1, steps: Array(repeating: step(1), count: count)), width: width, scale: scale)
-    return [layout.share, layout.bar, layout.plot, layout.scrolls ? 1 : 0, layout.column(0)].map { $0.rounded() }
+/// The steps of a day with this many columns, all the same, and a net or none.
+func day(_ count: Int, net: Double? = nil) -> Flow {
+    Flow(low: min(net ?? 0, 0), high: 1, steps: Array(repeating: step(1), count: count)
+         + (net.map { [.init(kind: "net", title: "Net", icon: nil, detail: "", kcal: $0, from: 0, to: $0)] } ?? []))
 }
-check([3, 6, 8].map { laid(262, $0) } == [[87, 54, 96, 0, 0], [75, 46, 96, 1, 0], [75, 46, 96, 1, 0]], "the columns of a narrow card")
-check([3, 5, 6, 8].map { laid(340, $0) } == [[113, 70, 96, 0, 0], [68, 42, 96, 0, 0], [76, 47, 96, 1, 0], [76, 47, 96, 1, 0]], "of a usual one")
-check([3, 6, 8].map { laid(650, $0) } == [[130, 72, 120, 0, 130], [108, 67, 120, 0, 0], [81, 50, 120, 0, 0]], "of a wide one")
-check([3, 6, 8].map { laid(780, $0) } == [[130, 72, 120, 0, 195], [130, 72, 120, 0, 0], [98, 60, 120, 0, 0]], "and of a wider one")
-check([laid(340, 8, scale: 2), laid(340, 2, scale: 2.5), laid(340, 6, scale: 4.5)] == [[136, 72, 96, 1, 0], [160, 72, 96, 0, 10], [288, 72, 96, 1, 0]], "larger columns for larger text")
+/// Share, bar and plot, whether it scrolls, and the left edge of the first column, the mark's, and the right one of all.
+func laid(_ width: Double, _ flow: Flow, scale: Double = 1) -> [Double] {
+    let layout = FlowLayout(flow, width: width, word: flow.net == nil ? 0 : 21, scale: scale)
+    return [layout.share, layout.bar, layout.plot, layout.scrolls ? 1 : 0, layout.column(0), layout.markStart, layout.end].map { $0.rounded() }
+}
+check([3, 5, 6].map { laid(340, day($0)) } == [[113, 70, 96, 0, 0, 340, 340], [68, 42, 96, 0, 0, 340, 340], [76, 47, 96, 1, 0, 453, 453]], "the columns of a usual card")
+check([2, 4, 5].map { laid(340, day($0, net: 1)) } == [[130, 72, 96, 0, 4, 289, 336], [70, 43, 96, 0, 0, 293, 340], [76, 47, 96, 1, 0, 392, 439]], "and with a net after them")
+check([2, 8].map { laid(780, day($0, net: 1)) } == [[130, 72, 120, 0, 220, 505, 560], [89, 55, 120, 0, 0, 725, 780]], "of a wide one")
+check([laid(340, day(8), scale: 2), laid(340, day(2), scale: 2.5), laid(340, day(6), scale: 4.5)].map { Array($0.prefix(5)) }
+      == [[136, 72, 96, 1, 0], [160, 72, 96, 0, 10], [288, 72, 96, 1, 0]], "larger columns for larger text")
 
 // Six columns of 76 on 340: 453 in all, so 113 to scroll.
-let six = FlowLayout(Flow(low: 0, high: 1, steps: Array(repeating: step(1), count: 6)), width: 340)
+let six = FlowLayout(day(6), width: 340)
 func cut(_ scrolled: Double) -> [FlowLayout.Side?] { (0..<6).map { six.cut($0, in: 340, scrolled: scrolled) } }
 check(cut(0) == [nil, nil, nil, nil, .after, .after] && cut(113.3) == [.before, .before, nil, nil, nil, nil] && cut(50) == [.before, .before, nil, nil, .after, .after],
       "the columns to bring into view")
-check((0..<3).allSatisfy { FlowLayout(Flow(low: 0, high: 1, steps: [step(1), step(1), step(1)]), width: 340).cut($0, in: 340, scrolled: 0) == nil }, "none where all fit")
+check((0..<3).allSatisfy { FlowLayout(day(3), width: 340).cut($0, in: 340, scrolled: 0) == nil }, "none where all fit")
 
 let placed = FlowLayout(stepped.flow!, width: 340)
 func ends(_ layout: FlowLayout, _ step: Flow.Step) -> [Double] { layout.ends(step).map { [$0.top, $0.bottom].map { $0.rounded() } } ?? [] }
-check(steps.map { ends(placed, $0) } == [[18, 114], [42, 114], [42, 64], [18, 64]], "each bar from where the one before it ended")
+check(stepped.flow!.columns.map { ends(placed, $0) } == [[18, 114], [42, 114], [42, 64]], "each bar from where the one before it ended")
 check(placed.foot(steps[0]) == 13 && placed.foot(steps[2]).rounded() == 37, "a value above its bar, also when that runs down")
 let small = FlowLayout(Flow(low: -1000, high: 1000, steps: []), width: 340)
 check(ends(small, step(1)) == [64, 66] && ends(small, step(-1)) == [66, 68] && ends(small, step(0)) == [] && small.foot(step(0)) == 61, "a small bar, and none")
 check(FlowLayout(Flow(low: 0, high: 0, steps: [step(0)]), width: 340).y(0) == 66, "nothing but zero")
-
-func detail(_ height: Double, seen: Double) -> Double { FlowLayout.detail(height, room: (48, 200), seen: seen) }
-check([detail(26, seen: -300), detail(90, seen: -300), detail(26, seen: -10), detail(26, seen: 30), detail(26, seen: 190)] == [-27, -48, -8, 32, 174],
-      "a detail over the chart, and lower where the card or the screen ends")
+check([-500, -30, 0, 30, 500].map { small.word($0).rounded() } == [90, 76, 56, 56, 42], "the word beside the mark, off the zero line")
 
 check(try stepped.counts == "1 food · 1 exercise" && quietDay("null").otherNutrients.isEmpty, "the records in the fold's row")
 

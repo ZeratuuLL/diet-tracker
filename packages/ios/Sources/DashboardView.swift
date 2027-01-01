@@ -5,31 +5,39 @@ import SwiftUI
 struct DashboardScreen: View {
     @State private var model: DashboardModel
     @State private var selected: String?  // a slice of the day's calories or a step of the day, until anything else is tapped
+    @State private var boxHeight = 0.0
     @Environment(\.scenePhase) private var phase
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    header
-                    if let problem = model.problem {
-                        Label { Text(problem) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange) }
-                            .font(.footnote)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                        if model.answer == nil { Button("Try again") { Task { await model.load() } }.buttonStyle(.borderedProminent) }
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(spacing: 14) {
+                        header
+                        if let problem = model.problem {
+                            Label { Text(problem.message) } icon: {
+                                Image(systemName: problem.recordsRefused ? "exclamationmark.triangle" : "wifi.exclamationmark").foregroundStyle(.orange)
+                            }
+                                .font(.footnote)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                            if model.answer == nil { Button("Try again") { Task { await model.load() } }.buttonStyle(.borderedProminent) }
+                        }
+                        switch model.answer {
+                        case .day(let day): DayPage(day: day, selected: $selected)
+                        case .period(let period): PeriodPage(period: period)
+                        case .scans(let scans): ScansPage(records: scans)
+                        case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
+                        }
                     }
-                    switch model.answer {
-                    case .day(let day): DayPage(day: day, selected: $selected)
-                    case .period(let period): PeriodPage(period: period)
-                    case .scans(let scans): ScansPage(records: scans)
-                    case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
-                    }
+                    .padding(.horizontal, 16).padding(.top, 8)
+                    .padding(.bottom, max(24, boxHeight))  // a long detail may reach below the last card
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
+                .environment(\.page, page).environment(\.boxHeight, $boxHeight)
+                .onChange(of: selected) { boxHeight = 0 }
             }
             .background(Color(.systemGroupedBackground))
             // What a slice, its name or a button does not take, also beside and below the cards.
@@ -50,6 +58,7 @@ struct DashboardScreen: View {
         // On coming back from the chats, but not when the app returns to the front.
         .onAppear { model.moveToToday() }
         .onChange(of: model.request) { selected = nil }
+        .onChange(of: model.answer == nil) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
             if phase == .active { await model.load() }
@@ -85,6 +94,13 @@ struct DashboardScreen: View {
         }
         .accessibilityLabel(name)
     }
+}
+
+private extension EnvironmentValues {
+    /// Scrolls the page.
+    @Entry var page: ScrollViewProxy?
+    /// Of the chart's open detail. Its place would not do: that depends on the page, which depends on this.
+    @Entry var boxHeight: Binding<Double> = .constant(0)
 }
 
 private struct Heading: View {
@@ -627,8 +643,6 @@ private struct EnergyCard: View {
     let day: DayRecords
     @Binding var selected: String?
     @AppStorage("showRecords") private var open = false
-    @State private var head = 0.0  // the height of the line on top
-    @State private var height = 0.0  // and of the card
     @ScaledMetric(relativeTo: .subheadline) private var unit = 14.0
 
     var body: some View {
@@ -638,10 +652,8 @@ private struct EnergyCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 0) { title; Spacer(minLength: 12); net }
                     VStack(alignment: .leading, spacing: 2) { title; net }
                 }
-                .onGeometryChange(for: Double.self) { $0.size.height } action: { head = $0 }
                 if let flow = day.flow, !flow.steps.isEmpty {
-                    // Each day from its start. A detail keeps 2 from the edges of the card.
-                    FlowChart(flow: flow, room: (head + 24, height - head - 28), selected: $selected).id(day.date)
+                    FlowChart(flow: flow, selected: $selected).id(day.date)  // each day from its start
                 }
             }
             .zIndex(1)  // a detail may reach over the lists
@@ -659,7 +671,6 @@ private struct EnergyCard: View {
             .accessibilityAddTraits(.isButton)
             if open { Group { records }.simultaneousGesture(deselect) }
         }
-        .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
     }
 
     private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
@@ -667,7 +678,7 @@ private struct EnergyCard: View {
     private var title: some View { Text("Eaten and burned").font(.headline).accessibilityAddTraits(.isHeader) }
 
     @ViewBuilder private var net: some View {
-        if let net = day.flow?.net {
+        if let net = day.flow?.net?.kcal {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(signed(net)).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
                 Text("kcal net").font(.system(size: unit)).foregroundStyle(.secondary)
@@ -680,11 +691,11 @@ private struct EnergyCard: View {
         if !day.otherNutrients.isEmpty { NutrientLine(parts: day.otherNutrients) }
         if !day.food.isEmpty {
             heading("Food")
-            Rows(items: day.food) { FoodRow(item: $0) }
+            Rows(items: day.food) { EntryRow(item: $0) }
         }
         if !day.exercise.isEmpty {
             heading("Exercise")
-            Rows(items: day.exercise) { ExerciseRow(item: $0) }
+            Rows(items: day.exercise) { EntryRow(item: $0) }
         }
     }
 
@@ -693,32 +704,45 @@ private struct EnergyCard: View {
     }
 }
 
-/// The day step by step. Where it does not fit, it scrolls sideways; a tap on a column shows its full name.
+/// The day step by step. Where it does not fit, it scrolls sideways; a tap on a column shows what it was.
 private struct FlowChart: View {
     let flow: Flow
-    let room: (above: Double, below: Double)  // in the card, from the top of the chart
     @Binding var selected: String?
     @State private var offset = 0.0
     @State private var opened: Double?  // where it stood with the detail open
-    @ScaledMetric(relativeTo: .caption) private var scale = 1.0
+    @State private var seen = false  // the open detail was brought into view
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.page) private var page
+    @Environment(\.boxHeight) private var boxHeight
+
+    /// How much larger than usual the values' font is. A scaled 1 would be rounded to thirds.
+    private var scale: Double {
+        UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))).pointSize / 12
+    }
 
     private var shown: Int? { shown(in: flow) }
-    private func shown(in flow: Flow) -> Int? { flow.steps.indices.first { Self.id($0) == selected } }
+    private func shown(in flow: Flow) -> Int? { flow.columns.indices.first { Self.id($0) == selected } }
     private static func id(_ at: Int) -> String { "step \(at)" }
 
     var body: some View {
         HighEnough(above: FlowLayout.above * scale + FlowLayout.below) {
             GeometryReader { box in
-                let layout = FlowLayout(flow, width: box.size.width, scale: scale)
-                ScrollViewReader { page in
+                // Without the figure where the same one over the chart is near.
+                let word = [flow.net?.title, FlowLayout.isWide(box.size.width) ? flow.net.map { signed($0.kcal) } : nil].compactMap { $0 }.joined(separator: " ")
+                let layout = FlowLayout(flow, width: box.size.width, word: width(of: word), scale: scale)
+                ScrollViewReader { chart in
                     ScrollView(.horizontal, showsIndicators: false) {
                         ZStack(alignment: .topLeading) {
-                            drawing(layout).accessibilityHidden(true)
+                            drawing(layout, word).accessibilityHidden(true)
                             HStack(alignment: .top, spacing: 0) {
-                                ForEach(flow.steps.indices, id: \.self) { at in
-                                    column(at, layout) { show(at, page, layout.cut(at, in: box.size.width, scrolled: offset)) }
-                                        // With room for a faded edge, which the column is then clear of.
-                                        .background { Color.clear.id(Self.id(at)).padding(.horizontal, -FlowLayout.fade) }
+                                ForEach(flow.columns.indices, id: \.self) { at in
+                                    column(at, layout) { show(at, chart, layout.cut(at, in: box.size.width, scrolled: offset)) }
+                                        // With room for a faded edge, which the column is then clear of, or for the mark after it.
+                                        .background { Color.clear.id(Self.id(at)).padding(.leading, -FlowLayout.fade).padding(.trailing, -after(at, layout)) }
+                                }
+                                if let net = flow.net {
+                                    Color.clear.frame(width: layout.end - layout.column(flow.columns.count), height: layout.above + layout.plot)
+                                        .accessibilityElement().accessibilityLabel(net.spoken)
                                 }
                             }
                             .padding(.leading, layout.column(0))
@@ -731,28 +755,46 @@ private struct FlowChart: View {
                     HStack(spacing: 0) {
                         edge(faded: layout.scrolls && offset > 1, .leading)
                         Color.black
-                        edge(faded: layout.scrolls && offset + box.size.width < layout.column(flow.steps.count) - 1, .trailing)
+                        edge(faded: layout.scrolls && offset + box.size.width < layout.end - 1, .trailing)
                     }
                 }
                 .overlay {
                     if let shown {
-                        Over(middle: layout.column(shown) + layout.share / 2 - offset, room: room,
-                             seen: box.bounds(of: .scrollView(axis: .vertical))?.minY ?? -room.above) { detail(flow.steps[shown].details) }
-                            .allowsHitTesting(false).accessibilityHidden(true)
+                        Over(middle: layout.column(shown) + layout.share / 2 - offset, top: box.size.height + FlowLayout.boxGap) {
+                            detail(flow.columns[shown].detail)
+                                .padding(.bottom, 8).id("detail \(shown)")
+                                .onGeometryChange(for: Double.self) { $0.size.height } action: { boxHeight.wrappedValue = $0 }
+                                .onGeometryChange(for: Bool.self) {
+                                    $0.frame(in: .scrollView(axis: .vertical)).maxY > ($0.bounds(of: .scrollView(axis: .vertical))?.height ?? .infinity)
+                                } action: { hidden in
+                                    // Once, or the page could not be scrolled away from it.
+                                    guard !seen else { return }
+                                    seen = true
+                                    // In a task of its own, after the page has made room for it.
+                                    if hidden { Task { withAnimation { page?.scrollTo("detail \(shown)", anchor: .bottom) } } }
+                                }
+                        }
+                        .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
+                .onChange(of: box.size) { if shown != nil { selected = nil } }  // turned, or another text size
             }
-            name("A\nA").hidden()  // as high as every name
+            type(nil, "A").hidden()  // as high as every type
         }
         // Read again with other records, a place in the order may be another one's.
         .onChange(of: flow) { before, _ in if shown(in: before) != nil { selected = nil } }
     }
 
+    private func after(_ at: Int, _ layout: FlowLayout) -> Double {
+        at + 1 < flow.columns.count ? FlowLayout.fade : layout.end - layout.column(at + 1)
+    }
+
     /// Brings a column into view first, because scrolling closes its detail.
-    private func show(_ at: Int, _ page: ScrollViewProxy, _ cut: FlowLayout.Side?) {
+    private func show(_ at: Int, _ chart: ScrollViewProxy, _ cut: FlowLayout.Side?) {
         opened = nil
+        seen = false
         if shown == at { selected = nil } else {
-            if let cut { page.scrollTo(Self.id(at), anchor: cut == .before ? .leading : .trailing) }
+            if let cut { chart.scrollTo(Self.id(at), anchor: cut == .before ? .leading : .trailing) }
             selected = Self.id(at)
         }
     }
@@ -764,9 +806,14 @@ private struct FlowChart: View {
     }
 
     private func detail(_ text: String) -> some View {
-        Text(text).font(.footnote).multilineTextAlignment(.center).padding(.horizontal, 10).padding(.vertical, 5)
+        Text(tied(text)).font(.footnote).padding(.horizontal, 10).padding(.vertical, 6)
             .foregroundStyle(Color(.systemBackground))
             .background(Color(.label), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// Of the word beside the mark, in its font.
+    private func width(of word: String) -> Double {
+        (word as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 12 * scale, weight: .semibold)]).width
     }
 
     private func edge(faded: Bool, _ side: UnitPoint) -> some View {
@@ -774,20 +821,22 @@ private struct FlowChart: View {
             .frame(width: FlowLayout.fade)
     }
 
-    private func drawing(_ layout: FlowLayout) -> some View {
+    private func drawing(_ layout: FlowLayout, _ word: String) -> some View {
         func line(_ level: Double, from: Double, to: Double) -> Path {
             Path { $0.move(to: CGPoint(x: from, y: layout.y(level))); $0.addLine(to: CGPoint(x: to, y: layout.y(level))) }
         }
-        let steps = flow.steps, end = layout.column(steps.count) + layout.column(0)
+        let steps = flow.columns, end = layout.end + layout.column(0)
         return ZStack {
             // One see-through color over all lines, which does not get darker where two lie on each other.
             Color.secondary.mask {
                 ZStack {
                     line(0, from: 0, to: end).stroke(lineWidth: 1).opacity(0.5)
-                    ForEach(steps.indices.dropLast(), id: \.self) { at in
-                        // On through a column without a bar.
-                        line(steps[at].to, from: layout.edge(at) + (steps[at].kcal == 0 ? 0 : layout.bar), to: layout.edge(at + 1))
-                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    ForEach(steps.indices, id: \.self) { at in
+                        if at + 1 < steps.count || flow.net != nil {
+                            // On through a column without a bar.
+                            line(steps[at].to, from: layout.edge(at) + (steps[at].kcal == 0 ? 0 : layout.bar), to: at + 1 < steps.count ? layout.edge(at + 1) : layout.markStart)
+                                .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        }
                     }
                 }
             }
@@ -798,47 +847,56 @@ private struct FlowChart: View {
                         .opacity(shown == nil || shown == at ? 1 : 0.35)
                 }
             }
+            if let net = flow.net {
+                RoundedRectangle(cornerRadius: FlowLayout.markRound).frame(width: layout.mark, height: FlowLayout.markHeight)
+                    .position(x: layout.markStart + layout.mark / 2, y: layout.y(net.to))
+                Text(word).font(.caption.weight(.semibold)).monospacedDigit().fixedSize()
+                    .position(x: layout.markStart + layout.mark + FlowLayout.markGap + width(of: word) / 2, y: layout.word(net.to))
+            }
         }
         .frame(width: end)
         .animation(.easeOut(duration: 0.12), value: shown)
     }
 
     private func column(_ at: Int, _ layout: FlowLayout, action: @escaping () -> Void) -> some View {
-        let step = flow.steps[at]
+        let step = flow.columns[at]
         return Button(action: action) {
             VStack(spacing: FlowLayout.below) {
-                Text(signed(step.kcal)).font(.caption.weight(step.kind == "net" ? .semibold : .medium)).monospacedDigit()
+                Text(signed(step.kcal)).font(.caption.weight(.medium)).monospacedDigit()
                     .lineLimit(1).fixedSize()
                     // No line runs through it, and nothing of the bar is covered: digits end at the baseline.
                     .background(alignment: .centerLastTextBaseline) { Color(.secondarySystemGroupedBackground) }
                     .alignmentGuide(.bottom) { $0[.lastTextBaseline] }
                     .frame(height: layout.foot(step), alignment: .bottom)
                     .frame(height: layout.above + layout.plot, alignment: .top)
-                name(step.title).foregroundStyle(.secondary).padding(.horizontal, 3)
+                type(step.icon, step.title).foregroundStyle(.secondary)
             }
             .frame(width: layout.share).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).allowsHitTesting(!step.detail.isEmpty)  // else it is a tap beside the columns
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(step.spoken).accessibilityAddTraits(.isButton)
+        .accessibilityLabel(step.spoken).accessibilityAddTraits(step.detail.isEmpty ? [] : .isButton)
     }
 
-    private func name(_ text: String) -> some View {
-        Text(text).font(.caption).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
+    /// As high without an icon, so that all words stand on one line.
+    private func type(_ icon: String?, _ word: String) -> some View {
+        VStack(spacing: FlowLayout.wordGap) {
+            TypeIcon(name: icon).frame(width: FlowLayout.icon * scale, height: FlowLayout.icon * scale)
+            Text(word).font(.caption2).lineLimit(1).fixedSize()
+        }
     }
 
-    /// On top of the chart, as near the column as the card and the top of what is in view allow.
+    /// Under the words, as near the middle of its column as the card allows: all of the chart stays in view.
     private struct Over: Layout {
-        let middle: CGFloat
-        let room: (above: Double, below: Double)
-        let seen: CGFloat
+        let middle, top: CGFloat
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
 
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             let size = subviews[0].sizeThatFits(.init(width: bounds.width, height: nil))
-            let left = max(0, min(middle - size.width / 2, bounds.width - size.width))
-            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + FlowLayout.detail(size.height, room: room, seen: seen)), proposal: .init(size))
+            let aside = FlowLayout.boxAside  // into the margin of the card
+            let left = max(-aside, min(middle - size.width / 2, bounds.width + aside - size.width))
+            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + top), proposal: .init(size))
         }
     }
 
@@ -937,16 +995,49 @@ private struct WeightLine: View {
     }
 }
 
-private struct FoodRow: View {
-    let item: DayRecords.Food
+/// The drawing of a type in the color of text, or nothing for a name without one.
+private struct TypeIcon: View {
+    let name: String?
+
+    var body: some View { Shaped(drawing: name.flatMap { Drawing.all[$0] }) }
+
+    private struct Shaped: Shape {
+        let drawing: Drawing?
+
+        func path(in rect: CGRect) -> Path {
+            guard let drawing else { return Path() }
+            let scale = min(rect.width / drawing.box.width, rect.height / drawing.box.height)
+            return Path(drawing.path).applying(.init(translationX: -drawing.box.midX, y: -drawing.box.midY)
+                .concatenating(.init(scaleX: scale, y: scale)).concatenating(.init(translationX: rect.midX, y: rect.midY)))
+        }
+    }
+}
+
+/// The icon of its type, the server's words and the calories; a tap shows the type and what else is stated.
+private struct EntryRow: View {
+    let item: DayRecords.Entry
+    @State private var showsDetail = false
+    @ScaledMetric(relativeTo: .body) private var icon = 26.0
+    @ScaledMetric(relativeTo: .body) private var middle = 6.0  // of a line of text, over its baseline
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            LineOrStack { Text(item.name) } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
-            NutrientLine(parts: [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
-                .map { "\($0) \(figure($1, "g"))" })
+            LineOrStack {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    TypeIcon(name: item.icon).frame(width: icon, height: icon)
+                        .popover(isPresented: $showsDetail) { Bubble(text: tied(item.more)) }
+                        .alignmentGuide(.firstTextBaseline) { $0.height / 2 + middle }
+                    Text(item.beside.isEmpty ? " " : item.beside)  // a line in any case, for the calories to stand on
+                }
+            } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
+            if !item.nutrients.isEmpty { NutrientLine(parts: item.nutrients).padding(.leading, textSize.isAccessibilitySize ? 0 : icon + 9) }
         }
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)  // to be tapped anywhere, also when stacked
+        .contentShape(Rectangle())
+        .onTapGesture { showsDetail = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.spoken)
     }
 }
 
@@ -956,7 +1047,7 @@ private struct NutrientLine: View {
 
     var body: some View {
         Text(parts.map { $0.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: " · "))
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(.secondary)
     }
 }
 
@@ -982,28 +1073,6 @@ private struct Bubble: View {
             .padding(.horizontal, 16).padding(.vertical, 12)
             .dynamicTypeSize(...(.accessibility2))
             .presentationCompactAdaptation(.popover)
-    }
-}
-
-/// An icon for the type with how far or how long; a tap shows the type and the person's own words.
-private struct ExerciseRow: View {
-    let item: DayRecords.Exercise
-    @State private var showsDetails = false
-    @ScaledMetric(relativeTo: .title3) private var icon = 26  // as high as the highest, so that all rows are alike
-
-    var body: some View {
-        LineOrStack {
-            HStack(spacing: 10) {
-                Image(systemName: item.symbol).font(.title3.weight(.medium)).frame(width: icon * 1.15, height: icon)
-                    .popover(isPresented: $showsDetails) { Bubble(text: item.details ?? "") }
-                Text(item.shown.isEmpty ? " " : item.shown)  // a line in any case, for the calories to stand on
-            }
-        } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
-            .frame(maxWidth: .infinity, alignment: .leading)  // to be tapped anywhere, also when stacked
-            .contentShape(Rectangle())
-            .onTapGesture { showsDetails = item.details != nil }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(item.spoken)
     }
 }
 
@@ -1121,7 +1190,6 @@ private extension Color {
     static func flow(_ kind: String) -> Color {
         switch kind {
         case "food": pair(0x27989A, 0x28A09E)
-        case "net": pair(0x7F8595, 0x9DA1AE)
         default: pair(0xEA9891, 0xE8A3A0)
         }
     }
