@@ -333,6 +333,8 @@ check(ran.symbol == "figure.run" && ran.shown == "5.2 km · 28 min" && ran.detai
 check(try exercise(#""name": "a hike", "type": "hiking", "minutes": null, "distance": 3, "distance_unit": "mi""#).shown == "3 mi"
       && exercise(#""name": "yoga", "type": "yoga", "minutes": 40, "distance": null, "distance_unit": null"#).shown == "40 min"
       && exercise(#""name": "weights", "type": "strength", "minutes": null, "distance": null, "distance_unit": null"#).shown == "", "one amount, or none")
+let played = try exercise(#""name": "basketball", "type": "sports", "minutes": 60, "distance": null, "distance_unit": null"#)
+check(played.symbol == "soccerball" && played.details == "Sports · basketball", "sports have a ball")
 for type in [#""other""#, #""juggling""#, "null"] {
     let other = try exercise(#""name": "garden work", "type": \#(type), "minutes": 30, "distance": null, "distance_unit": null"#)
     check(other.symbol == "figure" && other.shown == "garden work" && other.details == nil, "type \(type) keeps its name")

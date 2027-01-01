@@ -199,7 +199,7 @@ struct DayRecords: Decodable, Equatable {
         private static let symbols = [
             "walking": "figure.walk", "running": "figure.run", "hiking": "figure.hiking", "cycling": "figure.outdoor.cycle",
             "swimming": "figure.pool.swim", "strength": "figure.strengthtraining.traditional", "cardio": "bolt.heart.fill",
-            "yoga": "figure.mind.and.body", "sports": "figure.tennis",
+            "yoga": "figure.mind.and.body", "sports": "soccerball",
         ]
         private var known: String? { type.flatMap { Self.symbols[$0] } }
 
