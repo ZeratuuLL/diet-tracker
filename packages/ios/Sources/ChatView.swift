@@ -162,12 +162,14 @@ private struct TranscriptView: View {
                         Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
                         Button("Reload") { Task { await chat.catchUp() } }.buttonStyle(.bordered)
                     }
-                    Color.clear.frame(height: 1).id("end")
                 }
                 .padding(16)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
+                .id("all")
             }
+            // A chat at its end stays there as it grows, and as the keyboard or a longer draft takes
+            // room from it. Scrolled up, nothing moves it but sending a message.
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .overlay {
@@ -177,18 +179,9 @@ private struct TranscriptView: View {
                     }
                 }
             }
-            .onChange(of: chat.live == nil) { if chat.live != nil { toEnd(proxy) } }
-            // Opening a chat, and a turn ending with a notice, end at the newest line. A finished
-            // reply does not move, so a person who scrolled up to read stays there.
-            .onChange(of: chat.exchanges.last?.status, initial: true) { old, new in
-                if old == nil || old == new || new != "completed" { toEnd(proxy) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in toEnd(proxy) }
+            // The very end, with the space below the last line: short of it, the chat would not stay there.
+            .onChange(of: chat.sent) { proxy.scrollTo("all", anchor: .bottom) }
         }
-    }
-
-    private func toEnd(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
     }
 }
 

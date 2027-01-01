@@ -47,6 +47,8 @@ struct DashboardScreen: View {
                 }
             }
         }
+        // On coming back from the chats, but not when the app returns to the front.
+        .onAppear { model.moveToToday() }
         .onChange(of: model.request) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
@@ -120,21 +122,7 @@ private struct DayPage: View {
 
     @ViewBuilder private var rest: some View {
         if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets) }
-        if day.hasRecords { TotalsCard(day: day) }
-        if !day.food.isEmpty {
-            Card(title: "Food") {
-                Rows(items: day.food) { item in
-                    RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail:
-                        [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
-                            .map { "\($0) \(figure($1, "g"))".replacingOccurrences(of: " ", with: "\u{A0}") })
-                }
-            }
-        }
-        if !day.exercise.isEmpty {
-            Card(title: "Exercise") {
-                Rows(items: day.exercise) { ExerciseRow(item: $0) }
-            }
-        }
+        if day.hasRecords { EnergyCard(day: day) }
         if let summary = day.summary {
             Card(title: "Day summary") {
                 MarkdownView(source: summary.text)
@@ -565,55 +553,38 @@ private struct RingPiece: Shape {
     }
 }
 
-/// The targets for nutrients: a short line for each, or, unfolded, all of their figures.
+/// The targets for nutrients, each with its share, what it is a share of, and a bar.
 private struct TargetsCard: View {
     let rows: [TargetRow]
-    @AppStorage("showTargets") private var open = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        Card {
-            Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Daily targets").font(.headline)
-                        Spacer(minLength: 12)
-                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                    if !open { folded }
+        Card(title: "Daily targets") {
+            if rows.count == 1, !textSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                    name(rows[0])
+                    share(rows[0], beside: true)
+                    TargetBar(row: rows[0], height: 8).padding(.leading, 6)
                 }
-                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore).accessibilityLabel(rows[0].spokenShare)
+            } else {
+                grid(columns: textSize > .xLarge ? 2 : 4)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Daily targets")
-            .accessibilityValue(open ? "Expanded" : "Collapsed. " + rows.map(\.spokenShare).joined(separator: ". "))
-            .accessibilityAddTraits([.isButton, .isHeader])
-            if open { unfolded.padding(.top, 4) }
         }
     }
 
-    @ViewBuilder private var folded: some View {
-        if rows.count == 1, !textSize.isAccessibilitySize {
-            HStack(spacing: 8) {
-                name(rows[0])
-                share(rows[0], beside: true)
-                TargetBar(row: rows[0], height: 8).padding(.leading, 6)
-            }
-        } else {
-            let columns = textSize > .xLarge ? 2 : 4
-            Grid(horizontalSpacing: 14, verticalSpacing: 14) {
-                ForEach(Array(stride(from: 0, to: rows.count, by: columns)), id: \.self) { first in
-                    GridRow {
-                        ForEach(rows[first..<min(first + columns, rows.count)]) { row in
-                            VStack(alignment: .leading, spacing: 3) {
-                                name(row)
-                                share(row, beside: min(columns, rows.count) == 2 && !textSize.isAccessibilitySize)
-                                TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+    private func grid(columns: Int) -> some View {
+        Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+            ForEach(Array(stride(from: 0, to: rows.count, by: columns)), id: \.self) { first in
+                GridRow {
+                    ForEach(rows[first..<min(first + columns, rows.count)]) { row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            name(row)
+                            share(row, beside: min(columns, rows.count) == 2 && !textSize.isAccessibilitySize)
+                            TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(row.spokenShare)
                     }
                 }
             }
@@ -624,50 +595,14 @@ private struct TargetsCard: View {
         Text(row.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
     }
 
+    /// "50% of 130 g", beside each other as one text, which shrinks evenly.
     @ViewBuilder private func share(_ row: TargetRow, beside: Bool) -> some View {
-        if beside {
-            phrase(row, .body, .caption)
-        } else {
-            VStack(alignment: .leading, spacing: 0) { percentage(row, .body); target(row, .caption) }
-                .lineLimit(1).minimumScaleFactor(0.5)
+        let percentage = Text(figure(row.pct, "%")).font(.system(.body, design: .rounded).weight(.bold))
+        let target = Text(row.ofBudget).font(.caption).foregroundStyle(.secondary)
+        Group {
+            if beside { Text("\(percentage) \(target)") } else { VStack(alignment: .leading, spacing: 0) { percentage; target } }
         }
-    }
-
-    /// "50% of 130 g", as one text, which shrinks evenly.
-    private func phrase(_ row: TargetRow, _ large: Font.TextStyle, _ small: Font) -> some View {
-        Text("\(percentage(row, large)) \(target(row, small))").lineLimit(1).minimumScaleFactor(0.5)
-    }
-
-    private func percentage(_ row: TargetRow, _ style: Font.TextStyle) -> Text {
-        Text(figure(row.pct, "%")).font(.system(style, design: .rounded).weight(.bold))
-    }
-
-    private func target(_ row: TargetRow, _ font: Font) -> Text {
-        Text(row.ofBudget).font(font).foregroundStyle(.secondary)
-    }
-
-    private var unfolded: some View {
-        let large = textSize.isAccessibilitySize
-        return VStack(alignment: .leading, spacing: large ? 32 : 18) {
-            ForEach(rows) { row in
-                VStack(alignment: .leading, spacing: 7) {
-                    LineOrStack {
-                        Text(row.title).fontWeight(.medium)
-                    } value: {
-                        phrase(row, .title3, .subheadline)
-                    }
-                    TargetBar(row: row, height: large ? 18 : 12)
-                    LineOrStack {
-                        Text("\(figure(row.eaten, row.unit)) eaten")
-                    } value: {
-                        Text(row.rest)
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(row.spoken)
-            }
-        }
+        .lineLimit(1).minimumScaleFactor(0.5)
     }
 }
 
@@ -687,32 +622,146 @@ private struct TargetBar: View {
     }
 }
 
-/// What was burned and the net, then the nutrients that no card above shows.
-private struct TotalsCard: View {
+/// What was eaten and burned: always the chart, and when unfolded the records behind it.
+private struct EnergyCard: View {
     let day: DayRecords
-    @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("showRecords") private var open = false
 
     var body: some View {
-        let energy = day.energyTotals, nutrients = day.otherNutrients, large = textSize > .xLarge
-        Card(title: "Totals") {
-            grid(energy, columns: textSize.isAccessibilitySize ? 1 : energy.count == 3 && !large ? 3 : 2) { total in
-                Tile(name: total.name, value: total.text,
-                     font: .system(.title3, design: .rounded).weight(total.name == "Net" ? .bold : .medium))
-            }
-            if !nutrients.isEmpty {
-                Divider()
-                grid(nutrients, columns: large ? 2 : 4) {
-                    Tile(name: $0.name, value: $0.text, font: .system(.body, design: .rounded).weight(.medium))
+        let flow = Waterfall(day)
+        Card(title: "Eaten and burned") {
+            if !flow.columns.isEmpty { WaterfallChart(flow: flow) }
+            Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
+                HStack {
+                    Text(day.counts).font(.subheadline)
+                    Spacer(minLength: 12)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
                 }
+                .foregroundStyle(.secondary).padding(.vertical, 12).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(.vertical, -8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(day.counts).accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(.isButton)
+            if open { records }
+        }
+    }
+
+    @ViewBuilder private var records: some View {
+        if !day.otherNutrients.isEmpty { NutrientLine(parts: day.otherNutrients) }
+        if !day.food.isEmpty {
+            heading("Food")
+            Rows(items: day.food) { FoodRow(item: $0) }
+        }
+        if !day.exercise.isEmpty {
+            heading("Exercise")
+            Rows(items: day.exercise) { ExerciseRow(item: $0) }
+        }
+    }
+
+    private func heading(_ name: String) -> some View {
+        Text(name).font(.subheadline.weight(.semibold)).padding(.top, 4).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The columns with their names and figures below them, or only these, one to a line, when the text is too large for that.
+private struct WaterfallChart: View {
+    let flow: Waterfall
+
+    private static let gutter = 28.0  // at the left, for the unit
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            chart
+            lines(stacked: false)
+            lines(stacked: true)
+        }
+    }
+
+    private var chart: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { box in plot(width: box.size.width) }.frame(height: Waterfall.height)
+            VStack(spacing: 0) {
+                Shares(gutter: Self.gutter) {
+                    Text(verbatim: "")
+                    ForEach(flow.columns, id: \.name) { name($0).font(.caption.weight($0.kind == .net ? .semibold : .regular)) }
+                }
+                Shares(gutter: Self.gutter) {
+                    Text("kcal").font(.caption2).foregroundStyle(.secondary)
+                    ForEach(flow.columns, id: \.name) { column in
+                        Text(column.text).font(.subheadline.weight(column.kind == .net ? .semibold : .regular)).monospacedDigit()
+                    }
+                }
+            }
+            .lineLimit(1)
+        }
+        .frame(maxWidth: 360)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(flow.spoken).accessibilityAddTraits(.isImage)
+    }
+
+    private func name(_ column: Waterfall.Column) -> some View { Text(column.name).foregroundStyle(.secondary) }
+
+    private func plot(width: CGFloat) -> some View {
+        let share = (width - Self.gutter) / CGFloat(flow.columns.count), bar = min(share / 2, 40)
+        func left(_ at: Int) -> CGFloat { Self.gutter + share * (CGFloat(at) + 0.5) - bar / 2 }
+        func y(_ level: Double) -> CGFloat { Waterfall.height - flow.height(of: level) }
+        func line(_ level: Double, from: CGFloat, to: CGFloat) -> Path {
+            Path { $0.move(to: CGPoint(x: from, y: y(level))); $0.addLine(to: CGPoint(x: to, y: y(level))) }
+        }
+        return ZStack {
+            // One see-through color over both, as at a net of 0 the last connector lies on the zero line.
+            Color.secondary.mask {
+                ZStack {
+                    line(0, from: 0, to: width).stroke(lineWidth: 1)
+                    ForEach(flow.connectors, id: \.self) { at in
+                        line(flow.columns[at].end, from: left(at) + bar, to: left(at + 1)).stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    }
+                }
+            }
+            ForEach(Array(flow.columns.enumerated()), id: \.offset) { at, column in
+                let ends = [y(column.start), y(column.end)].sorted()
+                Path(roundedRect: CGRect(x: left(at), y: ends[0], width: bar, height: ends[1] - ends[0]), cornerRadius: 2)
+                    .fill(Color.flow(column.kind))
             }
         }
     }
 
-    private func grid(_ totals: [DayRecords.Named], columns: Int, @ViewBuilder tile: @escaping (DayRecords.Named) -> some View) -> some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
-            ForEach(Array(stride(from: 0, to: totals.count, by: columns)), id: \.self) { first in
-                GridRow { ForEach(totals[first..<min(first + columns, totals.count)], id: \.name) { tile($0) } }
+    private func lines(stacked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(flow.columns, id: \.name) { column in
+                if column.kind == .net { Divider() }
+                let value = Text(signed(column.value, "kcal")).monospacedDigit()
+                Group {
+                    if stacked {
+                        VStack(alignment: .leading, spacing: 2) { name(column); value }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) { name(column); Spacer(minLength: 12); value }
+                    }
+                }
+                .fontWeight(column.kind == .net ? .semibold : .regular)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .accessibilityElement(children: .ignore).accessibilityLabel(column.spoken)
             }
+        }
+    }
+}
+
+/// The first view at the left, and the others in the middle of equal shares of the rest.
+private struct Shares: Layout {
+    let gutter: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, widest = sizes.dropFirst().map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? gutter + (widest + 4) * CGFloat(sizes.count - 1), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let base = bounds.minY + (subviews.map { $0.dimensions(in: .unspecified)[.firstTextBaseline] }.max() ?? 0)
+        for (at, view) in subviews.enumerated() {
+            let size = view.dimensions(in: .unspecified), share = (bounds.width - gutter) / CGFloat(subviews.count - 1)
+            let x = at == 0 ? 0 : gutter + share * (CGFloat(at) - 0.5) - size.width / 2
+            view.place(at: CGPoint(x: bounds.minX + x, y: base - size[.firstTextBaseline]), proposal: .unspecified)
         }
     }
 }
@@ -732,7 +781,7 @@ private struct LineOrStack<Name: View, Value: View>: View {
     }
 }
 
-/// The weight and how it changed, level with the figures in the ring; a tap shows since when.
+/// The weight, how it changed and its last two weeks, level with the ring; a tap shows since when it changed.
 private struct WeightCard: View {
     let day: DayRecords
     @State private var showsSince = false
@@ -750,7 +799,7 @@ private struct WeightCard: View {
         .contentShape(Rectangle())
         .onTapGesture { showsSince.toggle() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.weightSpoken ?? "Weight, no weigh-in")
+        .accessibilityLabel(day.weightSpoken)
     }
 
     @ViewBuilder private var figures: some View {
@@ -773,20 +822,50 @@ private struct WeightCard: View {
         } else {
             Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary)
         }
+        if let trend = day.weightTrend, !trend.points.isEmpty { WeightLine(trend: trend) }
     }
 }
 
-private struct RecordRow: View {
-    let name: String
-    let kcal: String
-    let detail: [String]
+/// The last weigh-ins in the color of quiet text, which judges nothing. The days are evenly apart, so a day without one is a gap.
+private struct WeightLine: View {
+    let trend: DayRecords.WeightTrend
+
+    var body: some View {
+        GeometryReader { box in
+            let places = places(trend.points, from: trend.start, to: trend.end, in: box.size, edge: 4)
+            // One see-through color over all of it, which does not get darker where a dot lies on the line.
+            Color.secondary.mask {
+                ZStack {
+                    Path { $0.addLines(places) }.stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    ForEach(places.indices, id: \.self) { Circle().frame(width: 4, height: 4).position(places[$0]) }
+                }
+            }
+            if trend.points.last?.date == trend.end { Circle().fill(.primary).frame(width: 6, height: 6).position(places.last!) }
+        }
+        .frame(maxWidth: 220).frame(height: 36)
+    }
+}
+
+private struct FoodRow: View {
+    let item: DayRecords.Food
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            LineOrStack { Text(name) } value: { Text(kcal).fontWeight(.semibold).monospacedDigit() }
-            if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
+            LineOrStack { Text(item.name) } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
+            NutrientLine(parts: [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
+                .map { "\($0) \(figure($1, "g"))" })
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Protein 12 g · Fat 8 g", broken only between the nutrients.
+private struct NutrientLine: View {
+    let parts: [String]
+
+    var body: some View {
+        Text(parts.map { $0.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: " · "))
+            .font(.footnote).foregroundStyle(.secondary)
     }
 }
 
@@ -901,7 +980,7 @@ private struct LineChart: View {
                 }
             }
             GeometryReader { box in
-                let places = places(in: box.size)
+                let places = points.isEmpty ? [] : places(points, from: points[0].date, to: points.last!.date, in: box.size, edge: 6)
                 Path { $0.addLines(places) }.stroke(Color.trend, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 ForEach(places.indices, id: \.self) { at in
                     Circle().fill(Color.trend).frame(width: 8, height: 8)
@@ -920,16 +999,6 @@ private struct LineChart: View {
         }
         .font(.caption).foregroundStyle(.secondary)
         .accessibilityElement(children: .combine)
-    }
-
-    private func places(in size: CGSize) -> [CGPoint] {
-        guard let first = points.first?.date.noon, let last = points.last?.date.noon,
-              let low = points.map(\.value).min(), let high = points.map(\.value).max() else { return [] }
-        let edge = 6.0, span = last.timeIntervalSince(first)
-        return points.map { point in
-            CGPoint(x: edge + (span > 0 ? point.date.noon.timeIntervalSince(first) / span * (size.width - 2 * edge) : 0),
-                    y: high > low ? edge + (high - point.value) / (high - low) * (size.height - 2 * edge) : size.height / 2)
-        }
     }
 }
 
@@ -957,6 +1026,14 @@ private extension Color {
     static func part(_ name: String) -> Color { parts[name] ?? .gray }
     private static let parts = ["protein": pair(0x2955D3, 0x4270E2), "fat": pair(0xB8418C, 0xC54D92), "carbs": pair(0x42ABD8, 0x42ABD8),
                                 "other": pair(0x454853, 0xD3D5DD), "left": pair(0xDCDEE4, 0x3F414B)]
+    /// Of the waterfall; none of a part's or of a target's.
+    static func flow(_ kind: Waterfall.Kind) -> Color {
+        switch kind {
+        case .increase: pair(0x08868C, 0x1F9698)
+        case .decrease: pair(0x8652C4, 0xA582E0)
+        case .net: pair(0x4D5261, 0xC3C6D0)
+        }
+    }
     static let track = pair(0xE4E6EB, 0x363842)
     static let trend = pair(0x257DE0, 0x338CED)
 

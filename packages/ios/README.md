@@ -112,6 +112,8 @@ addresses here.
 - The backend is fixed per chat. Model and effort changes apply to the next message. Switching away
   from a model that is no longer offered asks first, because there is no way back.
 - Each message carries the phone's time zone, so that "today" means the day where the phone is.
+- A chat opens at its end and stays there while a reply grows, and while the keyboard or a longer draft
+  takes room from it. After scrolling up it stays where it is; only sending a message goes to the end.
 - A tool call shows where it happened in the reply. Neighbouring calls of one tool with the same
   outcome share a bubble with their number.
 - Thinking that a model shares appears in small grey cards. The light bulb above a chat hides or
@@ -129,15 +131,21 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Below the ring stands how much of the budget is eaten, as "59% of 2199 kcal", and what is left or
   over. The budget includes the day's exercise. Only when there was some, dots below the figure mark
   it, and a tap shows the sum, such as "1800 + 399 exercise".
-- Beside the weight stands how it changed since the last earlier day with one; a tap shows that day.
-- Daily targets is folded until it is tapped, and shows "50% of 130 g" for each target; open, also what
-  was eaten and what is left or over. The app remembers the choice on the phone.
+- Below the weight stands how it changed since the last earlier day with one; a tap shows that day. The
+  line under it is the server's `weight_trend`: the weigh-ins of the 14 days up to the day shown, which is
+  at its right end. It has the color of quiet text, because the app does not judge a weight.
+- Daily targets shows "50% of 130 g" with a bar for each; VoiceOver also reads what is left or over.
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
   carbs have fixed colors that are none of these. The web page uses the same values; change both.
-- Totals shows the day's `energy`: resting burn, exercise, both together, and Net, which is eaten minus
-  both. A figure that the server does not have is left out with its name. Below them stand the
-  nutrients without a target.
+- "Eaten and burned" shows the day's calories as a small waterfall: what was eaten, then what the base
+  burn (the server's `energy.resting`) and the exercise took away, each beginning where the one before
+  it ended, and Net from zero to the result. The server has no net without food or without a base burn;
+  each column then begins at zero, so that nothing looks like a sum. `Waterfall` places the columns in
+  proportion, at least 2 points apart. The web page places and colors them alike; change both. When the
+  text is too large for the names side by side, they stand as lines with their figures.
+- Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
+  that have no target. The app remembers on the phone whether it is open.
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
   only for older builds and means something else.
 - Food and exercise are listed in the order of their times, without the times.
@@ -147,7 +155,8 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   the name. The web page has icons of its own that look alike; change both.
 - It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
   There is no live update. If a read fails, the earlier figures stay below the reason.
-- "Today" is the day on the phone. Day goes back from there, not forward.
+- "Today" is the day on the phone. Day goes back from there, not forward. On coming back from the chats
+  it shows today again; the app returning to the front leaves the day as it was.
 - A scan's missing measures are left out, and a chart has no point for them.
 
 ## Layout

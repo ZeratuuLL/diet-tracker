@@ -70,9 +70,9 @@ struct Totals: Decodable, Equatable {
 
 /// What a day's body and exercise burned, and eaten minus both, computed by the server.
 struct Energy: Decodable, Equatable {
-    let resting: Double?
+    let resting: Double?  // the base burn
     let exercise: Double
-    let burned, net: Double?  // no net without food or without a resting burn
+    let net: Double?  // not without food or without a base burn
 }
 
 /// A day against its calorie budget or one of its targets, computed by the server.
@@ -199,7 +199,7 @@ struct DayRecords: Decodable, Equatable {
         private static let symbols = [
             "walking": "figure.walk", "running": "figure.run", "hiking": "figure.hiking", "cycling": "figure.outdoor.cycle",
             "swimming": "figure.pool.swim", "strength": "figure.strengthtraining.traditional", "cardio": "bolt.heart.fill",
-            "yoga": "figure.mind.and.body", "sports": "figure.tennis",
+            "yoga": "figure.mind.and.body", "sports": "soccerball",
         ]
         private var known: String? { type.flatMap { Self.symbols[$0] } }
 
@@ -223,6 +223,21 @@ struct DayRecords: Decodable, Equatable {
         var symbol: String { value < 0 ? "arrow.down" : value > 0 ? "arrow.up" : "equal" }
         var direction: String { value < 0 ? "down" : value > 0 ? "up" : "no change," }
     }
+    /// The weigh-ins of the days up to and including this one, at most one for each.
+    struct WeightTrend: Decodable, Equatable {
+        let days: Int
+        let start, end: Day
+        let unit: String?
+        let points: [Point]  // oldest first
+
+        /// "2 weigh-ins in the 14 days to Dec 30, from 81.7 kg on Dec 29 to 81.2 kg on Dec 30"
+        var spoken: String? {
+            guard let first = points.first, let last = points.last else { return nil }
+            func at(_ point: Point) -> String { "\(figure(point.value, unit ?? "")) on \(point.date.text(weekday: false))" }
+            return "\(points.count) \(points.count == 1 ? "weigh-in" : "weigh-ins") in the \(days) days to \(end.text(weekday: false)), "
+                + (points.count == 1 ? at(last) : "from \(at(first)) to \(at(last))")
+        }
+    }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
     let date: Day
@@ -235,6 +250,7 @@ struct DayRecords: Decodable, Equatable {
     let exercise: [Exercise]
     let weight: Weight?
     let weightChange: WeightChange?
+    let weightTrend: WeightTrend?
     let summary: Summary?
 
     /// Nothing was recorded; there can still be a budget or targets.
@@ -243,18 +259,16 @@ struct DayRecords: Decodable, Equatable {
     var budget: TargetRow? { targets.first { $0.name == "kcal" } }
     var nutrientTargets: [TargetRow] { targets.filter { $0.name != "kcal" } }
 
-    typealias Named = (name: String, text: String)
-
-    /// Those that there are.
-    var energyTotals: [Named] {
-        [energy.resting.map { ("Resting", figure($0, "kcal")) }, ("Exercise", figure(energy.exercise, "kcal")),
-         energy.burned.map { ("Total burned", figure($0, "kcal")) }, energy.net.map { ("Net", signed($0, "kcal")) }].compactMap { $0 }
+    /// "3 foods · 1 exercise"
+    var counts: String {
+        [(food.count, "food"), (exercise.count, "exercise")].filter { $0.0 > 0 }
+            .map { "\($0) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
     }
 
-    /// The nutrients that have no target, which would show them already.
-    var otherNutrients: [Named] {
-        [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG), ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
-            .filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { ($0.1, figure($0.2, "g")) }
+    /// What was eaten of the nutrients that have no target, which would show them already.
+    var otherNutrients: [String] {
+        food.isEmpty ? [] : [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG), ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
+            .filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { "\($0.1) \(figure($0.2, "g"))" }
     }
 
     /// "since Dec 29", with the year when the same date came again in between.
@@ -262,18 +276,80 @@ struct DayRecords: Decodable, Equatable {
         weightChange.map { "since \($0.since.text(year: $0.since.noon <= date.adding(-365).noon, weekday: false))" }
     }
 
-    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29".
-    var weightSpoken: String? {
-        guard let weight else { return nil }
-        let shown = "Weight, \(figure(weight.value, weight.unit))"
-        guard let change = weightChange, let since = weightSince else { return shown }
-        return "\(shown), \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
+    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29", then the weigh-ins before it.
+    var weightSpoken: String {
+        var shown = "Weight, " + (weight.map { figure($0.value, $0.unit) } ?? "no weigh-in")
+        if let weight, let change = weightChange, let since = weightSince {
+            shown += ", \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
+        }
+        return [shown, weightTrend?.spoken].compactMap { $0 }.joined(separator: ". ")
+    }
+}
+
+/// The day's calories as columns: each begins where the one before it ended, and Net runs from zero to the result.
+/// Without a net nothing may look like a sum, so each column begins at zero. The figures are the server's.
+struct Waterfall {
+    enum Kind { case increase, decrease, net }
+    struct Column {
+        let name: String
+        let kind: Kind
+        let value, start: Double
+
+        var end: Double { start + value }
+        var text: String { signed(value) }
+        var spoken: String { "\(name) \(signed(value, "kcal"))" }
+    }
+
+    static let height = 48.0
+    let columns: [Column]
+    let connectors: [Int]  // the columns from whose end a line leads to the next one
+    private let heights: [Double: Double]
+
+    init(_ day: DayRecords) {
+        let energy = day.energy, chained = energy.net != nil
+        var columns: [Column] = []
+        func add(_ name: String, _ value: Double, _ kind: Kind) {
+            columns.append(Column(name: name, kind: kind, value: value, start: chained ? columns.last?.end ?? 0 : 0))
+        }
+        if !day.food.isEmpty { add("Eaten", day.totals.kcalEaten, .increase) }
+        if let base = energy.resting { add("Base burn", -base, .decrease) }
+        if energy.exercise > 0 { add("Exercise", -energy.exercise, .decrease) }
+        if let net = energy.net { columns.append(Column(name: "Net", kind: .net, value: net, start: 0)) }
+        self.columns = columns
+        connectors = chained ? columns.indices.dropLast().filter { columns[$0].value != 0 } : []
+        heights = Self.heights(of: Set(columns.flatMap { [$0.start, $0.end] } + [0]).sorted())
+    }
+
+    /// How high above the lower edge a number of calories is.
+    func height(of level: Double) -> Double { heights[level]! }
+
+    var spoken: String { columns.map(\.spoken).joined(separator: ", ") }
+
+    /// In proportion, but at least 2 apart, so that also a small difference shows. The web page does the same.
+    private static func heights(of levels: [Double]) -> [Double: Double] {
+        guard let low = levels.first, let high = levels.last, high > low else { return [0: height / 2] }
+        var heights = [low: 0.0], before = 0.0
+        for (at, level) in levels.enumerated().dropFirst() {
+            before = min(max((level - low) / (high - low) * height, before + 2), height - 2 * Double(levels.count - 1 - at))
+            heights[level] = before
+        }
+        return heights
     }
 }
 
 struct Point: Decodable, Equatable {
     let date: Day
     let value: Double
+}
+
+/// Where a line has its points: by date between two days, and between its lowest and highest value.
+func places(_ points: [Point], from start: Day, to end: Day, in size: CGSize, edge: Double) -> [CGPoint] {
+    guard let low = points.map(\.value).min(), let high = points.map(\.value).max() else { return [] }
+    let span = end.noon.timeIntervalSince(start.noon)
+    return points.map { point in
+        CGPoint(x: edge + (span > 0 ? point.date.noon.timeIntervalSince(start.noon) / span * (size.width - 2 * edge) : 0),
+                y: high > low ? edge + (high - point.value) / (high - low) * (size.height - 2 * edge) : size.height / 2)
+    }
 }
 
 struct PeriodRecords: Decodable, Equatable {
