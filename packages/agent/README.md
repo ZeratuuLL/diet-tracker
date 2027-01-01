@@ -29,7 +29,7 @@ Tests: `uv run --frozen python -m unittest discover -s packages/agent/tests`
 
 | Module | Owns |
 | --- | --- |
-| `cli.py` | `bin/diet serve` and `bin/diet records` |
+| `cli.py` | `bin/diet serve`, which ends with a message when the records cannot be read, `bin/diet records` and `bin/diet convert` |
 | `server.py` | HTTP routes, event streams, host and origin checks, web files, start and stop. Its module text is the API reference. |
 | `runner.py` | One turn at a time per conversation: launch, events, Stop, outcome, restart recovery |
 | `store.py` | Conversations: `meta.json` and the append-only `turns.jsonl`; its module text is the format |

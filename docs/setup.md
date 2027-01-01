@@ -51,6 +51,12 @@ DIET_TRACKER_HOME="<folder>" bin/diet serve --port <port>
 Use the full path of a folder that holds nothing else and is outside the repository. The server
 creates it, and makes it readable by you only. The address is then `http://127.0.0.1:<port>/`.
 
+**After an update.** If the server ends with "These records are version 1", they were saved by an
+earlier version and have to be converted once. With the same folder as the server, run
+`bin/diet convert`. It says what it needs from you, keeps a backup, and changes nothing unless it can
+convert everything. See
+[Converting older records](../packages/diet/README.md#converting-older-records).
+
 ## 4. Log something
 
 1. Press **New chat**. Choose the backend (Claude Code or Codex) and pick a model from its list; the

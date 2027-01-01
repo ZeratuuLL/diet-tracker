@@ -59,6 +59,7 @@ From the repository root:
 bin/setup-check [--home <folder>] [--port <port>]
 DIET_TRACKER_HOME=<folder> bin/diet serve [--port <port>] [--allow-host <device>.<tailnet>.ts.net]
 DIET_TRACKER_HOME=<folder> bin/diet records [--date YYYY-MM-DD]
+DIET_TRACKER_HOME=<folder> bin/diet convert [--list | --types <file>]
 uv run --frozen python -m unittest discover -s packages/agent/tests
 uv run --frozen python -m unittest discover -s packages/diet/tests
 packages/ios/test.sh
@@ -68,7 +69,8 @@ packages/ios/build-sim.sh [--test]
 packages/ios/publish-test.sh [--dry-run]
 ```
 
-`bin/diet records` prints private records: send its output only to the records' own folder.
+`bin/diet records` and `bin/diet convert --list` print private records: send their output, and keep the
+types file made from the list, only in the records' own folder.
 Component tests write made-up stores to `Diet Tracker Dev/unit` beside the default records folder,
 or below `DIET_TRACKER_TEST_HOME`, and remove them.
 
