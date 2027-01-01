@@ -68,9 +68,8 @@ struct Totals: Decodable, Equatable {
     let kcalEaten, proteinG, fatG, carbsG, fiberG: Double
 }
 
-/// What a day's body and exercise burned, and eaten minus both, computed by the server.
+/// What a day's exercise burned, and eaten minus this and the base burn, computed by the server.
 struct Energy: Decodable, Equatable {
-    let resting: Double?  // the base burn
     let exercise: Double
     let net: Double?  // not without food or without a base burn
 }
@@ -201,16 +200,17 @@ struct DayRecords: Decodable, Equatable {
             "swimming": "figure.pool.swim", "strength": "figure.strengthtraining.traditional", "cardio": "bolt.heart.fill",
             "yoga": "figure.mind.and.body", "sports": "soccerball",
         ]
+        /// "Running", or nothing for `other`, an unknown type and none.
+        static func title(_ type: String?) -> String? { type.flatMap { symbols[$0] == nil ? nil : $0.capitalized } }
         private var known: String? { type.flatMap { Self.symbols[$0] } }
 
         var symbol: String { known ?? "figure" }
         /// Beside the icon: "5 km · 28 min", nothing when no amount was stated, or the name when the icon does not say what it was.
         var shown: String { known == nil ? name : amount }
         /// "Running · 5 km run", or nothing when the name is there already.
-        var details: String? { known == nil ? nil : "\(title) · \(name)" }
-        var spoken: String { "\(title), \(name), \(figure(kcal, "kcal"))" }
+        var details: String? { Self.title(type).map { "\($0) · \(name)" } }
+        var spoken: String { "\(Self.title(type) ?? "Other"), \(name), \(figure(kcal, "kcal"))" }
 
-        private var title: String { known == nil ? "Other" : type!.capitalized }
         private var amount: String {
             [distance.map { figure($0, distanceUnit ?? "") }, minutes.map { figure($0, "min") }].compactMap { $0 }.joined(separator: " · ")
         }
@@ -244,7 +244,7 @@ struct DayRecords: Decodable, Equatable {
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
     let calories: CalorieParts
-    let energy: Energy
+    let flow: Flow?
     let targets: [TargetRow]
     let food: [Food]
     let exercise: [Exercise]
@@ -286,55 +286,83 @@ struct DayRecords: Decodable, Equatable {
     }
 }
 
-/// The day's calories as columns: each begins where the one before it ended, and Net runs from zero to the result.
-/// Without a net nothing may look like a sum, so each column begins at zero. The figures are the server's.
-struct Waterfall {
-    enum Kind { case increase, decrease, net }
-    struct Column {
-        let name: String
-        let kind: Kind
-        let value, start: Double
+/// The day's calories step by step, computed by the server: the base burn, each food and exercise in the order of the day,
+/// each from where the one before it ended, and the net from zero to the result.
+struct Flow: Decodable, Equatable {
+    struct Step: Decodable, Equatable {
+        let kind: String  // base, food, exercise or net
+        let name, type: String?
+        let kcal, from, to: Double
 
-        var end: Double { start + value }
-        var text: String { signed(value) }
-        var spoken: String { "\(name) \(signed(value, "kcal"))" }
+        /// What stands under the column.
+        var title: String { kind == "base" ? "Base burn" : kind == "net" ? "Net" : name ?? "" }
+        /// "Running · 5 km run · −399 kcal", where no line begins with a dot or a unit, and the same as VoiceOver reads it.
+        var details: String { words.joined(separator: " · ") + "\u{A0}· \(signed(kcal))\u{A0}kcal" }
+        var spoken: String { (words + [signed(kcal, "kcal")]).joined(separator: ", ") }
+
+        private var words: [String] { [DayRecords.Exercise.title(type), title].compactMap { $0 } }
     }
 
-    static let height = 48.0
-    let columns: [Column]
-    let connectors: [Int]  // the columns from whose end a line leads to the next one
-    private let heights: [Double: Double]
+    let low, high: Double  // of all the steps and zero
+    let steps: [Step]
 
-    init(_ day: DayRecords) {
-        let energy = day.energy, chained = energy.net != nil
-        var columns: [Column] = []
-        func add(_ name: String, _ value: Double, _ kind: Kind) {
-            columns.append(Column(name: name, kind: kind, value: value, start: chained ? columns.last?.end ?? 0 : 0))
-        }
-        if !day.food.isEmpty { add("Eaten", day.totals.kcalEaten, .increase) }
-        if let base = energy.resting { add("Base burn", -base, .decrease) }
-        if energy.exercise > 0 { add("Exercise", -energy.exercise, .decrease) }
-        if let net = energy.net { columns.append(Column(name: "Net", kind: .net, value: net, start: 0)) }
-        self.columns = columns
-        connectors = chained ? columns.indices.dropLast().filter { columns[$0].value != 0 } : []
-        heights = Self.heights(of: Set(columns.flatMap { [$0.start, $0.end] } + [0]).sorted())
+    /// Not without food or without a base burn.
+    var net: Double? { steps.last { $0.kind == "net" }?.kcal }
+}
+
+/// Where the columns of a `Flow` stand. The web page has the same numbers; change both.
+struct FlowLayout {
+    static let leastShare = 64.0, mostShare = 130.0        // of a column with the room beside its bar
+    static let barPart = 0.62, mostBar = 72.0, corner = 3.0, leastBar = 2.0
+    static let above = 18.0, valueGap = 5.0, below = 6.0   // the room for the highest value, under each value, and over the names
+    static let fade = 28.0                                 // at an edge with more behind it
+    static func plot(_ width: Double) -> Double { width >= 600 ? 120 : 96 }
+
+    let flow: Flow
+    let share, bar, plot, above: Double
+    let scrolls: Bool
+    private let left: Double
+
+    /// `scale` is how much larger than usual the text is.
+    init(_ flow: Flow, width: Double, scale: Double = 1) {
+        let count = Double(flow.steps.count), least = Self.leastShare * scale
+        let whole = (width / least - 0.5).rounded(.down)  // columns in view, beside the half one which says that there are more
+        self.flow = flow
+        scrolls = count * least > width
+        share = !scrolls ? min(width / count, max(Self.mostShare, least)) : whole < 1 ? least : width / (whole + 0.5)
+        bar = min(share * Self.barPart, Self.mostBar)
+        plot = Self.plot(width)
+        above = Self.above * scale
+        left = scrolls ? 0 : (width - share * count) / 2
     }
 
-    /// How high above the lower edge a number of calories is.
-    func height(of level: Double) -> Double { heights[level]! }
+    /// The left edge of a column, and of the bar in it.
+    func column(_ at: Int) -> Double { left + share * Double(at) }
+    func edge(_ at: Int) -> Double { column(at) + (share - bar) / 2 }
 
-    var spoken: String { columns.map(\.spoken).joined(separator: ", ") }
+    enum Side { case before, after }
 
-    /// In proportion, but at least 2 apart, so that also a small difference shows. The web page does the same.
-    private static func heights(of levels: [Double]) -> [Double: Double] {
-        guard let low = levels.first, let high = levels.last, high > low else { return [0: height / 2] }
-        var heights = [low: 0.0], before = 0.0
-        for (at, level) in levels.enumerated().dropFirst() {
-            before = min(max((level - low) / (high - low) * height, before + 2), height - 2 * Double(levels.count - 1 - at))
-            heights[level] = before
-        }
-        return heights
+    /// The side at which a column is not clear of the edge, or of the fade there.
+    func cut(_ at: Int, in width: Double, scrolled: Double) -> Side? {
+        guard scrolls else { return nil }
+        if scrolled > 1, column(at) - scrolled < Self.fade - 1 { return .before }
+        let end = scrolled + width
+        return end < column(flow.steps.count) - 1 && column(at + 1) > end - Self.fade + 1 ? .after : nil
     }
+
+    func y(_ level: Double) -> Double {
+        above + (flow.high > flow.low ? (flow.high - level) / (flow.high - flow.low) * plot : plot / 2)
+    }
+
+    /// Upper and lower end of a bar. A small one is still drawn high enough to see; the next begins at its true end.
+    func ends(_ step: Flow.Step) -> (top: Double, bottom: Double)? {
+        guard step.kcal != 0 else { return nil }
+        let height = max(abs(y(step.to) - y(step.from)), Self.leastBar)
+        return step.kcal > 0 ? (y(step.from) - height, y(step.from)) : (y(step.from), y(step.from) + height)
+    }
+
+    /// Where a value stands on.
+    func foot(_ step: Flow.Step) -> Double { (ends(step)?.top ?? y(step.to)) - Self.valueGap }
 }
 
 struct Point: Decodable, Equatable {

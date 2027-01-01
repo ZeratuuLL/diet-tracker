@@ -4,7 +4,7 @@ import SwiftUI
 
 struct DashboardScreen: View {
     @State private var model: DashboardModel
-    @State private var selected: String?  // a slice of the day's calories, until anything else is tapped
+    @State private var selected: String?  // a slice of the day's calories or a step of the day, until anything else is tapped
     @Environment(\.scenePhase) private var phase
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
@@ -113,7 +113,7 @@ private struct DayPage: View {
                 CaloriesCard(day: day, selected: $selected)
                 WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
             }
-            Group { rest }.simultaneousGesture(deselect)
+            rest
         }
     }
 
@@ -121,8 +121,8 @@ private struct DayPage: View {
     private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
 
     @ViewBuilder private var rest: some View {
-        if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets) }
-        if day.hasRecords { EnergyCard(day: day) }
+        if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets).simultaneousGesture(deselect) }
+        if day.hasRecords { EnergyCard(day: day, selected: $selected) }
         if let summary = day.summary {
             Card(title: "Day summary") {
                 MarkdownView(source: summary.text)
@@ -625,12 +625,23 @@ private struct TargetBar: View {
 /// What was eaten and burned: always the chart, and when unfolded the records behind it.
 private struct EnergyCard: View {
     let day: DayRecords
+    @Binding var selected: String?
     @AppStorage("showRecords") private var open = false
+    @State private var head = 0.0  // its height
+    @ScaledMetric(relativeTo: .subheadline) private var unit = 14.0
 
     var body: some View {
-        let flow = Waterfall(day)
-        Card(title: "Eaten and burned") {
-            if !flow.columns.isEmpty { WaterfallChart(flow: flow) }
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) { title; Spacer(minLength: 12); net }
+                    VStack(alignment: .leading, spacing: 2) { title; net }
+                }
+                .onGeometryChange(for: Double.self) { $0.size.height } action: { head = $0 }
+                if let flow = day.flow, !flow.steps.isEmpty {
+                    FlowChart(flow: flow, overhead: head + 24, selected: $selected).id(day.date)  // each day from its start
+                }
+            }
             Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
                 HStack {
                     Text(day.counts).font(.subheadline)
@@ -639,11 +650,25 @@ private struct EnergyCard: View {
                 }
                 .foregroundStyle(.secondary).padding(.vertical, 12).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(.vertical, -8)
+            .buttonStyle(.plain).padding(.vertical, -8).simultaneousGesture(deselect)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(day.counts).accessibilityValue(open ? "Expanded" : "Collapsed")
             .accessibilityAddTraits(.isButton)
-            if open { records }
+            if open { Group { records }.simultaneousGesture(deselect) }
+        }
+    }
+
+    private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
+
+    private var title: some View { Text("Eaten and burned").font(.headline).accessibilityAddTraits(.isHeader) }
+
+    @ViewBuilder private var net: some View {
+        if let net = day.flow?.net {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(signed(net)).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
+                Text("kcal net").font(.system(size: unit)).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Net \(signed(net, "kcal"))")
         }
     }
 
@@ -664,104 +689,160 @@ private struct EnergyCard: View {
     }
 }
 
-/// The columns with their names and figures below them, or only these, one to a line, when the text is too large for that.
-private struct WaterfallChart: View {
-    let flow: Waterfall
+/// The day step by step. Where it does not fit, it scrolls sideways; a tap on a column shows its full name.
+private struct FlowChart: View {
+    let flow: Flow
+    let overhead: Double  // the room above it in the card
+    @Binding var selected: String?
+    @State private var offset = 0.0
+    @State private var opened: Double?  // where it stood with the detail open
+    @ScaledMetric(relativeTo: .caption) private var scale = 1.0
 
-    private static let gutter = 28.0  // at the left, for the unit
+    private var shown: Int? { flow.steps.indices.first { Self.id($0) == selected } }
+    private static func id(_ at: Int) -> String { "step \(at)" }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            chart
-            lines(stacked: false)
-            lines(stacked: true)
-        }
-    }
-
-    private var chart: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { box in plot(width: box.size.width) }.frame(height: Waterfall.height)
-            VStack(spacing: 0) {
-                Shares(gutter: Self.gutter) {
-                    Text(verbatim: "")
-                    ForEach(flow.columns, id: \.name) { name($0).font(.caption.weight($0.kind == .net ? .semibold : .regular)) }
+        HighEnough(above: FlowLayout.above * scale + FlowLayout.below) {
+            GeometryReader { box in
+                let layout = FlowLayout(flow, width: box.size.width, scale: scale)
+                ScrollViewReader { page in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        ZStack(alignment: .topLeading) {
+                            drawing(layout).accessibilityHidden(true)
+                            HStack(alignment: .top, spacing: 0) {
+                                ForEach(flow.steps.indices, id: \.self) { at in
+                                    column(at, layout) { show(at, page, layout.cut(at, in: box.size.width, scrolled: offset)) }
+                                        // With room for a faded edge, which the column is then clear of.
+                                        .background { Color.clear.id(Self.id(at)).padding(.horizontal, -FlowLayout.fade) }
+                                }
+                            }
+                            .padding(.leading, layout.column(0))
+                        }
+                        .onGeometryChange(for: Double.self) { -$0.frame(in: .scrollView(axis: .horizontal)).minX } action: { moved(to: $0) }
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 }
-                Shares(gutter: Self.gutter) {
-                    Text("kcal").font(.caption2).foregroundStyle(.secondary)
-                    ForEach(flow.columns, id: \.name) { column in
-                        Text(column.text).font(.subheadline.weight(column.kind == .net ? .semibold : .regular)).monospacedDigit()
+                .mask {
+                    HStack(spacing: 0) {
+                        edge(faded: layout.scrolls && offset > 1, .leading)
+                        Color.black
+                        edge(faded: layout.scrolls && offset + box.size.width < layout.column(flow.steps.count) - 1, .trailing)
+                    }
+                }
+                .overlay {
+                    if let shown {
+                        Over(middle: layout.column(shown) + layout.share / 2 - offset, room: overhead) { detail(flow.steps[shown].details) }
+                            .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
             }
-            .lineLimit(1)
+            name("A\nA").hidden()  // as high as every name
         }
-        .frame(maxWidth: 360)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(flow.spoken).accessibilityAddTraits(.isImage)
     }
 
-    private func name(_ column: Waterfall.Column) -> some View { Text(column.name).foregroundStyle(.secondary) }
-
-    private func plot(width: CGFloat) -> some View {
-        let share = (width - Self.gutter) / CGFloat(flow.columns.count), bar = min(share / 2, 40)
-        func left(_ at: Int) -> CGFloat { Self.gutter + share * (CGFloat(at) + 0.5) - bar / 2 }
-        func y(_ level: Double) -> CGFloat { Waterfall.height - flow.height(of: level) }
-        func line(_ level: Double, from: CGFloat, to: CGFloat) -> Path {
-            Path { $0.move(to: CGPoint(x: from, y: y(level))); $0.addLine(to: CGPoint(x: to, y: y(level))) }
+    /// Brings a column into view first, because scrolling closes its detail.
+    private func show(_ at: Int, _ page: ScrollViewProxy, _ cut: FlowLayout.Side?) {
+        opened = nil
+        if shown == at { selected = nil } else {
+            if let cut { page.scrollTo(Self.id(at), anchor: cut == .before ? .leading : .trailing) }
+            selected = Self.id(at)
         }
+    }
+
+    private func moved(to place: Double) {
+        offset = place
+        guard shown != nil else { return }
+        if let opened, abs(place - opened) > 1 { selected = nil } else if opened == nil { opened = place }
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text).font(.footnote).multilineTextAlignment(.center).padding(.horizontal, 10).padding(.vertical, 5)
+            .foregroundStyle(Color(.systemBackground))
+            .background(Color(.label), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func edge(faded: Bool, _ side: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(faded ? 0 : 1), .black], startPoint: side, endPoint: side == .leading ? .trailing : .leading)
+            .frame(width: FlowLayout.fade)
+    }
+
+    private func drawing(_ layout: FlowLayout) -> some View {
+        func line(_ level: Double, from: Double, to: Double) -> Path {
+            Path { $0.move(to: CGPoint(x: from, y: layout.y(level))); $0.addLine(to: CGPoint(x: to, y: layout.y(level))) }
+        }
+        let steps = flow.steps, end = layout.column(steps.count) + layout.column(0)
         return ZStack {
-            // One see-through color over both, as at a net of 0 the last connector lies on the zero line.
+            // One see-through color over all lines, which does not get darker where two lie on each other.
             Color.secondary.mask {
                 ZStack {
-                    line(0, from: 0, to: width).stroke(lineWidth: 1)
-                    ForEach(flow.connectors, id: \.self) { at in
-                        line(flow.columns[at].end, from: left(at) + bar, to: left(at + 1)).stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    line(0, from: 0, to: end).stroke(lineWidth: 1).opacity(0.5)
+                    ForEach(steps.indices.dropLast(), id: \.self) { at in
+                        // On through a column without a bar.
+                        line(steps[at].to, from: layout.edge(at) + (steps[at].kcal == 0 ? 0 : layout.bar), to: layout.edge(at + 1))
+                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                     }
                 }
             }
-            ForEach(Array(flow.columns.enumerated()), id: \.offset) { at, column in
-                let ends = [y(column.start), y(column.end)].sorted()
-                Path(roundedRect: CGRect(x: left(at), y: ends[0], width: bar, height: ends[1] - ends[0]), cornerRadius: 2)
-                    .fill(Color.flow(column.kind))
-            }
-        }
-    }
-
-    private func lines(stacked: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(flow.columns, id: \.name) { column in
-                if column.kind == .net { Divider() }
-                let value = Text(signed(column.value, "kcal")).monospacedDigit()
-                Group {
-                    if stacked {
-                        VStack(alignment: .leading, spacing: 2) { name(column); value }
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 0) { name(column); Spacer(minLength: 12); value }
-                    }
+            ForEach(steps.indices, id: \.self) { at in
+                if let (top, bottom) = layout.ends(steps[at]) {
+                    Path(roundedRect: CGRect(x: layout.edge(at), y: top, width: layout.bar, height: bottom - top), cornerRadius: FlowLayout.corner)
+                        .fill(Color.flow(steps[at].kind))
+                        .opacity(shown == nil || shown == at ? 1 : 0.35)
                 }
-                .fontWeight(column.kind == .net ? .semibold : .regular)
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .accessibilityElement(children: .ignore).accessibilityLabel(column.spoken)
             }
         }
-    }
-}
-
-/// The first view at the left, and the others in the middle of equal shares of the rest.
-private struct Shares: Layout {
-    let gutter: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, widest = sizes.dropFirst().map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? gutter + (widest + 4) * CGFloat(sizes.count - 1), height: sizes.map(\.height).max() ?? 0)
+        .frame(width: end)
+        .animation(.easeOut(duration: 0.12), value: shown)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let base = bounds.minY + (subviews.map { $0.dimensions(in: .unspecified)[.firstTextBaseline] }.max() ?? 0)
-        for (at, view) in subviews.enumerated() {
-            let size = view.dimensions(in: .unspecified), share = (bounds.width - gutter) / CGFloat(subviews.count - 1)
-            let x = at == 0 ? 0 : gutter + share * (CGFloat(at) - 0.5) - size.width / 2
-            view.place(at: CGPoint(x: bounds.minX + x, y: base - size[.firstTextBaseline]), proposal: .unspecified)
+    private func column(_ at: Int, _ layout: FlowLayout, action: @escaping () -> Void) -> some View {
+        let step = flow.steps[at]
+        return Button(action: action) {
+            VStack(spacing: FlowLayout.below) {
+                Text(signed(step.kcal)).font(.caption.weight(step.kind == "net" ? .semibold : .medium)).monospacedDigit()
+                    .lineLimit(1).fixedSize()
+                    // No line runs through it, and nothing of the bar is covered: digits end at the baseline.
+                    .background(alignment: .centerLastTextBaseline) { Color(.secondarySystemGroupedBackground) }
+                    .alignmentGuide(.bottom) { $0[.lastTextBaseline] }
+                    .frame(height: layout.foot(step), alignment: .bottom)
+                    .frame(height: layout.above + layout.plot, alignment: .top)
+                name(step.title).foregroundStyle(.secondary).padding(.horizontal, 3)
+            }
+            .frame(width: layout.share).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(step.spoken).accessibilityAddTraits(.isButton)
+    }
+
+    private func name(_ text: String) -> some View {
+        Text(text).font(.caption).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
+    }
+
+    /// On top of the chart, as near the column as the card allows.
+    private struct Over: Layout {
+        let middle, room: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let size = subviews[0].sizeThatFits(.init(width: bounds.width, height: nil))
+            let left = max(0, min(middle - size.width / 2, bounds.width - size.width))
+            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY - min(size.height + 1, room)), proposal: .init(size))
+        }
+    }
+
+    /// The first view as high as the plot at this width, the room above and below it, and the second view.
+    private struct HighEnough: Layout {
+        let above: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let width = proposal.replacingUnspecifiedDimensions().width
+            return CGSize(width: width, height: above + FlowLayout.plot(width) + subviews[1].sizeThatFits(.unspecified).height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for view in subviews { view.place(at: bounds.origin, proposal: .init(bounds.size)) }
         }
     }
 }
@@ -1026,12 +1107,12 @@ private extension Color {
     static func part(_ name: String) -> Color { parts[name] ?? .gray }
     private static let parts = ["protein": pair(0x2955D3, 0x4270E2), "fat": pair(0xB8418C, 0xC54D92), "carbs": pair(0x42ABD8, 0x42ABD8),
                                 "other": pair(0x454853, 0xD3D5DD), "left": pair(0xDCDEE4, 0x3F414B)]
-    /// Of the waterfall; none of a part's or of a target's.
-    static func flow(_ kind: Waterfall.Kind) -> Color {
+    /// Of the steps of a day; none of a part's or of a target's.
+    static func flow(_ kind: String) -> Color {
         switch kind {
-        case .increase: pair(0x08868C, 0x1F9698)
-        case .decrease: pair(0x8652C4, 0xA582E0)
-        case .net: pair(0x4D5261, 0xC3C6D0)
+        case "food": pair(0x27989A, 0x28A09E)
+        case "net": pair(0x7F8595, 0x9DA1AE)
+        default: pair(0xEA9891, 0xE8A3A0)
         }
     }
     static let track = pair(0xE4E6EB, 0x363842)
