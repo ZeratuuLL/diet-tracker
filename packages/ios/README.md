@@ -151,8 +151,8 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and colors. The web page has the same; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
   that have no target. The app remembers on the phone whether it is open.
-- Week opens on the current one. The arrows go a week back or forward, up to the current one. An older week
-  without a name has its dates and a button back to this week.
+- Week opens on the current one, or on the week from which a day was opened. The arrows go a week back or
+  forward, up to the current one. An older week without a name has its dates and a button back to this week.
 - Its cards of days share one grid, a margin for the scale and seven equal columns (`Columns`), so a weekday stands
   at the same place in all. What a tap says stands beside the card's title in place of its figure, above the day it
   belongs to, and covers no bar. Where the longest has no room there, the figure is under the title from the start,
