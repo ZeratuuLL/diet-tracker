@@ -190,10 +190,10 @@ struct DayRecords: Decodable, Equatable {
         let kcal: Double
         let proteinG, fatG, carbsG, fiberG: Double?  // of a food
 
-        var nutrients: [(name: String, value: String)] {
-            [("Protein", proteinG), ("Fat", fatG), ("Carbs", carbsG), ("Fiber", fiberG)].compactMap { name, grams in grams.map { (name, figure($0, "g")) } }
+        var nutrients: [(name: String, grams: Double)] {
+            [("Protein", proteinG), ("Fat", fatG), ("Carbs", carbsG), ("Fiber", fiberG)].compactMap { name, grams in grams.map { (name, $0) } }
         }
-        var spoken: String { ([title, detail].filter { !$0.isEmpty } + [figure(kcal, "kcal")] + nutrients.map { "\($0.name) \($0.value)" }).joined(separator: ", ") }
+        var spoken: String { ([title, detail].filter { !$0.isEmpty } + [figure(kcal, "kcal")] + nutrients.map { "\($0.name) \(figure($0.grams, "g"))" }).joined(separator: ", ") }
     }
     struct Weight: Decodable, Equatable { let value: Double; let unit: String }
     struct WeightChange: Decodable, Equatable {

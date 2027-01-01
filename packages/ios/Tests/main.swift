@@ -328,7 +328,7 @@ check([0, 0.05, 0.2, 0.217, 0.5, 0.999].map { parts.slice(at: $0)?.name } == ["p
       && parts.ends.last == 1, "the slices around the ring, a tiny one among them")
 let ate = try AgentAPI.decoder.decode(CalorieParts.self, from: Data(#"{"whole": "eaten", "total": 200, "slices": [{"name": "fat", "kcal": 200, "pct": 100}]}"#.utf8))
 check(ate.spoken(ate.slices[0]) == "Fat, 200 kcal, 100% of calories eaten", "without a budget, or past it")
-check(eaten.food[0].nutrients.map { [$0.name, $0.value] } == [["Protein", "12.6 g"], ["Fat", "10.6 g"], ["Carbs", "1.1 g"], ["Fiber", "0 g"]]
+check(eaten.food[0].nutrients.map(\.grams) == [12.6, 10.6, 1.1, 0]
       && eaten.food[0].spoken == "Breakfast, two boiled eggs, 155 kcal, Protein 12.6 g, Fat 10.6 g, Carbs 1.1 g, Fiber 0 g", "a food in the list")
 check(eaten.exercise[0].icon == "running" && eaten.exercise[0].nutrients.isEmpty && eaten.energy.exercise == 410
       && eaten.exercise[0].spoken == "Running, 5 km · 28 min · 160 bpm, 410 kcal", "an exercise in the list")

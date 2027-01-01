@@ -1019,9 +1019,9 @@ private struct EntryPanel: View {
             LineOrStack {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(title).font(.headline)
-                    Text(count).font(.footnote).foregroundStyle(.secondary)
+                    Text(count).font(.footnote).foregroundStyle(Color.quiet)
                 }
-            } value: { Text(signed(kcal, "kcal")).font(.headline).monospacedDigit() }
+            } value: { Text(signed(kcal)).font(.headline).monospacedDigit() + Text(" kcal").font(.footnote).foregroundStyle(Color.quiet) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(title), \(count), \(signed(kcal, "kcal"))").accessibilityAddTraits(.isHeader)
             ForEach(items) {
@@ -1029,8 +1029,8 @@ private struct EntryPanel: View {
                 EntryRow(item: $0, kind: kind)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.ground(kind), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color.ground(kind), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -1046,7 +1046,7 @@ private struct EntryRow: View {
         let circle = min(scaled, 56), stacked = textSize.isAccessibilitySize
         let icon = TypeIcon(name: item.icon).foregroundStyle(Color.ink(kind)).frame(width: circle * 0.61, height: circle * 0.61)
             .frame(width: circle, height: circle).background(Color.disc(kind), in: Circle())
-        let type = Text(item.title).font(.footnote).foregroundStyle(.secondary)
+        let type = Text(item.title).font(.footnote).foregroundStyle(Color.quiet)
         let name = Text(tied(item.detail.isEmpty ? item.title : item.detail)).fontWeight(.medium)
         let kcal = Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit()
         Group {
@@ -1054,8 +1054,8 @@ private struct EntryRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 10) { icon; if !item.detail.isEmpty { type } }
                     name
-                    kcal
                     nutrients(columns: 2)
+                    kcal.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } else {
                 HStack(alignment: .top, spacing: 10) {
@@ -1067,7 +1067,7 @@ private struct EntryRow: View {
                             line(type, kcal)
                             name
                         }
-                        nutrients(columns: 4).padding(.top, 3)
+                        nutrients(columns: 4).padding(.top, 4)
                     }
                 }
             }
@@ -1090,8 +1090,8 @@ private struct EntryRow: View {
                     GridRow {
                         ForEach(cells[start..<min(start + columns, cells.count)], id: \.name) { cell in
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(cell.name).font(.caption2).foregroundStyle(.secondary)
-                                Text(cell.value).font(.footnote).monospacedDigit()
+                                Text(cell.name).font(.caption).foregroundStyle(Color.quiet)
+                                (Text(figure(cell.grams)) + Text(" g").foregroundStyle(Color.quiet)).font(.footnote).monospacedDigit()
                             }
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1099,6 +1099,7 @@ private struct EntryRow: View {
                     }
                 }
             }
+            .frame(maxWidth: 400)
         }
     }
 }
@@ -1260,6 +1261,7 @@ private extension Color {
     static func rule(_ kind: String) -> Color { kind == "food" ? pair(0xC5DCDC, 0x31494B) : pair(0xEFD0CC, 0x52393C) }
     static func disc(_ kind: String) -> Color { kind == "food" ? pair(0xBFE0E0, 0x1F5555) : pair(0xF7CDC8, 0x6B3C39) }
     static func ink(_ kind: String) -> Color { kind == "food" ? pair(0x0D5C5E, 0xA3E3E0) : pair(0x8F3229, 0xF8C9C4) }
+    static let quiet = Color.primary.opacity(0.62)  // the system's secondary text is too faint on these
     static let track = pair(0xE4E6EB, 0x363842)
     static let trend = pair(0x257DE0, 0x338CED)
 
