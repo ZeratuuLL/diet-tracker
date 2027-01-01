@@ -75,11 +75,17 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - Daily targets has one bar for each nutrient with a target, and the percentage "of" that target,
   which is never cut off. What is left or over is in the text for assistive technology. Nothing in
   the card can be pressed.
-- Totals has the day's `energy`: resting burn, exercise, both together and Net, each only when
-  there is one, and then the nutrients without a target. Net always has its sign, and the same
-  color above and below zero.
+- "Eaten and burned" has a small waterfall: Eaten goes up from zero, Base burn and Exercise each go
+  down from where the column before ended, and Net runs from zero to the result. Without
+  `energy.net` nothing is added up, so each column starts at zero and no lines join them. Only the
+  columns are placed by subtracting; the figures are `totals.kcal_eaten` and those of `energy`.
+  Where a name or figure does not fit under its column, as with enlarged text, the same figures
+  are lines of text. Its colors (`--increase`, `--decrease`, `--outcome`) are none of a nutrient or
+  a level, and the iPhone app uses the same.
+- Under the chart, one button opens the nutrients without a target, the food and the exercise. The
+  device remembers that (`diet-tracker.day-lists` in local storage).
 - Net is always `energy.net`, in the table of Week and Month too. The `kcal_net` that the API still
-  has is an older figure without the resting burn: do not show it.
+  has is an older figure without the base burn: do not show it.
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
   `--other`, `--left`). They are told apart with color blindness too, so check a changed one
   against the others. The iPhone app uses the same values.
@@ -97,4 +103,4 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   Nothing is updated while it is only on screen. When a read fails, the page says so: the figures
   of the same view stay, marked as possibly out of date, and those of another view are cleared.
 - Charts are SVG built with attributes, because of the page policy above. Each value in a chart
-  is also in text below it.
+  is also in text below it, except the earlier weigh-ins of the small line in Day.

@@ -22,13 +22,13 @@ window.Dashboard = (() => {
     { key: 'fiber_g', name: 'fiber', label: 'Fiber', unit: 'g' },
   ];
   const NUTRIENTS = FIGURES.filter((figure) => figure.unit === 'g');
-  const ENERGY = [['resting', 'Resting'], ['exercise', 'Exercise'], ['burned', 'Total burned'], ['net', 'Net']];
   const SLICES = { protein: 'Protein', fat: 'Fat', carbs: 'Carbs', other: 'Other', left: 'Left' };
   // The color of an amount by how much of its budget or target is used: green is good, red is bad.
   const LEVELS = {
     limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
     reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
   };
+  const LISTS_KEY = 'diet-tracker.day-lists';  // 'open' or 'folded', on this device only
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
   const SCAN_COLUMNS = [SCAN_MASSES[0], ['body_fat_pct', 'Body fat'], ...SCAN_MASSES.slice(1)];
@@ -120,27 +120,14 @@ window.Dashboard = (() => {
 
   // ---------- figures ----------
 
-  // Net is above or below zero, which its sign says.
-  const signed = (net) => amount(net > 0 ? `+${net}` : String(net).replace('-', '\u2212'), 'kcal');
+  const sign = (value) => (value > 0 ? `+${value}` : String(value).replace('-', '\u2212'));
+  const signed = (value) => amount(sign(value), 'kcal');
 
   // Calories, protein and fat large; carbs and fiber after them, smaller.
   function figures(values) {
     return el('dl', { class: 'figures' }, FIGURES.filter(({ key }) => key in values).map(({ key, name, label, unit }) =>
       el('div', { class: `figure ${name}`, testid: `dash-average-${name}` },
         el('dt', {}, label), el('dd', {}, amount(values[key], unit)))));
-  }
-
-  // Of a day, what it burned and its net, as far as they are known, and what the cards above do
-  // not show already.
-  function totalsCard({ energy, totals }, targets) {
-    const total = (kind, name, label, value) =>
-      el('div', { class: `total ${kind}`, testid: `dash-total-${name}` }, el('dt', {}, label), el('dd', {}, value));
-    const above = new Set(targets.map(({ name }) => name));
-    return card('Totals', { testid: 'dash-totals' }, el('dl', { class: 'totals' },
-      ENERGY.filter(([key]) => energy[key] !== null).map(([key, label]) => total(key, key, label,
-        key === 'net' ? signed(energy.net) : amount(energy[key], 'kcal'))),
-      NUTRIENTS.filter(({ key }) => !above.has(key)).map(({ key, name, label, unit }) =>
-        total('nutrient', name, label, amount(totals[key], unit)))));
   }
 
   // ---------- calorie budget and daily targets ----------
@@ -285,6 +272,108 @@ window.Dashboard = (() => {
     })));
   }
 
+  // ---------- eaten and burned ----------
+
+  // The columns of a day, each from one level to another. With a net they are one account: a
+  // column starts where the one before it ended, and Net is what that comes to. Without one
+  // nothing is added up, so each starts at zero.
+  function account({ food, totals, energy: { resting, exercise, net } }) {
+    let level = 0;
+    const columns = [
+      food.length > 0 && ['Eaten', totals.kcal_eaten, 'increase'],
+      resting !== null && ['Base burn', -resting, 'decrease'],
+      exercise > 0 && ['Exercise', -exercise, 'decrease'],
+    ].filter(Boolean).map(([name, value, kind]) => {
+      const from = net === null ? 0 : level;
+      level = from + value;
+      return { name, value, kind, from, to: level };
+    });
+    return net === null ? columns : [...columns, { name: 'Net', value: net, kind: 'outcome', from: 0, to: net }];
+  }
+
+  // Heights above the bottom for the levels: in proportion, but at least 2 apart, so that a small
+  // step can be seen and still meets its neighbors.
+  function heights(levels, height) {
+    const sorted = [...new Set([0, ...levels])].sort((a, b) => a - b);
+    if (sorted.length === 1) return new Map([[0, height / 2]]);
+    const [low, high] = [sorted[0], sorted.at(-1)];
+    const places = new Map();
+    let least = 0;
+    sorted.forEach((level, index) => {
+      const place = height * (level - low) / (high - low);
+      places.set(level, Math.min(Math.max(place, least), height - 2 * (sorted.length - 1 - index)));
+      least = places.get(level) + 2;
+    });
+    return places;
+  }
+
+  // A small waterfall. Where a name or value does not fit under its column, each is a line of text.
+  function waterfall(day) {
+    const [gutter, height] = [28, 48];
+    const columns = account(day);
+    if (!columns.length) return null;  // only exercise, and it burned nothing
+    const chained = columns.at(-1).kind === 'outcome';
+    const places = heights(columns.map(({ to }) => to), height);
+    const y = (level) => height - places.get(level);
+    const plot = svg('svg', { width: '100%', height });
+    const texts = columns.flatMap(({ name, value, kind }) => [
+      el('span', { class: 'column-name', 'data-kind': kind }, name),
+      el('span', { class: 'column-value', 'data-kind': kind }, sign(value))]);
+    const chart = el('div', { class: 'waterfall', role: 'img', testid: 'dash-account',
+      'aria-label': columns.map(({ name, value }) => `${name} ${sign(value)} kcal`).join(', ') },
+      plot, el('div', { class: 'columns' }, el('span', { class: 'column-unit' }, 'kcal'), texts));
+    const lines = el('ul', { class: 'account', hidden: true }, columns.map(({ name, value, kind }) =>
+      el('li', { 'data-kind': kind }, el('span', {}, name), ' ', signed(value))));
+    const root = el('div', { class: 'account-chart' }, chart, lines);
+
+    root.redraw = (width) => {
+      const room = (width - gutter) / columns.length;
+      const thick = Math.min(room / 2, 40);
+      const left = (index) => gutter + room * (index + 0.5) - thick / 2;
+      plot.replaceChildren(
+        svg('line', { class: 'zero', x2: width, y1: y(0), y2: y(0) }),
+        ...columns.flatMap(({ from, to, kind }, index) => (from === to ? [] : [
+          chained && kind !== 'outcome'
+            && svg('line', { class: 'connector', x1: left(index) + thick, x2: left(index + 1), y1: y(to), y2: y(to) }),
+          svg('rect', { 'data-kind': kind, x: left(index), width: thick,
+            y: Math.min(y(from), y(to)), height: Math.abs(y(from) - y(to)), rx: 2 })])).filter(Boolean));
+      chart.hidden = false;
+      lines.hidden = !texts.some((text) => text.scrollWidth > text.clientWidth);
+      chart.hidden = !lines.hidden;
+    };
+    resizes.observe(root);
+    return root;
+  }
+
+  // The chart, and on request what it is made of.
+  function burnedCard(day, targets) {
+    const { food, exercise, totals } = day;
+    const counts = [[food.length, 'food'], [exercise.length, 'exercise']].filter(([count]) => count)
+      .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`).join(' \u00b7 ');
+    const above = new Set(targets.map(({ name }) => name));
+    const others = food.length ? NUTRIENTS.filter(({ key }) => !above.has(key)) : [];
+    const button = el('button', { type: 'button', class: 'fold', testid: 'dash-lists-toggle', 'aria-controls': 'dash-lists' }, counts,
+      svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' }, svg('path', { d: 'M5 8l5 5 5-5' })));
+    const lists = el('div', { class: 'lists', id: 'dash-lists' },
+      others.length > 0 && el('p', { class: 'aside', testid: 'dash-others' }, others.flatMap(({ key, label, unit }, index) =>
+        [index > 0 && ' \u00b7 ', el('span', { class: 'amount' }, `${label} ${totals[key]} ${unit}`)])),
+      entries('Food', 'dash-food', food, foodRow), entries('Exercise', 'dash-exercise', exercise, exerciseRow));
+
+    let open = false;
+    try { open = localStorage.getItem(LISTS_KEY) === 'open'; } catch { /* storage unavailable */ }
+    const draw = () => {
+      button.setAttribute('aria-expanded', String(open));
+      lists.hidden = !open;
+    };
+    button.addEventListener('click', () => {
+      open = !open;
+      try { localStorage.setItem(LISTS_KEY, open ? 'open' : 'folded'); } catch { /* storage unavailable */ }
+      draw();
+    });
+    draw();
+    return card('Eaten and burned', { testid: 'dash-burned' }, waterfall(day), button, lists);
+  }
+
   // ---------- line chart ----------
 
   // Round steps of at least a tenth, the precision of the figures.
@@ -389,11 +478,11 @@ window.Dashboard = (() => {
   // ---------- the four views ----------
 
   // `describe` gives what stands in a row beside its calories, and under them.
-  const entries = (title, testid, records, describe) => card(title, { testid },
-    records.length ? el('ul', { class: 'entries' }, records.map((record) => {
+  const entries = (title, testid, records, describe) => records.length > 0 && el('section', { testid },
+    el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) => {
       const [what, under] = describe(record);
       return el('li', { class: 'entry', 'data-id': record.id }, what, amount(record.kcal, 'kcal'), under);
-    })) : none());
+    })));
 
   const foodRow = (food) => [
     el('span', { class: 'entry-name' }, food.name),
@@ -469,11 +558,7 @@ window.Dashboard = (() => {
     return [
       el('div', { class: 'top' }, caloriesCard(day, budget), weight),
       targetsCard(targets),
-      ...(day.has_records ? [
-        totalsCard(day, targets),
-        entries('Food', 'dash-food', day.food, foodRow),
-        entries('Exercise', 'dash-exercise', day.exercise, exerciseRow),
-      ] : [card('Food and exercise', {}, none())]),
+      day.has_records && burnedCard(day, targets),
       day.summary && summaryCard(day.summary),
     ];
   }
