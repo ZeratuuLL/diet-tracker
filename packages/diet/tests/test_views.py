@@ -63,20 +63,22 @@ class Example(Views):
             "targets": [],
             "food": [
                 {**saved["food"][0], "title": "Breakfast", "icon": "breakfast", "beside": "two boiled eggs",
-                 "detail": "Breakfast · two boiled eggs"},
-                {**saved["food"][1], "title": "Breakfast", "icon": "breakfast", "beside": "a banana", "detail": "Breakfast · a banana"},
-                {**saved["food"][2], "title": "Snack", "icon": "snack", "beside": "a protein bar", "detail": "Snack · a protein bar"}],
+                 "detail": "two boiled eggs", "more": "Breakfast"},
+                {**saved["food"][1], "title": "Breakfast", "icon": "breakfast", "beside": "a banana", "detail": "a banana",
+                 "more": "Breakfast"},
+                {**saved["food"][2], "title": "Snack", "icon": "snack", "beside": "a protein bar", "detail": "a protein bar",
+                 "more": "Snack"}],
             "exercise": [{**saved["exercise"][0], "title": "Running", "icon": "running", "beside": "5 km · 30 min",
-                          "detail": "Running · 5 km · 30 min · treadmill", "name": "treadmill", "distance": 5, "distance_unit": "km"}],
+                          "detail": "5 km · 30 min", "more": "Running", "name": "treadmill", "distance": 5, "distance_unit": "km"}],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
             "flow": {"low": -410, "high": 60, "steps": [
-                {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "Running · 5 km · 30 min · treadmill",
+                {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 30 min",
                  "name": "treadmill", "type": "running", "kcal": -410, "from": 0, "to": -410},
-                {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "Breakfast · two boiled eggs",
+                {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "two boiled eggs",
                  "name": "two boiled eggs", "type": None, "kcal": 155, "from": -410, "to": -255},
-                {"kind": "food", "id": "f2", "title": "Breakfast", "icon": "breakfast", "detail": "Breakfast · a banana",
+                {"kind": "food", "id": "f2", "title": "Breakfast", "icon": "breakfast", "detail": "a banana",
                  "name": "a banana", "type": None, "kcal": 105, "from": -255, "to": -150},
-                {"kind": "food", "id": "f3", "title": "Snack", "icon": "snack", "detail": "Snack · a protein bar",
+                {"kind": "food", "id": "f3", "title": "Snack", "icon": "snack", "detail": "a protein bar",
                  "name": "a protein bar", "type": None, "kcal": 210, "from": -150, "to": 60}]},
             "weight_change": {"value": -0.5, "since": "2026-03-09"},
             "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
@@ -333,18 +335,26 @@ class Words(Views):
     def test_exercise(self):
         every = {"distance_km": 5, "minutes": 28, "steps": 6000, "incline_pct": 2, "elevation_gain_m": 120, "pack_weight_kg": 9.1,
                  "intensity": "hard", "avg_heart_rate": 152, "note": "treadmill"}
-        for fields, beside, detail, old in (
-                ({"type": "swimming"}, "", "Swimming", ("Swimming", None, None)),
-                ({"type": "running", **every}, "5 km · 28 min", "Running · 5 km · 28 min · 6000 steps · 2% incline · 120 m up · "
-                 "9.1 kg pack · hard · 152 bpm · treadmill", ("treadmill", 5, "km")),
-                ({"type": "walking", "distance_km": 9.656}, "9.66 km", "Walking · 9.66 km", ("Walking", 9.66, "km")),
-                ({"type": "walking", "distance_km": 0.4, "steps": 500}, "400 m · 500 steps", "Walking · 400 m · 500 steps",
+        for fields, beside, detail, more, old in (
+                ({"type": "swimming"}, "", "", "Swimming", ("Swimming", None, None)),
+                ({"type": "swimming", "note": "20 laps"}, "20 laps", "20 laps", "Swimming", ("20 laps", None, None)),
+                ({"type": "running", "distance_km": 5, "note": "5 km run"}, "5 km", "5 km", "Running", ("5 km run", 5, "km")),
+                ({"type": "running", "distance_km": 5, "avg_heart_rate": 160}, "5 km", "5 km · 160 bpm", "Running · 160 bpm",
+                 ("Running", 5, "km")),
+                ({"type": "running", "avg_heart_rate": 160, "note": "intervals"}, "160 bpm", "160 bpm", "Running",
+                 ("intervals", None, None)),
+                ({"type": "running", **every}, "5 km · 28 min",
+                 "5 km · 28 min · 6000 steps · 2% incline · 120 m up · 9.1 kg pack · hard · 152 bpm",
+                 "Running · 6000 steps · 2% incline · 120 m up · 9.1 kg pack · hard · 152 bpm", ("treadmill", 5, "km")),
+                ({"type": "walking", "distance_km": 9.656}, "9.66 km", "9.66 km", "Walking", ("Walking", 9.66, "km")),
+                ({"type": "walking", "distance_km": 0.4, "steps": 500}, "400 m · 500 steps", "400 m · 500 steps", "Walking",
                  ("Walking", 0.4, "km")),
-                ({"type": "other", "minutes": 60, "note": "badminton"}, "badminton", "Other · 60 min · badminton",
+                ({"type": "other", "note": "stretching"}, "stretching", "stretching", "Other", ("stretching", None, None)),
+                ({"type": "other", "minutes": 60, "note": "badminton"}, "badminton", "badminton · 60 min", "Other · 60 min",
                  ("badminton", None, None))):
             with self.subTest(fields=fields):
                 shown = self.shown("exercise", **fields)
-                self.assertEqual((shown["beside"], shown["detail"]), (beside, detail))
+                self.assertEqual((shown["beside"], shown["detail"], shown["more"]), (beside, detail, more))
                 self.assertEqual((shown["name"], shown["distance"], shown["distance_unit"]), old)
 
     def test_every_type_has_its_title_and_icon(self):
@@ -357,10 +367,15 @@ class Words(Views):
         self.example()
         self.records.set_resting("2026-03-10", 1730)
         steps = self.get("day/2026-03-10")["flow"]["steps"]
-        self.assertEqual(steps[0], {"kind": "base", "id": None, "title": "Base burn", "icon": "base", "detail": "Base burn",
+        self.assertEqual(steps[0], {"kind": "base", "id": None, "title": "Base burn", "icon": "base", "detail": "since Mar 10",
                                     "name": None, "type": None, "kcal": -1730, "from": 0, "to": -1730})
-        self.assertEqual(steps[-1], {"kind": "net", "id": None, "title": "Net", "icon": None, "detail": "Net",
+        self.assertEqual(steps[-1], {"kind": "net", "id": None, "title": "Net", "icon": None, "detail": "",
                                      "name": None, "type": None, "kcal": -1670, "from": 0, "to": -1670})
+
+        for start, words in (("2026-01-02", "since Jan 2"), ("2025-12-28", "since Dec 28, 2025")):
+            self.records.delete_resting(self.records.read()["resting"][0]["date"])
+            self.records.set_resting(start, 1730)
+            self.assertEqual(self.get("day/2026-03-10")["flow"]["steps"][0]["detail"], words)
 
     def test_alcohol_in_the_ring(self):
         self.records.add_many("food", [{"date": "2026-03-10", "name": name, "type": type_, "kcal": kcal, "protein_g": grams, "fat_g": 0,

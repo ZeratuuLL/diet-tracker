@@ -117,19 +117,26 @@ def _amounts(record: dict) -> list[str]:
 
 
 def _in_words(record: dict) -> dict:
-    """A food or exercise with what a dashboard writes: ``title``, ``icon``, ``beside`` the icon in the list,
-    and ``detail``. An exercise also has the ``name`` and distance that iPhone builds from before these read."""
+    """A food or exercise with the words a dashboard writes: ``title`` and ``icon`` of its type; ``beside`` the
+    icon in the list; ``more``, what the list row does not show; and ``detail``, what the chart does not show.
+
+    An exercise's own words stand there only without a measurement, which they often repeat; those of ``other``
+    say what it was and always do. It also has the ``name`` and distance that earlier iPhone builds read."""
     kind = record["kind"]
     type_ = schema.type_of(kind, record["type"])
     words = {"title": type_["name"], "icon": type_["icon"]}
     if kind == "food":
-        return {**record, **words, "beside": record["name"], "detail": f"{type_['name']} · {record['name']}"}
+        return {**record, **words, "beside": record["name"], "detail": record["name"], "more": type_["name"]}
     amounts, note, km = _amounts(record), record["note"], record["distance_km"]
     further = [f"{record[field]}{unit}" for field, unit in (
         ("incline_pct", "% incline"), ("elevation_gain_m", " m up"), ("pack_weight_kg", " kg pack"), ("intensity", ""),
         ("avg_heart_rate", " bpm")) if record[field] is not None]
-    return {**record, **words, "beside": note if record["type"] == "other" else " · ".join(amounts[:2]),
-            "detail": " · ".join([type_["name"], *amounts, *further, *([note] if note else [])]),
+    measured = [*amounts, *further]
+    other = record["type"] == "other"
+    beside = [] if other else (amounts or further)[:2]   # the first of ``measured``
+    return {**record, **words, "beside": " · ".join(beside) or note or "",
+            "detail": " · ".join([note, *measured] if other else measured) or note or "",
+            "more": " · ".join([type_["name"], *measured[len(beside):]]),
             "name": note or type_["name"], "distance": None if km is None else calc.rounded(km, calc.HUNDREDTH),
             "distance_unit": None if km is None else "km"}
 
@@ -153,20 +160,22 @@ def _flow(shown: dict) -> dict:
               "type": record["type"] if record["kind"] == "exercise" else None,
               "kcal": record["kcal"] if record["kind"] == "food" else -record["kcal"]} for record in items]
     if resting is not None:
-        steps.insert(0, _bare_step("base", -resting))
+        since = date.fromisoformat(shown["energy"]["resting_since"])
+        year = "" if shown["date"].startswith(f"{since.year:04}") else f", {since.year}"
+        steps.insert(0, _bare_step("base", -resting, f"since {since:%b} {since.day}{year}"))
     spans = calc.levels([step["kcal"] for step in steps])
     if net is not None:
-        steps.append(_bare_step("net", net))
+        steps.append(_bare_step("net", net, ""))
         spans.append((0, net))
     reached = [0, *(level for span in spans for level in span)]
     return {"low": min(reached), "high": max(reached),
             "steps": [{**step, "from": start, "to": end} for step, (start, end) in zip(steps, spans)]}
 
 
-def _bare_step(kind: str, kcal: int) -> dict:
+def _bare_step(kind: str, kcal: int, detail: str) -> dict:
     """A step that is no record."""
     words = schema.type_of("steps", kind)
-    return {"kind": kind, "id": None, "title": words["name"], "icon": words["icon"], "detail": words["name"],
+    return {"kind": kind, "id": None, "title": words["name"], "icon": words["icon"], "detail": detail,
             "name": None, "type": None, "kcal": kcal}
 
 
