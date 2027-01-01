@@ -999,7 +999,8 @@ button.week-column { cursor: pointer; }
 
 .week-missing .none { position: absolute; inset: 0; display: grid; place-items: center; }
 
-/* The switch over the trackers. Its notice stands on the first of them, so that nothing moves. */
+/* The switch over the trackers. Its notice stands on the first of them, so that nothing moves,
+   or above the switch where the window ends too soon below it. */
 .week-switch { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 
 .week-switch h3 { margin: 0; font-size: 16px; font-weight: 650; }
@@ -1020,6 +1021,8 @@ button.week-column { cursor: pointer; }
   background: var(--text);
   border-radius: 10px;
 }
+
+.week-notice.above { top: auto; bottom: calc(100% + 4px); }
 
 .week-notice:empty { padding: 0; }  /* there before its words, for screen readers */
 
