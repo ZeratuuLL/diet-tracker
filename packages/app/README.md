@@ -87,6 +87,8 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - In Week and Month, calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.
+- Coming back from a chat or the chat list, the dashboard shows today in the view that was chosen.
+  Until then it stays on the day the person went to.
 - A day without food or exercise is a blank row and counts in no average. Its weight and summary
   still show.
 - The records are read when a view is opened, when the page is looked at again and on reload.

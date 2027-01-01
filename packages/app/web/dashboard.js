@@ -670,6 +670,7 @@ window.Dashboard = (() => {
     document.removeEventListener('keydown', escape);
     page.container.replaceChildren();
     page = null;
+    view.date = null;  // it opens on today the next time, in the same view
     drawn = '';
     unpick = null;
   }
