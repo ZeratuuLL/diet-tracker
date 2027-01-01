@@ -231,7 +231,7 @@ private struct WeightUnitSection: View {
             .pickerStyle(.inline).labelsHidden().disabled(unit.wanted != nil)
             if let problem = unit.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
-                if unit.saved == nil { Button("Try again") { Task { await app.readWeightUnit() } } }
+                if unit.saved == nil { Button("Check again") { Task { await app.readWeightUnit() } } }
             }
         } header: {
             Text("Weight unit")

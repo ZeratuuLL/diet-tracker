@@ -269,11 +269,10 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 12)
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
-                    if let value { Text(value).font(.system(.title2, design: .rounded).weight(.semibold)) }
+                let name = Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); figures }
+                    VStack(alignment: .leading, spacing: 2) { name; figures }
                 }
             }
             content
@@ -281,6 +280,11 @@ struct Card<Content: View>: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    @ViewBuilder private var figures: some View {
+        if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+        if let value { Text(value).font(.system(.title2, design: .rounded).weight(.semibold)) }
     }
 }
 
@@ -301,11 +305,12 @@ private struct Rows<Item: Identifiable, Content: View>: View {
 private struct Row: View {
     let name: String
     let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(name).foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+        let line = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        line {
+            Text(name).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             Text(value).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
