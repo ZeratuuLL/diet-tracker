@@ -127,9 +127,10 @@ and knows nothing else about it.
   (`--gutter`) is the same in every card, so change it for all of them.
 - In the Calories card the left bar of a day is what was burned, base burn and then each exercise,
   and the right one what was eaten, by type. A part has its icon only where it is high enough. The
-  line across the eaten bar is the day's budget. The weekday under the bars opens that day, and the
-  mark below it, a check or how much was over, shows the budget's figures. The card comes from
-  `calories` alone and does not follow the switch.
+  line across the eaten bar is the day's budget. The weekday under the bars opens that day, from
+  which Week goes back to the same week; otherwise it opens on the current one. The mark below it, a
+  check or how much was over, shows the budget's figures. The card comes from `calories` alone and
+  does not follow the switch.
 - What a point, bar, part or mark of Week says stands in the line above the chart, over its day, so
   that it covers nothing of the chart. With that line scrolled out of view it stands under the chart.
   Only in a window too low for either does it cover an end of the chart. Nothing that is laid over
@@ -155,9 +156,10 @@ and knows nothing else about it.
 - A day without food or exercise is a blank row and counts in no average. Its weight and summary
   still show.
 - The records are read when a view is opened, when the page is looked at again and on reload.
-  Nothing is updated while it is only on screen. When a read fails, the page says so: the figures
-  of the same view stay, marked as possibly out of date, and those of another view are cleared. When
-  the records themselves cannot be read (`records_invalid`, `records_unconverted`), all are cleared.
+  Nothing is updated while it is only on screen. The same answer again leaves the page as it is,
+  with the description that is open. When a read fails, the page says so: the figures of the same
+  view stay, marked as possibly out of date, and those of another view are cleared. When the records
+  themselves cannot be read (`records_invalid`, `records_unconverted`), all are cleared.
 - Charts are SVG built with attributes, because of the page policy above. Each value in a chart
   is also in text beside it, except the earlier weigh-ins of the small line in Day and the days of
   Week's charts, whose figures show on hover, tap or focus.

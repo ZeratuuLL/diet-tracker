@@ -37,10 +37,13 @@ window.Dashboard = (() => {
   const SCAN_CHARTS = [['body_fat_pct', 'Body fat'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass']];
   const DAY_MS = 86400000;
 
-  const view = { tab: 'day', date: null };  // the day shown, or one of the week shown; null follows today
+  // `date` is the day shown, or one of the week shown; null follows today. `from` is the day that was
+  // opened from Week, so that Week goes back to its week.
+  const view = { tab: 'day', date: null, from: null };
   let page = null;    // {tabs, nav, title, sub, today, notice, body} while shown
   let latest = 0;     // the last read begun; an answer to an earlier one is dropped
   let drawn = '';     // which view the body holds
+  let source = '';    // what that was drawn from
   let barred = '';    // which view the bar above it names
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
@@ -112,7 +115,8 @@ window.Dashboard = (() => {
     button.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse' && told !== button) tell(button, false); });
     button.addEventListener('pointerleave', () => { if (told === button && !kept && !byKeyboard()) tell(null, false); });
     button.addEventListener('focus', () => { if (byKeyboard() && told !== button) tell(button, false); });
-    button.addEventListener('blur', () => { if (told === button) tell(null, false); });
+    // The window losing the focus blurs it too, but leaves it the active element.
+    button.addEventListener('blur', () => { if (told === button && document.activeElement !== button) tell(null, false); });
     return button;
   }
 
@@ -697,7 +701,11 @@ window.Dashboard = (() => {
       const left = day.left + day.width / 2 - own.width / 2 - frame.left;
       words.style.left = `${Math.max(beside ? head.right + 8 - frame.left : 0, Math.min(left, frame.width - own.width))}px`;
     };
-    chart.redraw = () => { if (chart.contains(told)) tell(null, false); };  // the words would keep their old place
+    let drawnFor = 0;
+    chart.redraw = (width) => {
+      if (drawnFor && width !== drawnFor && chart.contains(told)) tell(null, false);  // the words would keep their old place
+      drawnFor = width;
+    };
     resizes.observe(chart);
     return el('section', { class: 'card week-card', testid }, el('div', { class: 'week-head' }, name, headline),
       missing ? el('div', { class: 'week-missing' }, chart, el('p', { class: 'none' }, missing)) : chart, legend);
@@ -767,7 +775,7 @@ window.Dashboard = (() => {
           el('div', { class: 'week-over' }, budget !== null && placed(el('span', { class: 'week-goal' }), 100 * budget / high),
             note && el('span', { class: 'week-none' }, note))),
         state === 'future' ? el('span', { class: 'week-day' }, dayLetters(day))
-          : el('button', { type: 'button', class: 'week-day', 'aria-label': `Open ${long}`, onclick: () => go({ tab: 'day', date }) }, dayLetters(day)),
+          : el('button', { type: 'button', class: 'week-day', 'aria-label': `Open ${long}`, onclick: () => go({ tab: 'day', date, from: date }) }, dayLetters(day)),
         goal ? describing({ class: goal.over ? 'week-mark over' : 'week-mark', 'aria-label': `${long}, ${goal.spoken}, ${goal.detail}` },
           goal.note ? el('span', {}, goal.note)
             : svg('svg', { viewBox: '0 0 20 20', width: 16, height: 16, 'aria-hidden': 'true' }, svg('path', { d: 'M4 10.5l4 4 8-9' })),
@@ -1014,10 +1022,15 @@ window.Dashboard = (() => {
         read({ day: `day/${date}`, week: `week/${date}/${now}`, month: `period/${now}/${MONTH_DAYS}`, scans: 'scans' }[tab]),
         readDrawings()]);
       if (token !== latest) return;
-      resizes.disconnect();
-      unpick = hush = null;
       if (tab === 'week') drawBar(date, data.title);
-      nodes = { day: drawDay, week: drawWeek, month: drawMonth, scans: drawScans }[tab](data);
+      // The same again, as on coming back to the page: what is open or pressed there stays.
+      const answer = JSON.stringify([drawings.size, data]);
+      if (key !== drawn || answer !== source) {
+        resizes.disconnect();
+        unpick = hush = null;
+        nodes = { day: drawDay, week: drawWeek, month: drawMonth, scans: drawScans }[tab](data);
+        source = answer;
+      }
     } catch (error) {
       if (token !== latest) return;
       failure = error.message;
@@ -1042,13 +1055,13 @@ window.Dashboard = (() => {
   }
 
   function go(to) {
-    Object.assign(view, to);
+    Object.assign(view, { from: null }, to);
     const first = view.tab === 'week' ? monday : (date) => date;
     if (view.date && first(view.date) === first(today())) view.date = null;
     refresh();
   }
 
-  const step = (way) => go({ date: moved(view.date || today(), view.tab === 'week' ? 7 * way : way) });
+  const step = (way) => go({ date: moved(view.date || today(), view.tab === 'week' ? 7 * way : way), from: view.from });
 
   // On the way down: Safari on iPhone sends no click for what cannot be clicked.
   const letGo = ({ target }) => {
@@ -1070,7 +1083,7 @@ window.Dashboard = (() => {
       for (const { target, contentRect } of changes) if (contentRect.width) target.redraw(contentRect.width);
     });
     const tabs = TABS.map(([tab, label]) => el('button', {
-      type: 'button', 'data-tab': tab, testid: `dash-tab-${tab}`, onclick: () => go({ tab, date: null }),
+      type: 'button', 'data-tab': tab, testid: `dash-tab-${tab}`, onclick: () => go({ tab, date: tab === 'week' ? view.from : null }),
     }, label));
     const arrow = (sign, testid, way) => el('button', {
       type: 'button', class: 'icon-button step', testid, onclick: () => step(way),
@@ -1105,7 +1118,7 @@ window.Dashboard = (() => {
     document.removeEventListener('keydown', escape);
     page.container.replaceChildren();
     page = null;
-    view.date = null;  // it opens on today the next time, in the same view
+    view.date = view.from = null;  // it opens on today the next time, in the same view
     drawn = barred = '';
     unpick = hush = null;
   }
