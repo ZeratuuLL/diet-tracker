@@ -83,7 +83,7 @@ def target_starts(document: dict, day: str) -> dict[str, str | None]:
 
 
 def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
-    """The day's resting burn and since when it, or none, holds, exercise, both together, and net."""
+    """The day's base burn and since when it, or none, holds, exercise, both together, and net."""
     entry = in_force(document.get("resting", []), day) or {"kcal": None, "date": None}
     return {"resting": entry["kcal"], "resting_since": entry["date"],
             **calc.energy(totals, entry["kcal"], bool(food))}

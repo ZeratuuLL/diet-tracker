@@ -124,7 +124,7 @@ DEFINITIONS: list[dict] = [
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_burned is exercise "
-          "alone), energy: the resting burn in force and since when, exercise, burned (the total of both) and net "
+          "alone), energy: the base burn in force and since when, exercise, burned (the total of both) and net "
           "(calories eaten minus that total), calories: what the calorie budget, or without one or past it the "
           "calories eaten, is made up of (other is what the grams of protein, fat and carbs do not explain, left is unused), the saved day summary "
           "if there is one and, in targets, what was eaten of that day's calorie budget, which exercise adds to, "
@@ -160,15 +160,15 @@ DEFINITIONS: list[dict] = [
                      "items": {"type": "string", "enum": list(TARGETS)},
                      "description": "Whose entry to delete; all of them start on the same day."},
            **_START_DAY}, ("names",)),
-    _tool("set_resting_burn", "Set resting burn",
-          "Set the calories the person's body burns per day at rest, without exercise, from a start day on, only as "
-          "they stated it. The day can be in the past: it holds until the next later entry, and an entry of the same "
-          "day is replaced. Returns every entry, by date.",
+    _tool("set_resting_burn", "Set base burn",
+          "Set the person's base burn, the calories their body burns per day without exercise, from a start day on, only "
+          "as they stated it, also as resting or basal metabolic rate, RMR or BMR. The day can be in the past: it "
+          "holds until the next later entry, and an entry of the same day is replaced. Returns every entry, by date.",
           {"kcal": {"type": ["number", "null"], "description": "Calories (kcal) per day, exactly as stated. Null when "
                                                                "the person wants none from that day on."},
            **_START_DAY}, ("kcal",)),
-    _tool("delete_resting_burn", "Delete resting burn",
-          "Delete a resting burn entry that was a mistake, by the day it starts; the entry before it then holds for "
+    _tool("delete_resting_burn", "Delete base burn",
+          "Delete a base burn entry that was a mistake, by the day it starts; the entry before it then holds for "
           "its days too. Returns the entries left, by date.", _START_DAY),
     _tool("recap_day", "Day recap",
           "Start closing a day after the person has said they are finished with it. Returns the day's records and "
@@ -186,7 +186,7 @@ _REFUSED = {
     "no_recap": "No recap of this day is open. Call recap_day, show it, and save after the person confirms it.",
     "same_turn": "The person has not answered the recap yet. Ask them to confirm it, and save after their next message.",
     "other_chat": "The recap was shown in another chat. Call recap_day here, show it, and save after the person confirms it.",
-    "records_changed": "The day's records, budget, targets or resting burn changed after the recap. Call recap_day "
+    "records_changed": "The day's records, budget, targets or base burn changed after the recap. Call recap_day "
                        "again, show it, and save after the person confirms it.",
 }
 

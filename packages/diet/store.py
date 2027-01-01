@@ -8,7 +8,7 @@ A day summary needs two chat turns: ``open_close`` when a recap is shown, then
 ``save_summary`` in a later turn of the same chat, with the day's records unchanged.
 The store cannot know whether the person confirmed; the assistant judges that.
 
-The calorie budget, each daily target and the resting burn are series of entries by date, in
+The calorie budget, each daily target and the base burn are series of entries by date, in
 ``targets`` and ``resting``. An entry holds from its day until the next one of its series, so a
 change alters no day before the one it starts on, which can be any day, also a past one.
 """
@@ -200,7 +200,8 @@ def targets(document: dict) -> dict[str, list[dict]]:
     """The entries of each of ``TARGETS``, in date order.
 
     Older files have one list of entries that state all five, with those not changed on that day
-    copied. There a value like the one before it, or a null before any, was not set that day.
+    copied. There a value like the one before it, or a null before any, is treated as copied, also if
+    the person had set it that day.
     """
     saved = document.get("targets", [])
     if isinstance(saved, dict):
@@ -234,7 +235,7 @@ def _need_start(name: str, entries: list[dict], day: str) -> None:
 
 
 def _digest(document: dict, day: str) -> str:
-    """Changes whenever a record, the budget, a target or the resting burn that the day's recap shows does."""
+    """Changes whenever a record, the budget, a target or the base burn that the day's recap shows does."""
     recapped = [on_day(document, kind, day) for kind in ("food", "exercise", "weight")]
     recapped.append((in_force(document.get("resting", []), day) or {}).get("kcal"))
     recapped += [(in_force(entries, day) or {}).get("value") for entries in targets(document).values()]
@@ -366,7 +367,7 @@ class Records:
             return document["targets"]
 
     def set_resting(self, date: str, kcal: int | float | None) -> list[dict]:
-        """Set the calories burned at rest per day from ``date`` on, None for none; returns every entry.
+        """Set the calories burned per day without exercise from ``date`` on, None for none; returns every entry.
 
         It holds until the next later entry and replaces one of the same date.
         """
@@ -380,6 +381,6 @@ class Records:
         day = valid_date(date)
         with self._writing() as document:
             entries = document.get("resting", [])
-            _need_start("resting burn", entries, day)
+            _need_start("base burn", entries, day)
             document["resting"] = _without(entries, day)
             return document["resting"]

@@ -61,7 +61,8 @@ class Registry(unittest.TestCase):
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
                          ["get_day", "get_period", "get_scans", "get_latest_weight"])
-        self.assertEqual((tools.label("recap_day"), tools.label("nope")), ("Day recap", "Unknown tool"))
+        self.assertEqual([tools.label(name) for name in ("recap_day", "set_resting_burn", "delete_resting_burn", "nope")],
+                         ["Day recap", "Set base burn", "Delete base burn", "Unknown tool"])
 
 
 class Logging(Tools):
@@ -233,7 +234,8 @@ class Resting(Tools):
                                            ({"kcal": 1700, "date": "2026-02-30"}, "date")])
         self.data("set_resting_burn", kcal=1740, date=DAY)
         self.rejected("delete_resting_burn", [({"date": "2026-03-11"}, "date")])
-        self.assertIn(DAY, self.answer("delete_resting_burn", date="2026-03-11")["message"])
+        self.assertEqual(self.answer("delete_resting_burn", date="2026-03-11")["message"],
+                         f"No base burn entry starts on 2026-03-11. Start dates: {DAY}.")
 
     def test_no_answer_has_the_old_net(self):
         self.data("log_food", items=[EGGS], date=DAY)

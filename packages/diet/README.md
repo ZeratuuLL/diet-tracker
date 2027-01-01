@@ -7,7 +7,7 @@ API returns.
 
 | Module | Owns |
 | --- | --- |
-| `store.py` | The records file: what may be saved, change, delete, the budget and targets, the resting burn, and the two steps of a day summary |
+| `store.py` | The records file: what may be saved, change, delete, the budget and targets, the base burn, and the two steps of a day summary |
 | `calc.py` | All arithmetic: sums, what a day's calories are made of, a day against its budget and targets, its energy and net, averages, unit conversion, changes, rounding |
 | `views.py` | The answers for a day, a period and the scans, from the records and `calc.py` |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
@@ -32,7 +32,7 @@ and replaces the file whole, so a reader needs no lock.
  "day_summary": [],
  "targets": {"kcal": [], "protein_g": [], "fat_g": [],         calorie budget and targets, each by date
              "carbs_g": [], "fiber_g": []},
- "resting": [],                                                resting burn, by date
+ "resting": [],                                                base burn, by date
  "closes": {}}                                                 recaps shown, summary not yet saved
 ```
 
@@ -91,24 +91,27 @@ what it is from its date until the next entry of the same name, and null means n
   limits say what can be stored, not what is sensible: nothing questions a number.
 - A file saved before they existed has no `targets` key and is read as having none. Later files had
   one list of entries that stated all five, with the unchanged ones copied. `targets(document)` reads
-  both: in such a list a value equal to the one before, or a null before any value, was not set on
-  that day. The first change of a budget or target saves the form above.
+  both: in such a list a value equal to the one before, or a null before any value, is treated as
+  copied, because the file does not say whether the person set it that day. The first
+  change of a budget or target saves the form above.
 
-### Resting burn
+### Base burn
 
-What the person's body burns in a day without exercise, as they stated it. Each entry in `resting`
-says how many calories per day it is from its date until the next entry, and null means none:
+What the person's body burns in a day without exercise, as they stated it. People read "base burn"
+everywhere; the older names `resting`, `resting_since` and `set_resting_burn` stay. Each entry in
+`resting` says how many calories per day it is from its date until the next entry, and null means
+none:
 
 ```json
 "resting": [{"date": "2026-03-01", "kcal": 1740}, {"date": "2026-03-10", "kcal": 1730}]
 ```
 
-- A day's resting burn is that of the last entry dated on or before it. Before the first entry
+- A day's base burn is that of the last entry dated on or before it. Before the first entry
   there is none.
 - `set_resting(date, kcal)` takes any date, also one before every other entry, and replaces an
   entry of the same date. Later entries stay as they are.
 - `delete_resting(date)` takes out an entry that was a mistake, so that the one before it holds on.
-  That differs from null, which ends the resting burn from that day.
+  That differs from null, which ends the base burn from that day.
 - Nothing computed from it is saved, so a backdated change shows in every past day it covers.
 - `kcal` is whole, more than 0 and at most 100000. It comes from the person only: nothing derives it
   from a weight, a scan or a target.
@@ -118,17 +121,17 @@ says how many calories per day it is from its date until the next entry, and nul
 
 `open_close(date, turn)` notes that a chat turn shows the day's recap. `save_summary(date,
 text, turn)` then saves only from a later turn of the same chat, and only while the day's
-food, exercise and weight records, budget, targets and resting burn are the ones recapped. Otherwise it raises
-`CloseRefused` with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a summary is never saved
-in the turn that showed the recap, nor with figures the person has not seen.
+food, exercise and weight records, budget, targets and base burn are the ones recapped. Otherwise
+it raises `CloseRefused` with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a
+summary is never saved in the turn that showed the recap, nor with figures the person has not seen.
 
 The store cannot know whether the person said that the day is over, or agreed to the recap.
 Judging that is the assistant's part, and `assistant.md` says how: it closes a day only when
 told that the day is finished, and recaps again after every correction.
 
-A later change of the records or the resting burn does not alter a saved summary. Only closing the
+A later change of the records or the base burn does not alter a saved summary. Only closing the
 day again, with a new recap and confirmation, replaces it. Neither its text nor its totals hold the
-resting burn, the total burned or net, so a backdated change to the resting burn cannot make them
+base burn, the total burned or net, so a backdated change to the base burn cannot make them
 wrong; the day's own `energy` beside it follows the change.
 
 ## Calculation
@@ -137,13 +140,13 @@ Clients and the assistant show the figures as they are: they do not add, round o
 The arithmetic is decimal and rounds halves up. Whole numbers are written without a decimal
 point.
 
-- **Net** is calories eaten minus the total burned, which is the day's resting burn and its
-  exercise. The whole day's resting burn counts, also today. A day without a food record or without a
-  resting burn has no net. A period's average covers only the days that have one. A half rounds away
-  from zero. The resting burn does not add to the calorie budget.
+- **Net** is calories eaten minus the total burned, which is the day's base burn and its
+  exercise. The whole day's base burn counts, also today. A day without a food record or without a
+  base burn has no net. A period's average covers only the days that have one. A half rounds away
+  from zero. The base burn does not add to the calorie budget.
 - `kcal_burned` in totals, sums and averages, and `extra` of the calorie budget, are **exercise
   alone**. Only `energy.burned` is the total.
-- `kcal_net` and `estimated.net` in the HTTP answers leave the resting burn out. They are there only
+- `kcal_net` and `estimated.net` in the HTTP answers leave the base burn out. They are there only
   for iPhone builds from before `energy`; the tools and `bin/diet records` leave them out, also from
   saved summaries, where `kcal_net` is still stored.
 - **Split** is each nutrient's share of 4 × protein + 9 × fat + 4 × carbs, in whole percent,
@@ -177,8 +180,8 @@ point.
 | `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
 | `set_targets` | Set the calorie budget or targets from today or another day on, or with null none from then on |
 | `delete_targets` | Remove the entries of the budget or targets that start on a day |
-| `set_resting_burn` | Set the resting burn from today or another day on, or with null none from then on |
-| `delete_resting_burn` | Remove the resting burn entry of a day |
+| `set_resting_burn` | Set the base burn from today or another day on, or with null none from then on |
+| `delete_resting_burn` | Remove the base burn entry of a day |
 | `get_latest_weight` | The most recent weight record, for an exercise estimate |
 | `recap_day`, `save_day_summary` | The two steps of closing a day |
 
@@ -190,14 +193,15 @@ point.
   "message"}`. The errors are `not_found` and `close_refused`, which also has `reason`.
 - `close_open` in the answer of a write means that a recap of that day was shown and no
   longer matches the records. Scans are not in a recap, so writing one never sets it. Setting a
-  budget, target or resting burn does not set it either; a summary is still refused when one that holds
+  budget, target or base burn does not set it either; a summary is still refused when one that holds
   on the day is no longer the one recapped.
 - `target_starts` gives, for each of the five names, the start date of the entry that holds on the
   day, also of one that says none, and null without an entry. The chat finds an entry to delete by it.
 
 A change to `tools.py` or `assistant.md` needs live chats on both CLIs besides the tests:
 only a real model shows whether it still logs without asking, repeats the tools' numbers
-unchanged, chooses a fitting type of exercise, gives no advice, proposes no budget, target or resting burn and waits for the confirmation when closing a day.
+unchanged, chooses a fitting type of exercise, gives no advice, proposes no budget, target or base
+burn and waits for the confirmation when closing a day.
 
 ## Dashboard API
 
@@ -231,8 +235,8 @@ any other path 404 `not_found`. The examples are abbreviated.
 
 `split`, `weight` and `summary` are null when there is nothing to show. `has_records` means
 a food or exercise record; a day without one can still have a weight or a summary.
-`energy` has the resting burn that holds on the day and the start date of its entry, exercise, both
-together as `burned`, and `net`. Without a resting burn `resting`, `burned` and `net` are null; `net` also
+`energy` has the base burn that holds on the day and the start date of its entry, exercise, both
+together as `burned`, and `net`. Without a base burn `resting`, `burned` and `net` are null; `net` also
 is without food. `resting_since` is null only when no entry holds, not when the entry says none.
 `calories` has its slices in the order `protein`, `fat`, `carbs`, `other`, `left`, without those of
 0 kcal; `whole` is `eaten` without a budget or past it. `split` is only for iPhone builds from
@@ -289,7 +293,7 @@ either of them lacks.
 ## Commands
 
 ```bash
-bin/diet records                      # every saved record, budget, target and resting burn, as JSON
+bin/diet records                      # every saved record, budget, target and base burn, as JSON
 bin/diet records --date 2026-03-10    # those of one date
 ```
 

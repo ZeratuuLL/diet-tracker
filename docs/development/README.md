@@ -24,9 +24,10 @@ that does, and reaches the service through its tool registry, its instructions a
    one from another, checks them against each other or judges a day in words. A color does say how
    much of a number is used: the dot beside the calories' percentage and the bar of each target,
    from green to red for calories, fat and carbs and from red to green for protein and fiber. That
-   is intended. A person may also state their resting burn, for the total burned and net of a day.
-   It is never estimated from a weight, a scan or their basics, and net is not called a deficit or a
-   surplus. No other goals, no plans, recommendations or coaching, and no questions about a
+   is intended. The colors of the day's chart only tell what adds from what takes away, and net has
+   one neutral color whatever its sign. A person may also state their base burn, for the total
+   burned and net of a day. It is never estimated from a weight, a scan or their basics, and net is
+   not called a deficit or a surplus. No other goals, no plans, recommendations or coaching, and no questions about a
    person's basics, in the app or in what the assistant is told. Food photos, barcode scanning,
    Apple Health and scan files are out of scope.
 2. **Saved records are the history.** Every answer and figure comes from the store, never from a
