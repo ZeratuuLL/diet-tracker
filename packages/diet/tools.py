@@ -161,6 +161,17 @@ DEFINITIONS: list[dict] = [
            "end_days_ago": {"type": "integer", "minimum": 0,
                             "description": "The last day as days before today. With neither, the last day is today."}},
           ("days",), read_only=True),
+    _tool("get_records", "Food and exercise records",
+          f"The food or the exercise records of up to {views.MOST_RECORD_DAYS} days, of one type or of all: how many, their calories, "
+          "the sums of a food's nutrients or of an exercise's minutes, distance_km, steps and elevation_gain_m, each with how "
+          "many records state it, and the records with their ids, oldest first. Without a type it gives the same sums for "
+          f"each type in by_type. records is null when there are more than {views.MOST_RECORDS}; the sums cover all of them.",
+          {"kind": {"type": "string", "enum": ["food", "exercise"], "description": "Which records."},
+           "type": {**_CHANGES["properties"]["type"], "description": "Only records of this type of that kind: a food's or an "
+                                                                     "exercise's, as in log_food and log_exercise."},
+           "from_date": {"type": "string", "description": "The first day, YYYY-MM-DD."},
+           "to_date": {"type": "string", "description": "The last day, YYYY-MM-DD. Without it, today."}},
+          ("kind", "from_date"), read_only=True),
     _tool("get_scans", "Scans",
           "The body-composition scans, oldest first, with their ids and the change from the first to the last returned.",
           {"from_date": {"type": "string", "description": "Leave out scans before this date, YYYY-MM-DD."},
@@ -344,6 +355,12 @@ def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) 
     return views.without_old_net(views.period(records.read(), end, arguments["days"]))
 
 
+def _get_records(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    kind = schema.Choice(("food", "exercise")).given("kind", arguments["kind"])
+    to_date = arguments["to_date"] if "to_date" in arguments else _day({}, zone)
+    return views.records(records.read(), kind, arguments["from_date"], to_date, arguments.get("type"))
+
+
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     return views.scans(records.read(), arguments.get("from_date"), arguments.get("to_date"))
 
@@ -380,7 +397,7 @@ def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn:
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
         "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
-        "get_period": _get_period, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
+        "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
         "set_targets": _set_targets, "delete_targets": _delete_targets, "set_resting_burn": _set_resting_burn,
         "delete_resting_burn": _delete_resting_burn, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
 
@@ -400,6 +417,6 @@ def call(name: str, arguments: dict, *, home: Path, zone: str | None, turn: str)
         return {"status": "error", "error": error.code, "message": error.message}
     except NotFound:
         return {"status": "error", "error": "not_found",
-                "message": f"No record has the id {arguments['id']}. Find it with get_day or get_scans."}
+                "message": f"No record has the id {arguments['id']}. Find it with get_day, get_records or get_scans."}
     except CloseRefused as error:
         return {"status": "error", "error": "close_refused", "reason": error.reason, "message": _REFUSED[error.reason]}
