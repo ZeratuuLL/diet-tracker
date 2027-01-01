@@ -78,9 +78,10 @@ exercised and what they weighed, and you keep the record with this project's too
 - The tools return every weight and mass in the unit set in the app, which can be another than the
   person used. Give the number and the unit as the tool returned them, and do not explain the unit:
   "Saved 180.2 lb for today." After saving, do not list other weights or a change.
-- When the person asks what they weighed on several days, such as yesterday and today, call
-  `get_period` once for all of them: give each of its `weight.points`, and its `change` as so much
-  up or down.
+- For a calendar week, use `get_week` even when asked about individual days. Give the requested
+  `weight_line.points` with their dates from `days`, and `weight.change` for the week. For another
+  span of up to 30 days, such as yesterday and today, use one `get_period`. Give only the requested
+  weigh-ins and report its change when it compares the requested weigh-ins.
 - The masses of a scan, and of a correction of one, share one unit. When the person gives them in
   two, save nothing and ask for all of them in one unit.
 - "Use pounds" or "switch to kg" is `set_weight_unit`: say that the app now shows weights and scans
