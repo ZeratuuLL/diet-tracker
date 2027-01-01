@@ -70,9 +70,9 @@ struct Totals: Decodable, Equatable {
 
 /// What a day's body and exercise burned, and eaten minus both, computed by the server.
 struct Energy: Decodable, Equatable {
-    let resting: Double?
+    let resting: Double?  // the base burn
     let exercise: Double
-    let burned, net: Double?  // no net without food or without a resting burn
+    let net: Double?  // not without food or without a base burn
 }
 
 /// A day against its calorie budget or one of its targets, computed by the server.
@@ -259,18 +259,16 @@ struct DayRecords: Decodable, Equatable {
     var budget: TargetRow? { targets.first { $0.name == "kcal" } }
     var nutrientTargets: [TargetRow] { targets.filter { $0.name != "kcal" } }
 
-    typealias Named = (name: String, text: String)
-
-    /// Those that there are.
-    var energyTotals: [Named] {
-        [energy.resting.map { ("Resting", figure($0, "kcal")) }, ("Exercise", figure(energy.exercise, "kcal")),
-         energy.burned.map { ("Total burned", figure($0, "kcal")) }, energy.net.map { ("Net", signed($0, "kcal")) }].compactMap { $0 }
+    /// "3 foods · 1 exercise"
+    var counts: String {
+        [(food.count, "food"), (exercise.count, "exercise")].filter { $0.0 > 0 }
+            .map { "\($0) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
     }
 
-    /// The nutrients that have no target, which would show them already.
-    var otherNutrients: [Named] {
-        [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG), ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
-            .filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { ($0.1, figure($0.2, "g")) }
+    /// What was eaten of the nutrients that have no target, which would show them already.
+    var otherNutrients: [String] {
+        food.isEmpty ? [] : [("protein_g", "Protein", totals.proteinG), ("fat_g", "Fat", totals.fatG), ("carbs_g", "Carbs", totals.carbsG), ("fiber_g", "Fiber", totals.fiberG)]
+            .filter { nutrient in !nutrientTargets.contains { $0.name == nutrient.0 } }.map { "\($0.1) \(figure($0.2, "g"))" }
     }
 
     /// "since Dec 29", with the year when the same date came again in between.
@@ -285,6 +283,57 @@ struct DayRecords: Decodable, Equatable {
             shown += ", \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
         }
         return [shown, weightTrend?.spoken].compactMap { $0 }.joined(separator: ". ")
+    }
+}
+
+/// The day's calories as columns: each begins where the one before it ended, and Net runs from zero to the result.
+/// Without a net nothing may look like a sum, so each column begins at zero. The figures are the server's.
+struct Waterfall {
+    enum Kind { case increase, decrease, net }
+    struct Column {
+        let name: String
+        let kind: Kind
+        let value, start: Double
+
+        var end: Double { start + value }
+        var text: String { signed(value) }
+        var spoken: String { "\(name) \(signed(value, "kcal"))" }
+    }
+
+    static let height = 48.0
+    let columns: [Column]
+    let connectors: [Int]  // the columns from whose end a line leads to the next one
+    private let heights: [Double: Double]
+
+    init(_ day: DayRecords) {
+        let energy = day.energy, chained = energy.net != nil
+        var columns: [Column] = []
+        func add(_ name: String, _ value: Double, _ kind: Kind) {
+            columns.append(Column(name: name, kind: kind, value: value, start: chained ? columns.last?.end ?? 0 : 0))
+        }
+        if !day.food.isEmpty { add("Eaten", day.totals.kcalEaten, .increase) }
+        if let base = energy.resting { add("Base burn", -base, .decrease) }
+        if energy.exercise > 0 { add("Exercise", -energy.exercise, .decrease) }
+        if let net = energy.net { columns.append(Column(name: "Net", kind: .net, value: net, start: 0)) }
+        self.columns = columns
+        connectors = chained ? columns.indices.dropLast().filter { columns[$0].value != 0 } : []
+        heights = Self.heights(of: Set(columns.flatMap { [$0.start, $0.end] } + [0]).sorted())
+    }
+
+    /// How high above the lower edge a number of calories is.
+    func height(of level: Double) -> Double { heights[level]! }
+
+    var spoken: String { columns.map(\.spoken).joined(separator: ", ") }
+
+    /// In proportion, but at least 2 apart, so that also a small difference shows. The web page does the same.
+    private static func heights(of levels: [Double]) -> [Double: Double] {
+        guard let low = levels.first, let high = levels.last, high > low else { return [0: height / 2] }
+        var heights = [low: 0.0], before = 0.0
+        for (at, level) in levels.enumerated().dropFirst() {
+            before = min(max((level - low) / (high - low) * height, before + 2), height - 2 * Double(levels.count - 1 - at))
+            heights[level] = before
+        }
+        return heights
     }
 }
 

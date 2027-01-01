@@ -388,19 +388,47 @@ check(measured.budget?.spoken == "Calorie budget: 1306 kcal eaten, 59% of 2199 k
       && measured.nutrientTargets.map(\.spoken) == ["Protein: 60 g eaten, 50% of 120 g, 60 g left", "Fat: 63.9 g eaten, 107% of 60 g, 3.9 g over"]
       && measured.nutrientTargets[0].spokenShare == "Protein, 50% of 120 g, 60 g left", "a day against its budget and targets")
 check(measured.nutrientTargets.map(\.fraction) == [0.5, 1], "a bar is never more than full")
-check(measured.otherNutrients.map(\.name) == ["Carbs", "Fiber"], "the totals leave out what has a target")
-check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients.map(\.text) == ["33.9 g", "18 g", "50.1 g", "8.1 g"], "a day without targets")
+check(measured.otherNutrients == ["Carbs 50.1 g", "Fiber 8.1 g"], "what has a target is not listed again")
+check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients == ["Protein 33.9 g", "Fat 18 g", "Carbs 50.1 g", "Fiber 8.1 g"], "a day without targets")
 
 check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "a net has its sign")
-check(eaten.energyTotals.map(\.name) == ["Resting", "Exercise", "Total burned", "Net"]
-      && eaten.energyTotals.map(\.text) == ["1733 kcal", "410 kcal", "2143 kcal", "\u{2212}1673 kcal"], "what a day burned, and its net")
-func resting(_ energy: String) throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": true, "totals": {\#(nothing)}, "calories": {"whole": "eaten", "total": 0, "slices": []}, "energy": \#(energy), "targets": [], "food": [], "exercise": []}"#.utf8))
+
+/// A day with one food of these calories, or none, and one exercise.
+func flow(_ food: Int?, base: Int?, exercise: Int, net: Int?) throws -> (day: DayRecords, chart: Waterfall) {
+    func json(_ value: Int?) -> String { value.map(String.init) ?? "null" }
+    let foods = food.map { #"{"id": "f1", "name": "a meal", "kcal": \#($0), "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0}"# } ?? ""
+    let exercises = exercise > 0 ? #"{"id": "e1", "name": "a walk", "kcal": \#(exercise)}"# : ""
+    let day = try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"""
+    {"date": "2026-03-10", "has_records": true, "totals": {"kcal_eaten": \#(food ?? 0), "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0},
+     "calories": {"whole": "eaten", "total": 0, "slices": []}, "energy": {"resting": \#(json(base)), "exercise": \#(exercise), "net": \#(json(net))},
+     "targets": [], "food": [\#(foods)], "exercise": [\#(exercises)]}
+    """#.utf8))
+    return (day, Waterfall(day))
 }
-let foodless = try resting(#"{"resting": 1700, "resting_since": "2026-03-10", "exercise": 410, "burned": 2110, "net": null}"#)
-check(foodless.energyTotals.map(\.name) == ["Resting", "Exercise", "Total burned"], "no net without food")
-let unknown = try resting(#"{"resting": null, "resting_since": null, "exercise": 410, "burned": null, "net": null}"#)
-check(unknown.energyTotals.map(\.text) == ["410 kcal"], "without a resting burn only the exercise")
+func runs(_ chart: Waterfall) -> [String] { chart.columns.map { "\($0.name) \(Int($0.start)) to \(Int($0.end))" } }
+func drawn(_ chart: Waterfall) -> [[Int]] { chart.columns.map { [$0.start, $0.end].map { Int(chart.height(of: $0).rounded()) } } }
+
+let usual = try flow(1306, base: 1730, exercise: 399, net: -823).chart
+check(runs(usual) == ["Eaten 0 to 1306", "Base burn 1306 to -424", "Exercise -424 to -823", "Net 0 to -823"] && usual.connectors == [0, 1, 2], "a day's calories, each from where the one before ended")
+check(drawn(usual) == [[19, 48], [48, 9], [9, 0], [19, 0]], "in proportion")
+check(usual.columns.map(\.text) == ["+1306", "\u{2212}1730", "\u{2212}399", "\u{2212}823"]
+      && usual.spoken == "Eaten +1306 kcal, Base burn \u{2212}1730 kcal, Exercise \u{2212}399 kcal, Net \u{2212}823 kcal", "with their signs")
+let still = try flow(1919, base: 1730, exercise: 0, net: 189).chart
+check(runs(still) == ["Eaten 0 to 1919", "Base burn 1919 to 189", "Net 0 to 189"] && still.columns[2].text == "+189" && still.connectors == [0, 1], "a positive net, without exercise")
+let even = try flow(2030, base: 1730, exercise: 300, net: 0).chart
+check(runs(even).last == "Net 0 to 0" && even.columns[3].text == "0" && even.connectors == [0, 1, 2] && drawn(even).last == [0, 0], "a net of 0")
+let close = try flow(2026, base: 1730, exercise: 300, net: -4).chart
+check(drawn(close) == [[2, 48], [48, 7], [7, 0], [2, 0]], "a small net can still be seen")
+let tea = try flow(0, base: 1730, exercise: 0, net: -1730).chart
+check(tea.columns.map(\.text) == ["0", "\u{2212}1730", "\u{2212}1730"] && tea.connectors == [1] && drawn(tea) == [[48, 48], [48, 0], [48, 0]], "food without calories")
+let foodless = try flow(nil, base: 1730, exercise: 480, net: nil)
+check(runs(foodless.chart) == ["Base burn 0 to -1730", "Exercise 0 to -480"] && foodless.chart.connectors.isEmpty, "no net without food, and nothing that looks like a sum")
+let baseless = try flow(1306, base: nil, exercise: 399, net: nil)
+check(runs(baseless.chart) == ["Eaten 0 to 1306", "Exercise 0 to -399"] && baseless.chart.connectors.isEmpty, "nor without a base burn")
+check(try runs(flow(nil, base: nil, exercise: 399, net: nil).chart) == ["Exercise 0 to -399"]
+      && drawn(flow(0, base: nil, exercise: 0, net: nil).chart) == [[24, 24]], "one column, or only its name")
+check(try flow(nil, base: nil, exercise: 0, net: nil).chart.columns.isEmpty, "no column for an exercise of 0 kcal alone")
+check(baseless.day.counts == "1 food · 1 exercise" && foodless.day.counts == "1 exercise" && foodless.day.otherNutrients.isEmpty, "the records in the fold's row")
 
 // Compared with the browser's color-mix in OKLCH, which the web page uses.
 func status(_ kind: String, _ fractions: [Double], dark: Bool = false) -> [Int] { fractions.map { Tone.status(kind, $0, dark: dark).hex } }

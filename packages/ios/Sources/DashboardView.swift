@@ -122,21 +122,7 @@ private struct DayPage: View {
 
     @ViewBuilder private var rest: some View {
         if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets) }
-        if day.hasRecords { TotalsCard(day: day) }
-        if !day.food.isEmpty {
-            Card(title: "Food") {
-                Rows(items: day.food) { item in
-                    RecordRow(name: item.name, kcal: figure(item.kcal, "kcal"), detail:
-                        [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
-                            .map { "\($0) \(figure($1, "g"))".replacingOccurrences(of: " ", with: "\u{A0}") })
-                }
-            }
-        }
-        if !day.exercise.isEmpty {
-            Card(title: "Exercise") {
-                Rows(items: day.exercise) { ExerciseRow(item: $0) }
-            }
-        }
+        if day.hasRecords { EnergyCard(day: day) }
         if let summary = day.summary {
             Card(title: "Day summary") {
                 MarkdownView(source: summary.text)
@@ -636,32 +622,146 @@ private struct TargetBar: View {
     }
 }
 
-/// What was burned and the net, then the nutrients that no card above shows.
-private struct TotalsCard: View {
+/// What was eaten and burned: always the chart, and when unfolded the records behind it.
+private struct EnergyCard: View {
     let day: DayRecords
-    @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("showRecords") private var open = false
 
     var body: some View {
-        let energy = day.energyTotals, nutrients = day.otherNutrients, large = textSize > .xLarge
-        Card(title: "Totals") {
-            grid(energy, columns: textSize.isAccessibilitySize ? 1 : energy.count == 3 && !large ? 3 : 2) { total in
-                Tile(name: total.name, value: total.text,
-                     font: .system(.title3, design: .rounded).weight(total.name == "Net" ? .bold : .medium))
-            }
-            if !nutrients.isEmpty {
-                Divider()
-                grid(nutrients, columns: large ? 2 : 4) {
-                    Tile(name: $0.name, value: $0.text, font: .system(.body, design: .rounded).weight(.medium))
+        let flow = Waterfall(day)
+        Card(title: "Eaten and burned") {
+            if !flow.columns.isEmpty { WaterfallChart(flow: flow) }
+            Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
+                HStack {
+                    Text(day.counts).font(.subheadline)
+                    Spacer(minLength: 12)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
                 }
+                .foregroundStyle(.secondary).padding(.vertical, 12).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(.vertical, -8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(day.counts).accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(.isButton)
+            if open { records }
+        }
+    }
+
+    @ViewBuilder private var records: some View {
+        if !day.otherNutrients.isEmpty { NutrientLine(parts: day.otherNutrients) }
+        if !day.food.isEmpty {
+            heading("Food")
+            Rows(items: day.food) { FoodRow(item: $0) }
+        }
+        if !day.exercise.isEmpty {
+            heading("Exercise")
+            Rows(items: day.exercise) { ExerciseRow(item: $0) }
+        }
+    }
+
+    private func heading(_ name: String) -> some View {
+        Text(name).font(.subheadline.weight(.semibold)).padding(.top, 4).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The columns with their names and figures below them, or only these, one to a line, when the text is too large for that.
+private struct WaterfallChart: View {
+    let flow: Waterfall
+
+    private static let gutter = 28.0  // at the left, for the unit
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            chart
+            lines(stacked: false)
+            lines(stacked: true)
+        }
+    }
+
+    private var chart: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { box in plot(width: box.size.width) }.frame(height: Waterfall.height)
+            VStack(spacing: 0) {
+                Shares(gutter: Self.gutter) {
+                    Text(verbatim: "")
+                    ForEach(flow.columns, id: \.name) { name($0).font(.caption.weight($0.kind == .net ? .semibold : .regular)) }
+                }
+                Shares(gutter: Self.gutter) {
+                    Text("kcal").font(.caption2).foregroundStyle(.secondary)
+                    ForEach(flow.columns, id: \.name) { column in
+                        Text(column.text).font(.subheadline.weight(column.kind == .net ? .semibold : .regular)).monospacedDigit()
+                    }
+                }
+            }
+            .lineLimit(1)
+        }
+        .frame(maxWidth: 360)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(flow.spoken).accessibilityAddTraits(.isImage)
+    }
+
+    private func name(_ column: Waterfall.Column) -> some View { Text(column.name).foregroundStyle(.secondary) }
+
+    private func plot(width: CGFloat) -> some View {
+        let share = (width - Self.gutter) / CGFloat(flow.columns.count), bar = min(share / 2, 40)
+        func left(_ at: Int) -> CGFloat { Self.gutter + share * (CGFloat(at) + 0.5) - bar / 2 }
+        func y(_ level: Double) -> CGFloat { Waterfall.height - flow.height(of: level) }
+        func line(_ level: Double, from: CGFloat, to: CGFloat) -> Path {
+            Path { $0.move(to: CGPoint(x: from, y: y(level))); $0.addLine(to: CGPoint(x: to, y: y(level))) }
+        }
+        return ZStack {
+            // One see-through color over both, as at a net of 0 the last connector lies on the zero line.
+            Color.secondary.mask {
+                ZStack {
+                    line(0, from: 0, to: width).stroke(lineWidth: 1)
+                    ForEach(flow.connectors, id: \.self) { at in
+                        line(flow.columns[at].end, from: left(at) + bar, to: left(at + 1)).stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    }
+                }
+            }
+            ForEach(Array(flow.columns.enumerated()), id: \.offset) { at, column in
+                let ends = [y(column.start), y(column.end)].sorted()
+                Path(roundedRect: CGRect(x: left(at), y: ends[0], width: bar, height: ends[1] - ends[0]), cornerRadius: 2)
+                    .fill(Color.flow(column.kind))
             }
         }
     }
 
-    private func grid(_ totals: [DayRecords.Named], columns: Int, @ViewBuilder tile: @escaping (DayRecords.Named) -> some View) -> some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
-            ForEach(Array(stride(from: 0, to: totals.count, by: columns)), id: \.self) { first in
-                GridRow { ForEach(totals[first..<min(first + columns, totals.count)], id: \.name) { tile($0) } }
+    private func lines(stacked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(flow.columns, id: \.name) { column in
+                if column.kind == .net { Divider() }
+                let value = Text(signed(column.value, "kcal")).monospacedDigit()
+                Group {
+                    if stacked {
+                        VStack(alignment: .leading, spacing: 2) { name(column); value }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) { name(column); Spacer(minLength: 12); value }
+                    }
+                }
+                .fontWeight(column.kind == .net ? .semibold : .regular)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .accessibilityElement(children: .ignore).accessibilityLabel(column.spoken)
             }
+        }
+    }
+}
+
+/// The first view at the left, and the others in the middle of equal shares of the rest.
+private struct Shares: Layout {
+    let gutter: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, widest = sizes.dropFirst().map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? gutter + (widest + 4) * CGFloat(sizes.count - 1), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let base = bounds.minY + (subviews.map { $0.dimensions(in: .unspecified)[.firstTextBaseline] }.max() ?? 0)
+        for (at, view) in subviews.enumerated() {
+            let size = view.dimensions(in: .unspecified), share = (bounds.width - gutter) / CGFloat(subviews.count - 1)
+            let x = at == 0 ? 0 : gutter + share * (CGFloat(at) - 0.5) - size.width / 2
+            view.place(at: CGPoint(x: bounds.minX + x, y: base - size[.firstTextBaseline]), proposal: .unspecified)
         }
     }
 }
@@ -746,17 +846,26 @@ private struct WeightLine: View {
     }
 }
 
-private struct RecordRow: View {
-    let name: String
-    let kcal: String
-    let detail: [String]
+private struct FoodRow: View {
+    let item: DayRecords.Food
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            LineOrStack { Text(name) } value: { Text(kcal).fontWeight(.semibold).monospacedDigit() }
-            if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
+            LineOrStack { Text(item.name) } value: { Text(figure(item.kcal, "kcal")).fontWeight(.semibold).monospacedDigit() }
+            NutrientLine(parts: [("Protein", item.proteinG), ("Fat", item.fatG), ("Carbs", item.carbsG), ("Fiber", item.fiberG)]
+                .map { "\($0) \(figure($1, "g"))" })
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Protein 12 g · Fat 8 g", broken only between the nutrients.
+private struct NutrientLine: View {
+    let parts: [String]
+
+    var body: some View {
+        Text(parts.map { $0.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: " · "))
+            .font(.footnote).foregroundStyle(.secondary)
     }
 }
 
@@ -917,6 +1026,14 @@ private extension Color {
     static func part(_ name: String) -> Color { parts[name] ?? .gray }
     private static let parts = ["protein": pair(0x2955D3, 0x4270E2), "fat": pair(0xB8418C, 0xC54D92), "carbs": pair(0x42ABD8, 0x42ABD8),
                                 "other": pair(0x454853, 0xD3D5DD), "left": pair(0xDCDEE4, 0x3F414B)]
+    /// Of the waterfall; none of a part's or of a target's.
+    static func flow(_ kind: Waterfall.Kind) -> Color {
+        switch kind {
+        case .increase: pair(0x08868C, 0x1F9698)
+        case .decrease: pair(0x8652C4, 0xA582E0)
+        case .net: pair(0x4D5261, 0xC3C6D0)
+        }
+    }
     static let track = pair(0xE4E6EB, 0x363842)
     static let trend = pair(0x257DE0, 0x338CED)
 
