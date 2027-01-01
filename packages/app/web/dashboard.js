@@ -28,8 +28,9 @@ window.Dashboard = (() => {
     limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
     reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
   };
-  // Kept on this device only: 'open' or 'folded', and 'amount' or 'percent'.
+  // Kept on this device only: 'open' or 'folded', 'goal' or 'breakdown', and 'amount' or 'percent'.
   const LISTS_KEY = 'diet-tracker.day-lists';
+  const CALORIES_KEY = 'diet-tracker.week-calories';
   const TRACKERS_KEY = 'diet-tracker.week-trackers';
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
@@ -676,13 +677,12 @@ window.Dashboard = (() => {
 
   const placed = (node, percent) => { node.style.bottom = `${percent}%`; return node; };
 
-  // A card with seven columns, the days from left to right, in the same places in every card of the
-  // week. What a button in them has to say stands above them, over its day, and beside the title
-  // where the title is in that line. Where that is scrolled out of view, it stands under them. In a
-  // window too low for both, it covers the end of the chart that is away from the button.
-  function weekCard({ title, headline, legend, testid, missing }, columns, back) {
-    const name = el('h3', {}, title);
-    const chart = el('div', { class: 'week-chart', role: 'group', 'aria-label': title },
+  // Seven columns, the days from left to right, in the same places in every card of the week. What a
+  // button in them has to say stands above them, over its day, and beside the card's name where that
+  // is in the same line. Where that is scrolled out of view, it stands under them. In a window too
+  // low for both, it covers the end of the chart that is away from the button.
+  function weekChart(name, columns, back) {
+    const chart = el('div', { class: 'week-chart', role: 'group', 'aria-label': name.textContent },
       back && el('div', { class: 'week-back', 'aria-hidden': 'true' }, back), columns);
     chart.place = () => {
       const words = told.querySelector('.description');
@@ -707,8 +707,37 @@ window.Dashboard = (() => {
       drawnFor = width;
     };
     resizes.observe(chart);
+    return chart;
+  }
+
+  function weekCard({ title, headline, testid, missing }, columns, back) {
+    const name = el('h3', {}, title);
+    const chart = weekChart(name, columns, back);
     return el('section', { class: 'card week-card', testid }, el('div', { class: 'week-head' }, name, headline),
-      missing ? el('div', { class: 'week-missing' }, chart, el('p', { class: 'none' }, missing)) : chart, legend);
+      missing ? el('div', { class: 'week-missing' }, chart, el('p', { class: 'none' }, missing)) : chart);
+  }
+
+  // A name and two views to choose from. What has no goals to show says so at its second press
+  // instead, until the next thing that is done or for a while, and `choose` is not called for it.
+  function weekSwitch(name, { label, choices, lacking, words }, choose) {
+    const notice = el('p', { class: 'week-notice', role: 'status', testid: words && 'dash-week-notice' });
+    let timer = 0;
+    const say = (text) => {
+      clearTimeout(timer);
+      notice.textContent = text;
+      notice.classList.remove('above');
+      const [area, frame, own] = [page.body, notice.parentNode, notice].map((node) => node.getBoundingClientRect());
+      notice.classList.toggle('above', own.bottom + 4 > area.bottom && frame.top - own.height - 4 >= area.top);
+      if (text) timer = setTimeout(say, 7000, '');
+    };
+    const others = hush;
+    hush = () => { others?.(); if (notice.textContent) say(''); };
+    const buttons = choices.map(([choice, title]) => el('button', {
+      type: 'button', 'data-view': choice, testid: `dash-view-${choice}`,
+      onclick: () => (words && choice === lacking ? say(words) : choose(choice)) }, title));
+    const node = el('div', { class: 'week-switch' }, name, el('div', { class: 'tabs', role: 'group', 'aria-label': label }, buttons), notice);
+    node.mark = (choice) => { for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.view === choice)); };
+    return node;
   }
 
   const columnClass = ({ state }) => `week-column is-${state}`;
@@ -728,7 +757,7 @@ window.Dashboard = (() => {
   // What the week adds up to, in the way of Day's change of weight.
   function weekSummary({ net, weight }) {
     const half = (title, testid, value, note) => el('div', { class: 'week-half', testid },
-      el('h3', {}, title), value, el('p', { class: 'aside' }, note));
+      el('h3', {}, title), value, note && el('p', { class: 'aside' }, note));
     const sum = net.value !== null && direction(net.value);
     return el('section', { class: 'card week-summary', testid: 'dash-week-summary' },
       half('Net calories', 'dash-week-net', sum && el('p', { class: 'change', 'data-way': sum.way },
@@ -753,41 +782,69 @@ window.Dashboard = (() => {
           svg('line', { x1: spots[index].x, y1: spots[index].y, x2: spot.x, y2: spot.y })))].flat());
   }
 
-  // Two bars a day on one scale: what was burned, the base burn with the exercise on it, and what
-  // was eaten by type, with the day's budget as a line across it. The net stands above them, and
-  // under them the way to the day and whether its budget was met.
+  // The week's calories in two views that take the same room, so that nothing moves between them:
+  // against the budget of each day, and what was burned and eaten, with the net above.
   function weekCalories({ calories }) {
     if (!calories) return null;
-    const { days, headline, high } = calories;
-    const columns = days.map((day) => {
-      const { date, state, net, budget, note, burned, eaten, goal } = day;
-      const long = weekday(date, 'long');
-      const stack = (sum, name) => el('div', { class: `week-stack ${name}` }, sum && sum.parts.filter(({ kcal }) => kcal).map(({ type, icon, kcal, detail }) => {
-        const part = describing({ class: type === 'base' ? 'week-part base' : 'week-part', 'data-type': type, 'aria-label': `${long}, ${detail}` },
-          el('span', { class: 'week-fill' }, typeIcon(icon)), el('span', { class: 'description' }, detail));
-        part.style.height = `${100 * kcal / high}%`;
-        return part;
+    const { days, headline, share, high, high_pct: highPct, no_goal: noGoal } = calories;
+    const name = el('h3', {}, 'Calories');
+    const column = (day, marks) => {
+      const long = weekday(day.date, 'long');
+      return el('div', { class: columnClass(day), 'data-date': day.date }, marks,
+        day.state === 'future' ? el('span', { class: 'week-day' }, dayLetters(day))
+          : el('button', { type: 'button', class: 'week-day', 'aria-label': `Open ${long}`,
+            onclick: () => go({ tab: 'day', date: day.date, from: day.date }) }, dayLetters(day)));
+    };
+    const none = ({ note }) => note && el('span', { class: 'week-none' }, note);
+    const lay = (view, lead, columns, back) => el('div', { class: 'week-view', 'data-shows': view },
+      el('div', { class: 'week-lead' }, lead), weekChart(name, columns, back));
+
+    // Eaten in percent of the day's own budget, so that the line is at the same height every day.
+    const line = () => placed(el('span', { class: 'week-goal' }), 10000 / highPct);
+    const goalView = () => lay('goal', [headline && el('p', { class: 'week-figure' }, headline.note), share && el('p', { class: 'aside' }, share)],
+      days.map((day, index) => {
+        const { goal, eaten, budget } = day;
+        const bar = goal?.pct > 0 && el('span', { class: 'week-bar' });
+        if (bar) {
+          bar.style.height = `${100 * goal.pct / highPct}%`;
+          bar.style.background = levelColor({ kind: 'limit', eaten: eaten.kcal, budget });
+        }
+        const marks = [el('span', { class: 'week-net' }, goal?.note),
+          el('span', { class: 'week-plot' }, bar, eaten && !goal && el('span', { class: 'week-dash' }), none(day), line(),
+            index === 0 && tick('100%', 10000 / highPct))];
+        return column(day, goal ? describing({ class: 'week-aim', 'aria-label': `${weekday(day.date, 'long')}, ${goal.spoken}` }, marks,
+          el('span', { class: 'description' }, goal.detail)) : marks);
       }));
-      return el('div', { class: columnClass(day), 'data-date': date },
-        el('span', { class: 'week-net' }, net !== null && [el('span', { class: 'sr-only' }, `${long}, net `), sign(net)]),
-        el('div', { class: 'week-plot' }, stack(burned, 'burned'), stack(eaten, 'eaten'),
-          el('div', { class: 'week-over' }, budget !== null && placed(el('span', { class: 'week-goal' }), 100 * budget / high),
-            note && el('span', { class: 'week-none' }, note))),
-        state === 'future' ? el('span', { class: 'week-day' }, dayLetters(day))
-          : el('button', { type: 'button', class: 'week-day', 'aria-label': `Open ${long}`, onclick: () => go({ tab: 'day', date, from: date }) }, dayLetters(day)),
-        goal ? describing({ class: goal.over ? 'week-mark over' : 'week-mark', 'aria-label': `${long}, ${goal.spoken}, ${goal.detail}` },
-          goal.note ? el('span', {}, goal.note)
-            : svg('svg', { viewBox: '0 0 20 20', width: 16, height: 16, 'aria-hidden': 'true' }, svg('path', { d: 'M4 10.5l4 4 8-9' })),
-          el('span', { class: 'description' }, goal.detail)) : headline && el('span', { class: 'week-mark' }));
+
+    const stack = (day, side) => el('div', { class: `week-stack ${side}` }, day[side]?.parts.filter(({ kcal }) => kcal).map(({ type, icon, kcal, detail }) => {
+      const part = describing({ class: type === 'base' ? 'week-part base' : 'week-part', 'data-type': type,
+        'aria-label': `${weekday(day.date, 'long')}, ${detail}` },
+        el('span', { class: 'week-fill' }, typeIcon(icon)), el('span', { class: 'description' }, detail));
+      part.style.height = `${100 * kcal / high}%`;
+      return part;
+    }));
+    const has = (side) => days.some((day) => day[side] !== null);
+    const key = (side, words) => has(side) && el('li', { class: side }, words);
+    const breakdown = () => lay('breakdown', el('ul', { class: 'week-legend' }, key('burned', 'Burned'), key('eaten', 'Eaten')),
+      days.map((day) => column(day, [
+        el('span', { class: 'week-net' }, day.net !== null && [el('span', { class: 'sr-only' },
+          `${weekday(day.date, 'long')}, burned ${day.burned.kcal}, eaten ${day.eaten.kcal}, net `), sign(day.net)]),
+        el('div', { class: 'week-plot' }, stack(day, 'burned'), stack(day, 'eaten'), el('div', { class: 'week-over' }, none(day)))])),
+      has('net') && el('span', { class: 'week-net-name' }, 'Net'));
+
+    const views = [!noGoal && goalView(), breakdown()].filter(Boolean);
+    const show = (choice) => {
+      head.mark(choice);
+      for (const view of views) view.classList.toggle('away', view.dataset.shows !== choice);
+    };
+    const head = weekSwitch(name, { label: 'Show calories as', lacking: 'goal', words: noGoal,
+      choices: [['goal', 'Goal'], ['breakdown', 'Breakdown']] }, (choice) => {
+      if (noGoal) return;  // the only view there is; what was chosen before is kept
+      remember(CALORIES_KEY, choice);
+      show(choice);
     });
-    const has = (name) => days.some((day) => day[name] !== null);
-    const key = (day, name, words) => has(day) && el('li', { class: name }, words);
-    return weekCard({
-      title: 'Calories', testid: 'dash-week-calories',
-      headline: headline && el('p', { class: 'week-figure' }, headline.note),
-      legend: el('ul', { class: 'week-legend' }, key('burned', 'burned', 'Burned'),
-        key('eaten', 'eaten', 'Eaten'), key('budget', 'goal', 'Goal')),
-    }, columns, has('net') && el('span', { class: 'week-net-name' }, 'Net'));
+    show(noGoal || recall(CALORIES_KEY) === 'breakdown' ? 'breakdown' : 'goal');
+    return el('section', { class: 'card week-card', testid: 'dash-week-calories' }, head, el('div', { class: 'week-views' }, views));
   }
 
   // One item against its goal on each day, as amounts or as percents of the goal. The goal's line
@@ -825,35 +882,22 @@ window.Dashboard = (() => {
     }, columns, last && tick(percent ? '100%' : last.goal, level(last)));
   }
 
-  // One switch for all. Without any goal it says so, until the next thing that is done or for a
-  // while, and stays on the amounts; what was chosen before is kept for the weeks with one.
+  // One switch for all. Without any goal they stay on the amounts; what was chosen before is kept for
+  // the weeks with one.
   function weekTrackers({ trackers: all, days, no_goals: noGoals }) {
     if (!all.length) return null;
     const list = el('div', { class: 'trackers' });
-    const notice = el('p', { class: 'week-notice', role: 'status', testid: 'dash-week-notice' });
-    let timer = 0;
-    const say = (words) => {
-      clearTimeout(timer);
-      notice.textContent = words;
-      notice.classList.remove('above');
-      const [area, frame, own] = [page.body, notice.parentNode, notice].map((node) => node.getBoundingClientRect());
-      notice.classList.toggle('above', own.bottom + 4 > area.bottom && frame.top - own.height - 4 >= area.top);
-      if (words) timer = setTimeout(say, 7000, '');
-    };
-    hush = () => { if (notice.textContent) say(''); };
-    const choices = [['amount', 'Amount'], ['percent', '% of goal']].map(([choice, label]) => el('button', {
-      type: 'button', 'data-view': choice, testid: `dash-view-${choice}`, onclick: () => {
-        if (choice === 'percent' && noGoals) { say(noGoals); return; }
-        remember(TRACKERS_KEY, choice);
-        draw(choice);
-      } }, label));
+    const head = weekSwitch(el('h3', {}, 'Nutrients'), { label: 'Show nutrients as', lacking: 'percent', words: noGoals,
+      choices: [['amount', 'Amount'], ['percent', '% of goal']] }, (choice) => {
+      remember(TRACKERS_KEY, choice);
+      draw(choice);
+    });
     const draw = (choice) => {
-      for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.view === choice));
+      head.mark(choice);
       list.replaceChildren(...all.map((item) => tracker(item, days, choice === 'percent')));
     };
     draw(!noGoals && recall(TRACKERS_KEY) === 'percent' ? 'percent' : 'amount');
-    return el('section', { class: 'week-trackers', testid: 'dash-trackers' }, el('div', { class: 'week-switch' }, el('h3', {}, 'Nutrients'),
-      el('div', { class: 'tabs', role: 'group', 'aria-label': 'Show nutrients as' }, choices), notice), list);
+    return el('section', { class: 'week-trackers', testid: 'dash-trackers' }, head, list);
   }
 
   // The types of a week's food or exercise, the largest first, as the server orders them.
@@ -875,7 +919,6 @@ window.Dashboard = (() => {
     if (week.empty) return [none()];
     const types = [typesCard('food', 'Food', week.food_types), typesCard('exercise', 'Exercise', week.exercise)];
     return [
-      week.partial && el('p', { class: 'aside week-partial', testid: 'dash-week-partial' }, week.partial),
       weekSummary(week),
       weekWeight(week),
       weekCalories(week),

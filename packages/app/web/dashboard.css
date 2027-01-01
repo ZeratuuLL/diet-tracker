@@ -144,7 +144,7 @@
 
 .step:disabled { color: var(--muted); opacity: 0.4; cursor: default; }
 
-.range > .button { margin-left: auto; }
+.range > .button { flex: none; margin-left: auto; white-space: nowrap; }
 
 /* ---------- cards ---------- */
 
@@ -1028,9 +1028,32 @@ button.week-column { cursor: pointer; }
 
 /* ---------- the week's calories ---------- */
 
-.week-card[data-testid="dash-week-calories"] { --plot: 190px; }
+.week-card[data-testid="dash-week-calories"] { --plot: 180px; display: block; }
 
-.week-card[data-testid="dash-week-calories"] .week-figure { font-size: 15px; }
+.week-card .week-switch { margin: 0; }
+
+.week-card .week-switch h3 { font-size: inherit; }
+
+/* Both views in one place: the higher one gives it its height, so that nothing below moves. */
+.week-views { display: grid; }
+
+.week-view { display: grid; grid-area: 1 / 1; grid-template-columns: 148px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+
+.week-view.away { visibility: hidden; }
+
+.week-view .week-chart { grid-row: auto; }
+
+.week-lead .week-figure { font-size: 15px; line-height: 20px; }
+
+.week-lead .aside { margin: 2px 0 0; }
+
+/* In the first day's plot, where its height is right also with enlarged text. */
+.week-view .week-tick { right: calc(100% + 5px); }
+
+/* Everything above the weekday takes the press, as a bar can be low. */
+.week-aim { display: block; width: 100%; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; outline-offset: -1px; cursor: pointer; }
+
+.week-views .week-chart:has(.week-aim.open) .week-aim:not(.open) .week-bar { opacity: 0.45; }
 
 .week-net { display: block; margin-bottom: 4px; line-height: 18px; font-weight: 600; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
 
@@ -1076,9 +1099,6 @@ div.week-column .week-plot:has(.week-stack) {
 
 @container (max-width: 18px) and (min-height: 15px) { .week-fill .type-icon { display: block; } }
 
-/* Across the bar and a little past it, with an edge that keeps it apart from the bar's color. */
-.week-over .week-goal { right: -4px; left: -4px; box-shadow: 0 0 0 1px var(--surface); }
-
 .week-none { position: absolute; bottom: 4px; left: 50%; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
 
 [data-testid="dash-week-calories"] .week-day { display: grid; place-items: center; min-height: 30px; padding: 0; font-size: 13px; }
@@ -1089,25 +1109,13 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
 .is-today button.week-day { color: var(--accent); }
 
-.week-mark { display: block; width: 100%; min-height: 20px; padding: 0; font-size: 12px; font-weight: 600; line-height: 14px; text-align: center; color: var(--level-green); background: none; border: 0; border-radius: 6px; outline-offset: -2px; }
-
-button.week-mark { cursor: pointer; }
-
-.week-mark.over { color: var(--danger); }
-
-.week-mark path { fill: none; stroke: currentColor; stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
-
-.week-mark svg { display: block; margin: 0 auto; }
-
-.week-legend { display: flex; flex-wrap: wrap; align-content: end; gap: 0 14px; margin: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--muted); list-style: none; }
+.week-legend { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--muted); list-style: none; }
 
 .week-legend li { display: flex; align-items: center; gap: 6px; }
 
 .week-legend li::before { content: ""; width: 10px; height: 10px; background: var(--loss); border-radius: 2px; }
 
 .week-legend .eaten::before { background: var(--gain); }
-
-.week-legend .goal::before { width: 14px; height: 2px; background: var(--text); border-radius: 0; }
 
 /* ---------- the week's types ---------- */
 
@@ -1183,21 +1191,22 @@ button.week-mark { cursor: pointer; }
   .week-card .description:not(.under) { top: auto; bottom: calc(100% + 1px); }
 
   /* The figure of the day takes the place of the week's. */
-  .week-card:has(.open > .description:not(.under)) .week-figure { visibility: hidden; }
+  .week-card:has(.open > .description:not(.under)) .week-figure,
+  .week-view:has(.open > .description:not(.under)) .week-lead { visibility: hidden; }
+
+  .week-view { display: block; }
+
+  .week-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 26px; }
+
+  .week-lead .aside { margin: 0; }
 
   .week-card[data-testid="dash-week-line"] { --over: 12px; }
 
-  .week-card[data-testid="dash-week-calories"] { --plot: 150px; }
+  .week-card[data-testid="dash-week-calories"] { --plot: 150px; display: block; }
 
   div.week-column .week-plot:has(.week-stack) { gap: 1px; }
 
-  .week-over .week-goal { right: -3px; left: -3px; }
-
-  .week-mark { min-height: 28px; font-size: 11px; line-height: 13px; }
-
   [data-testid="dash-week-calories"] .week-day { font-size: 12px; }
-
-  .week-legend { padding-top: 6px; justify-content: center; }
 }
 
 /* The narrowest phones: a net of four digits in its column. */
@@ -1226,13 +1235,11 @@ button.week-mark { cursor: pointer; }
 
   .week-column { display: flex; flex-direction: column; align-items: stretch; }
 
-  .week-net, .week-mark.over > span:first-child { align-self: center; writing-mode: vertical-rl; transform: rotate(180deg); }
+  .week-net { align-self: center; writing-mode: vertical-rl; transform: rotate(180deg); }
 
   .week-net { height: 3.2em; }
 
   .week-net:empty { visibility: hidden; }
-
-  .week-mark.over > span:first-child { display: inline-block; }
 
   .type-name, .type > .amount { grid-column: 2 / 4; }
 
