@@ -117,8 +117,9 @@ def _tool(name: str, label: str, description: str, properties: dict, required: t
 
 DEFINITIONS: list[dict] = [
     _tool("log_food", "Log food",
-          f"Save what the person ate or drank on one day. What was eaten together as one meal or snack is one item; each "
-          f"sweet, each drink and each alcoholic drink is an item of its own. Returns the saved records. {_CLOSE_OPEN}",
+          "Save what the person ate or drank on one day. What was eaten together as one meal or snack is one item; each "
+          "sweet, each drink and each alcoholic drink is an item of its own, several of the same together. Returns the "
+          f"saved records. {_CLOSE_OPEN}",
           {"items": {"type": "array", "minItems": 1, "maxItems": 20, "items": _object(_FOOD, list(_FOOD))},
            **_DAY, "time": _TIME}, ("items",)),
     _tool("log_exercise", "Log exercise",
