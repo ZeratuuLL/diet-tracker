@@ -379,8 +379,9 @@ null `change`; `change` needs two points.
 - `title` is "This week", "Last week" or null. `next` is null for the current week. `empty` means no food, exercise or
   weigh-in. `partial` says which days are not counted, and is null when all seven are.
 - `days`, those of `calories` and of a tracker, and the `points` of `weight_line` each have seven entries, Monday
-  first. A day's `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Only counted days
-  are in a sum, an average or a share. Today has its amounts so far, and a future day only the goals of the trackers.
+  first. A day's `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Sums,
+  averages and shares of food are over the counted days, and the totals of `exercise` over every day before today.
+  Today has its amounts so far, and a future day only the goals of the trackers.
 - `net.value` is null when `net.days` is 0; `note` then says why. `weight.value` and
   `weight_line` are null without a weigh-in, `change` also without an earlier one.
 - `calories` is for a card with two bars a day, and null when no day up to today has food or exercise. `burned` is the
