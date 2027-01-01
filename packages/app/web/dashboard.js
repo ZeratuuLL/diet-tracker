@@ -435,7 +435,8 @@ window.Dashboard = (() => {
     const lists = el('div', { class: 'lists', id: 'dash-lists' },
       others.length > 0 && el('p', { class: 'aside', testid: 'dash-others' }, others.flatMap(({ key, label, unit }, index) =>
         [index > 0 && ' \u00b7 ', el('span', { class: 'amount' }, `${label} ${totals[key]} ${unit}`)])),
-      entries('Food', 'dash-food', food, nutrients), entries('Exercise', 'dash-exercise', exercise));
+      panel('food', 'Food', NUTRIENTS, food, totals.kcal_eaten),
+      panel('exercise', 'Exercise', [], exercise, -totals.kcal_burned));
 
     let open = false;
     try { open = localStorage.getItem(LISTS_KEY) === 'open'; } catch { /* storage unavailable */ }
@@ -558,21 +559,21 @@ window.Dashboard = (() => {
 
   // ---------- the four views ----------
 
-  // The icon of a record's type and the words the server gives to stand beside it. What they leave
-  // out, `more`, shows on hover, focus or tap. `under` gives the line below.
-  const entries = (title, testid, records, under = () => null) => records.length > 0 && el('section', { testid },
-    el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) => {
-      const words = [record.title, record.detail].filter(Boolean).join(', ');
-      const props = { class: 'entry-type', 'data-type': record.type };
-      const shown = [typeIcon(record.icon), el('span', { class: 'entry-name', 'aria-hidden': 'true' }, tied(record.beside))];
-      return el('li', { class: 'entry', 'data-id': record.id }, record.more
-        ? describing({ ...props, 'aria-label': words }, shown, el('span', { class: 'description' }, record.more))
-        : el('div', props, shown, el('span', { class: 'sr-only' }, words)),
-      amount(record.kcal, 'kcal'), under(record));
-    })));
-
-  const nutrients = (food) => el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>
-    el('span', { class: name }, `${label} `, amount(food[key], unit))));
+  // A panel with what was eaten or burned: its count and signed total, then the items, all alike.
+  function panel(name, title, nutrients, records, kcal) {
+    if (!records.length) return null;
+    return el('section', { class: `record-panel ${name}`, testid: `dash-${name}` },
+      el('div', { class: 'panel-head' }, el('h4', {}, title),
+        el('span', {}, `${records.length} ${records.length === 1 ? 'item' : 'items'}`), signed(kcal)),
+      el('ul', { class: 'items' }, records.map((record) => el('li', { class: 'item', 'data-id': record.id },
+        el('span', { class: 'item-icon' }, typeIcon(record.icon)),
+        // Without a detail the title is all there is to say, and stands in its place.
+        record.detail && el('span', { class: 'item-type' }, record.title),
+        el('span', { class: 'item-name' }, tied(record.detail || record.title)),
+        amount(record.kcal, 'kcal'),
+        nutrients.length > 0 && el('dl', { class: 'nutrients' }, nutrients.map(({ key, label, unit }) =>
+          el('div', {}, el('dt', {}, label), el('dd', {}, amount(record[key], unit)))))))));
+  }
 
   function summaryCard(summary) {
     const at = new Date(summary.confirmed_at);
