@@ -3,7 +3,7 @@
 The arithmetic is decimal and rounds halves up, so 68.9 / 2 is 34.5 and not the 34.4 of
 binary floats. Results are plain JSON numbers; a whole one has no decimal point.
 """
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 WHOLE, TENTH, HUNDREDTH, THOUSANDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01"), Decimal("0.001")
 NUTRIENTS = ("protein_g", "fat_g", "carbs_g", "fiber_g")
@@ -133,6 +133,53 @@ def against(target: int | float, eaten: int | float, extra: int | float = 0) -> 
     return {"target": target, "extra": extra, "budget": number(budget), "eaten": eaten,
             "pct": rounded(100 * _exact(eaten) / budget, WHOLE),
             "left": number(max(left, Decimal(0))), "over": number(max(-left, Decimal(0)))}
+
+
+def week(days: list[dict], before: dict | None, food: dict[str, list[dict]], exercise: dict[str, list[dict]]) -> dict:
+    """Every figure of a week that is not one day's own.
+
+    Each of the seven ``days`` has its ``state``, ``net``, ``weight`` (``date`` and shown ``value``) and, in
+    ``items``, the ``amount``, ``goal`` and ``pct`` of calories and each nutrient; what it does not have is None.
+    Only days that are ``counted`` are summed. ``before`` is the last weigh-in before the week. ``food`` and
+    ``exercise`` are the records that count, by type in the order of the types.
+    """
+    counted = [day for day in days if day["state"] == "counted"]
+    nets = [day["net"] for day in counted if day["net"] is not None]
+
+    items = {}
+    for name in ("kcal", *NUTRIENTS):
+        step = WHOLE if name == "kcal" else TENTH
+        eaten = [day["items"][name] for day in counted]
+        aimed = [item for item in eaten if item["goal"] is not None]
+        goals, every = _sum(aimed, "goal"), [day["items"][name] for day in days]
+        items[name] = {"average": rounded(_sum(eaten, "amount") / len(eaten), step) if eaten else None,
+                       "pct": rounded(100 * _sum(aimed, "amount") / goals, WHOLE) if aimed else None,
+                       "goal": rounded(goals / len(aimed), step) if aimed else None, "goal_days": len(aimed),
+                       "high": max(item[key] or 0 for item in every for key in ("amount", "goal")) or 1,
+                       "high_pct": max(100, *(item["pct"] or 0 for item in every))}
+
+    by_type = {kind: sorted(({"type": name, **summed(kind, records)} for name, records in types.items()),
+                            key=lambda row: -row["kcal"]) for kind, types in (("food", food), ("exercise", exercise))}
+    eaten = sum(row["kcal"] for row in by_type["food"])
+    shares = _shares(100, {row["type"]: Decimal(row["kcal"]) for row in by_type["food"]}) if eaten else {}
+
+    weights = [day["weight"] for day in days if day["weight"]]
+    first = before or (weights[0] if len(weights) > 1 else None)
+    scale = None
+    if weights:
+        values = [_exact(weight["value"]) for weight in weights]
+        low, high = (2 * min(values)).to_integral_value(ROUND_FLOOR), (2 * max(values)).to_integral_value(ROUND_CEILING)
+        if low == high:
+            low, high = low - 1, high + 1
+        halves = range(int(low), int(high) + 1)   # twice the value of each possible tick
+        ticks = halves if len(halves) <= 5 else [half for half in halves if half % 2 == 0]
+        scale = {"low": number(low / 2), "high": number(high / 2), "ticks": [number(Decimal(half) / 2) for half in ticks]}
+
+    return {"counted": len(counted), "net": {"value": sum(nets) if nets else None, "days": len(nets)}, "items": items,
+            "food_kcal": eaten, "food": [{**row, "pct": shares.get(row["type"])} for row in by_type["food"]],
+            "exercise_kcal": sum(row["kcal"] for row in by_type["exercise"]), "exercise": by_type["exercise"],
+            "weight": weights[-1] if weights else None, "scale": scale,
+            "change": {"value": change(first["value"], weights[-1]["value"]), "since": first["date"]} if weights and first else None}
 
 
 def averages(sums: dict, days: int) -> dict | None:

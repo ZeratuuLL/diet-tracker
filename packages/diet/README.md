@@ -12,7 +12,7 @@ API returns.
 | `store.py` | The records file: save, change, delete, the budget and targets, the base burn, and the two steps of a day summary |
 | `convert.py` | `bin/diet convert`: older records to this version |
 | `calc.py` | All arithmetic: sums, what a day's calories are made of, a day against its budget and targets, its energy and net, averages, unit conversion, changes, rounding |
-| `views.py` | The answers for a day, a period, a type and the scans, from the records and `calc.py`, and the words the dashboards show |
+| `views.py` | The answers for a day, a week, a period, a type and the scans, from the records and `calc.py`, and the words the dashboards show |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
 | `http.py` | The dashboard's requests |
 | `records_cli.py` | `bin/diet records` |
@@ -197,6 +197,11 @@ point.
   sum. `pct` can pass 100, and one of `left` and `over` is 0.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
+- **A week**, Monday to Sunday, counts the days before today that have a food record, also one of 0 kcal. An
+  average is the sum of their exact amounts divided by how many they are; the percent of a goal is the sum of the
+  amounts against the sum of the goals, over those of them that have a goal. Net is the sum, not the average, of
+  the nets of those that have one. The percents of the food types add up to 100, the largest remainders rounded
+  up. Exercise counts on every day before today, and the weight change up to and including today.
 - **Weight** is shown with one decimal in the unit of the most recent weight record. A day's
   weight is the last of its records in the order above.
 - **Scans** are shown with one decimal, masses in the unit of the most recent scan that has
@@ -337,6 +342,51 @@ and `budget` both together.
 `energy` is always there: `net_average` is the average net over the `net_days` days that have one,
 and null when `net_days` is 0. A period without weight records has a null `unit`, no points and a
 null `change`; `change` needs two points.
+
+`/week/{any day of the week YYYY-MM-DD}/{the device's today YYYY-MM-DD}`
+
+```json
+{"start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31", "title": "Last week",
+ "previous": "2026-12-14", "next": "2026-12-28", "empty": false, "counted": 6,
+ "partial": "6 of 7 days counted: 1 without food.",
+ "days": [{"date": "2026-12-21", "state": "counted", "kcal": 1852,
+           "food_types": [{"type": "breakfast", "title": "Breakfast", "icon": "breakfast", "kcal": 251}],
+           "energy": {"resting": 1740, "exercise": 269, "burned": 2009, "net": -157}}],
+ "net": {"value": -1283, "unit": "kcal", "days": 6, "note": "6 of 7 days"},
+ "weight": {"value": 82.1, "unit": "kg", "date": "2026-12-27", "note": "82.1 kg on Dec 27",
+            "change": {"value": -0.7, "since": "2026-12-20"}},
+ "weight_line": {"unit": "kg", "low": 81.5, "high": 82.5,
+                 "ticks": [{"value": 81.5, "label": "81.5"}, {"value": 82, "label": "82.0"}, {"value": 82.5, "label": "82.5"}],
+                 "points": [null, null, {"value": 82.4, "label": "82.4 kg"}]},
+ "no_goals": null,
+ "trackers": [{"name": "kcal", "title": "Calories", "unit": "kcal", "kind": "limit", "no_goal": null,
+               "average": 1687, "pct": 86, "pct_note": null, "goal": 1960, "goal_days": 6, "high": 2173, "high_pct": 107,
+               "days": [{"amount": 1852, "goal": 2069, "pct": 90, "detail": "90% · 1852 of 2069 kcal"},
+                        {"amount": null, "goal": 1800, "pct": null, "detail": ""}]}],
+ "food_types": {"kcal": 10119, "rows": [{"type": "dinner", "title": "Dinner", "icon": "dinner", "count": 6, "kcal": 3784, "pct": 38}]},
+ "exercise": {"count": 3, "kcal": 962, "rows": [{"type": "swimming", "title": "Swimming", "icon": "swimming", "count": 2,
+                                                  "kcal": 589, "detail": "60 min"}]}}
+```
+
+- `title` is "This week", "Last week" or null. `next` is null for the current week. `empty` means no food, exercise or
+  weigh-in. `partial` says which days are not counted, and is null when all seven are.
+- `days`, the `points` of `weight_line` and the `days` of a tracker each have seven entries, Monday first. A day's
+  `state` is `counted`; `empty`, before today and without food; `today`; or `future`. Only counted days are in a sum,
+  an average or a share. Today has its amounts so far. A future day has its goals and `resting`, and null for the
+  rest of `energy`.
+- `kcal` and a tracker's `amount` are null on a day without a food record, and 0 when the foods add up to 0.
+- `net.value` is null when `net.days` is 0; `note` then says why. `weight.value` and
+  `weight_line` are null without a weigh-in, `change` also without an earlier one.
+- `trackers` has `kcal`, `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food.
+  A `goal` is the target in force that day, for calories the day's budget with its exercise, and null without one.
+  `average` is null without a counted day. The week's `goal` is the average of those of the `goal_days` counted days
+  with one; it and `pct` are null when that is 0. `pct_note` ("4 days") is there when only some counted days have a goal.
+  `high` is the largest amount or goal of the seven days, and `high_pct` the largest percent, at least 100.
+- `no_goal` is the words for a tracker without a goal on any of the seven days, and `no_goals` those for a week
+  without any goal; else they are null.
+- A day's `food_types` are in the order of the types and add up to its `kcal`; the week's `food_types` and `exercise`
+  have the largest calories first. Every `pct` is null when their sum is 0. An exercise's `detail` has the summed
+  distance and minutes, "5 km in 1 of 2" when not all state it, and `""` when none does.
 
 `/scans`
 
