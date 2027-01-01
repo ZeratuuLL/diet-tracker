@@ -119,6 +119,10 @@ class Example(Views):
         before = self.get("day/2026-03-10")
         self.records.set_targets("2026-03-08", {"kcal": 600, "fiber_g": 30})
         self.records.set_targets("2026-03-10", {"protein_g": 30, "fiber_g": None})
+        starts = views.target_starts(self.records.read(), "2026-03-10")
+        self.assertEqual(starts, {"kcal": "2026-03-08", "protein_g": "2026-03-10", "fat_g": None, "carbs_g": None,
+                                  "fiber_g": "2026-03-10"})
+        self.assertEqual(views.target_starts(self.records.read(), "2026-03-07"), dict.fromkeys(TARGETS))
         self.assertEqual(self.get("day/2026-03-10"), {
             **before,
             "calories": {"whole": "budget", "total": 1010, "slices": [
@@ -186,19 +190,23 @@ class Example(Views):
 
     def test_records_command(self):
         self.records.set_targets("2026-03-09", {"kcal": 2000})
+        self.records.set_targets("2026-03-10", {"kcal": 1900, "fat_g": 60})
         self.records.set_resting("2026-03-09", 1730)
         self.records.open_close("2026-03-09", "chat:1")
         self.records.save_summary("2026-03-09", "Noodles and yoga.", "chat:2")
         saved = self.records.read()
         self.assertEqual(saved["day_summary"][0]["totals"].pop("kcal_net"), 510)   # saved, but not printed
         del saved["day_summary"][0]["totals"]["estimated"]["net"]
-        kinds = ("food", "exercise", "weight", "scan", "day_summary", "targets", "resting")
+        kinds = ("food", "exercise", "weight", "scan", "day_summary", "resting")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(records_cli.main(argv), 0)
-                self.assertEqual(json.loads(printed.getvalue()),
-                                 {kind: [r for r in saved[kind] if day in (None, r["date"])] for kind in kinds})
+                def shown(entries):
+                    return [entry for entry in entries if day in (None, entry["date"])]
+                self.assertEqual(json.loads(printed.getvalue()), {
+                    **{kind: shown(saved[kind]) for kind in kinds},
+                    "targets": {name: shown(entries) for name, entries in saved["targets"].items()}})
 
 
 class Edges(Views):

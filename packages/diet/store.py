@@ -8,9 +8,9 @@ A day summary needs two chat turns: ``open_close`` when a recap is shown, then
 ``save_summary`` in a later turn of the same chat, with the day's records unchanged.
 The store cannot know whether the person confirmed; the assistant judges that.
 
-The calorie budget and the daily targets are entries by date in ``targets``, the resting burn
-is one in ``resting``. Each holds from its day until the next entry, so a change never alters
-how an earlier day looks. Only a resting burn can also start on an earlier day.
+The calorie budget, each daily target and the resting burn are series of entries by date, in
+``targets`` and ``resting``. An entry holds from its day until the next one of its series, so a
+change alters no day before the one it starts on, which can be any day, also a past one.
 """
 import hashlib
 import json
@@ -72,7 +72,7 @@ class CloseRefused(Exception):
 
 def empty() -> dict:
     return {"version": 1, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
-            "day_summary": [], "targets": [], "resting": [], "closes": {}}
+            "day_summary": [], "targets": {name: [] for name in TARGETS}, "resting": [], "closes": {}}
 
 
 def _amount(item: dict, field: str, step: Decimal, most: int = _MOST) -> int | float:
@@ -196,22 +196,48 @@ def on_day(document: dict, kind: str, day: str) -> list[dict]:
     return [record for record in document[kind] if record["date"] == day]
 
 
-def in_force(document: dict, series: str, day: str) -> dict | None:
-    """The entry of ``targets`` or ``resting`` that holds on ``day``: the last one dated on or before it."""
-    entries = [entry for entry in document.get(series, []) if entry["date"] <= day]   # in date order
-    return entries[-1] if entries else None
+def targets(document: dict) -> dict[str, list[dict]]:
+    """The entries of each of ``TARGETS``, in date order.
+
+    Older files have one list of entries that state all five, with those not changed on that day
+    copied. There a value like the one before it, or a null before any, was not set that day.
+    """
+    saved = document.get("targets", [])
+    if isinstance(saved, dict):
+        return saved
+    series = {name: [] for name in TARGETS}
+    for entry in saved:
+        for name, entries in series.items():
+            if entry[name] != (entries[-1]["value"] if entries else None):
+                entries.append({"date": entry["date"], "value": entry[name]})
+    return series
 
 
-def _put(document: dict, series: str, entry: dict) -> None:
-    """Save ``entry`` in its place by date, instead of one of the same date."""
-    others = [other for other in document.get(series, []) if other["date"] != entry["date"]]
-    document[series] = sorted([*others, entry], key=lambda other: other["date"])
+def in_force(entries: list[dict], day: str) -> dict | None:
+    """The entry of a series that holds on ``day``: the last one dated on or before it."""
+    return next((entry for entry in reversed(entries) if entry["date"] <= day), None)
+
+
+def _without(entries: list[dict], day: str) -> list[dict]:
+    return [entry for entry in entries if entry["date"] != day]
+
+
+def _with(entries: list[dict], entry: dict) -> list[dict]:
+    """The series with ``entry`` in its place by date, instead of one of the same date."""
+    return sorted([*_without(entries, entry["date"]), entry], key=lambda other: other["date"])
+
+
+def _need_start(name: str, entries: list[dict], day: str) -> None:
+    starts = [entry["date"] for entry in entries]
+    if day not in starts:
+        raise Invalid("date", f"No {name} entry starts on {day}. Start dates: {', '.join(starts) or 'none'}.")
 
 
 def _digest(document: dict, day: str) -> str:
-    """Changes whenever a record that the day's recap shows does, or the resting burn it counts."""
+    """Changes whenever a record, the budget, a target or the resting burn that the day's recap shows does."""
     recapped = [on_day(document, kind, day) for kind in ("food", "exercise", "weight")]
-    recapped.append((in_force(document, "resting", day) or {}).get("kcal"))
+    recapped.append((in_force(document.get("resting", []), day) or {}).get("kcal"))
+    recapped += [(in_force(entries, day) or {}).get("value") for entries in targets(document).values()]
     return hashlib.sha256(json.dumps(recapped, sort_keys=True).encode()).hexdigest()
 
 
@@ -310,10 +336,10 @@ class Records:
             del document["closes"][day]
             return summary
 
-    def set_targets(self, date: str, changes: dict) -> dict:
-        """Set the calorie budget and targets from ``date`` on, null removing one; returns that day's entry.
+    def set_targets(self, date: str, changes: dict) -> dict[str, list[dict]]:
+        """Set the calorie budget and targets named in ``changes`` from ``date`` on, None for none; returns every entry.
 
-        One not in ``changes`` keeps the value in force that day. The entry replaces one of the same date.
+        Each holds until its own next later entry and replaces one of the same date.
         """
         day = valid_date(date)
         checked = {name: _optional(changes, name, calc.WHOLE if name == "kcal" else calc.TENTH)
@@ -321,10 +347,23 @@ class Records:
         if not checked:
             raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)}.")
         with self._writing() as document:
-            before = in_force(document, "targets", day) or {}
-            entry = {"date": day, **{name: checked[name] if name in checked else before.get(name) for name in TARGETS}}
-            _put(document, "targets", entry)
-            return entry
+            series = targets(document)
+            document["targets"] = {**series, **{name: _with(series[name], {"date": day, "value": value})
+                                                for name, value in checked.items()}}
+            return document["targets"]
+
+    def delete_targets(self, date: str, names: list[str]) -> dict[str, list[dict]]:
+        """Remove the entry of ``date`` of each of ``names``, so that the one before it holds on, or none
+        when one of them has no such entry; returns the entries left."""
+        day = valid_date(date)
+        if not names or any(name not in TARGETS for name in names):
+            raise Invalid("names", f"names must be one or more of {', '.join(TARGETS)}.")
+        with self._writing() as document:
+            series = targets(document)
+            for name in names:
+                _need_start(name, series[name], day)
+            document["targets"] = {**series, **{name: _without(series[name], day) for name in names}}
+            return document["targets"]
 
     def set_resting(self, date: str, kcal: int | float | None) -> list[dict]:
         """Set the calories burned at rest per day from ``date`` on, None for none; returns every entry.
@@ -333,7 +372,7 @@ class Records:
         """
         entry = {"date": valid_date(date), "kcal": _optional({"kcal": kcal}, "kcal", calc.WHOLE)}
         with self._writing() as document:
-            _put(document, "resting", entry)
+            document["resting"] = _with(document.get("resting", []), entry)
             return document["resting"]
 
     def delete_resting(self, date: str) -> list[dict]:
@@ -341,9 +380,6 @@ class Records:
         day = valid_date(date)
         with self._writing() as document:
             entries = document.get("resting", [])
-            left = [entry for entry in entries if entry["date"] != day]
-            if len(left) == len(entries):
-                starts = ", ".join(entry["date"] for entry in entries) or "none"
-                raise Invalid("date", f"No resting burn entry starts on {day}. Start dates: {starts}.")
-            document["resting"] = left
-            return left
+            _need_start("resting burn", entries, day)
+            document["resting"] = _without(entries, day)
+            return document["resting"]

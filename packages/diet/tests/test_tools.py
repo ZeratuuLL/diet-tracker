@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from packages.diet import tools, views
-from packages.diet.store import KINDS, Records
+from packages.diet.store import KINDS, TARGETS, Records
 from packages.testing import scratch
 
 ZONE = "Pacific/Kiritimati"   # UTC+14, so its date is ahead of most desktops' for much of the day
@@ -22,7 +22,8 @@ def for_chat(day):
     """The dashboard's day without what only older apps read."""
     totals = {key: value for key, value in day["totals"].items() if key != "kcal_net"}
     totals["estimated"] = {key: value for key, value in totals["estimated"].items() if key != "net"}
-    return {**{key: value for key, value in day.items() if key != "split"}, "totals": totals}
+    return {**{key: value for key, value in day.items() if key != "split"}, "totals": totals,
+            "target_starts": dict.fromkeys(TARGETS)}
 
 
 class Tools(unittest.TestCase):
@@ -55,8 +56,8 @@ class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
                                          "delete_record", "get_day", "get_period", "get_scans", "get_latest_weight",
-                                         "set_targets", "set_resting_burn", "delete_resting_burn", "recap_day",
-                                         "save_day_summary"])
+                                         "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
+                                         "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
                          ["get_day", "get_period", "get_scans", "get_latest_weight"])
@@ -181,19 +182,27 @@ class Reading(Tools):
 
 
 class Targets(Tools):
-    def test_set_change_and_remove(self):
+    def test_set_and_delete_return_every_entry(self):
         before = datetime.now(ZoneInfo(ZONE)).date().isoformat()
-        first = self.data("set_targets", kcal=1800, protein_g=120, fiber_g=30)["targets"]
-        self.assertIn(first["date"], (before, datetime.now(ZoneInfo(ZONE)).date().isoformat()))
-        self.assertEqual(first, {"date": first["date"], "kcal": 1800, "protein_g": 120, "fat_g": None, "carbs_g": None,
-                                 "fiber_g": 30})
-        second = self.data("set_targets", kcal=1700, fiber_g=None)["targets"]
-        self.assertEqual(second, {**first, "kcal": 1700, "fiber_g": None})
-        self.assertEqual(self.document()["targets"], [second])
+        first = self.data("set_targets", kcal=1800, protein_g=120)["targets"]
+        today = first["kcal"][0]["date"]
+        self.assertIn(today, (before, datetime.now(ZoneInfo(ZONE)).date().isoformat()))
+        self.assertEqual(first, {"kcal": [{"date": today, "value": 1800}], "protein_g": [{"date": today, "value": 120}],
+                                 "fat_g": [], "carbs_g": [], "fiber_g": []})
+        backdated = self.data("set_targets", kcal=1700, fat_g=None, date=DAY)["targets"]
+        self.assertEqual(backdated, {**first, "kcal": [{"date": DAY, "value": 1700}, {"date": today, "value": 1800}],
+                                     "fat_g": [{"date": DAY, "value": None}]})
+        self.assertEqual(self.data("delete_targets", names=["kcal", "fat_g"], date=DAY)["targets"], first)
+        self.assertEqual(self.data("set_targets", fiber_g=30, days_ago=2)["targets"]["fiber_g"][0]["value"], 30)
+        self.assertEqual(self.data("delete_targets", names=["fiber_g"], days_ago=2)["targets"], first)
 
     def test_rejected_input(self):
         self.rejected("set_targets", [({}, "targets"), ({"kcal": 0}, "kcal"), ({"fat_g": "60"}, "fat_g"),
-                                      ({"kcal": 1800, "date": DAY}, "date"), ({"weight": 80}, "weight")])
+                                      ({"kcal": 1800, "date": "2026-02-30"}, "date"), ({"weight": 80}, "weight"),
+                                      ({"date": DAY}, "targets")])
+        self.data("set_targets", kcal=1800, date=DAY)
+        self.rejected("delete_targets", [({"names": ["kcal"], "date": "2026-03-11"}, "date"), ({"names": [], "date": DAY}, "names"),
+                                         ({"names": ["weight"], "date": DAY}, "names"), ({"date": DAY}, "names")])
 
     def test_a_day_and_its_recap_carry_the_rows(self):
         Records(self.home).set_targets(DAY, {"kcal": 2000})
@@ -202,7 +211,8 @@ class Targets(Tools):
         self.assertEqual((day["calories"]["total"], "split" in day), (2000, False))
         rows = day["targets"]
         self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in rows], [("kcal", 155, 1845)])
-        self.assertEqual(self.data("recap_day", date=DAY)["targets"], rows)
+        recap = self.data("recap_day", date=DAY)
+        self.assertEqual((recap["targets"], recap["target_starts"]), (rows, {**dict.fromkeys(TARGETS), "kcal": DAY}))
 
 
 class Resting(Tools):

@@ -4,7 +4,7 @@ import json
 
 from . import views
 from ..paths import home
-from .store import KINDS, Invalid, Records, valid_date
+from .store import KINDS, Invalid, Records, targets, valid_date
 
 
 def _date(value: str) -> str:
@@ -19,7 +19,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--date", metavar="YYYY-MM-DD", type=_date, help="only this day's records")
     day = parser.parse_args(argv).date
     document = Records(home()).read()
-    printed = {key: [entry for entry in document.get(key, []) if day in (None, entry["date"])]
-               for key in (*KINDS, "day_summary", "targets", "resting")}
+
+    def shown(entries: list[dict]) -> list[dict]:
+        return [entry for entry in entries if day in (None, entry["date"])]
+    printed = {**{key: shown(document[key]) for key in (*KINDS, "day_summary")},
+               "targets": {name: shown(entries) for name, entries in targets(document).items()},
+               "resting": shown(document.get("resting", []))}
     print(json.dumps(views.without_old_net(printed), ensure_ascii=False, indent=2))
     return 0

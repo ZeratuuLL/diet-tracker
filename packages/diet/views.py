@@ -6,7 +6,7 @@ adds, rounds or converts. ``README.md`` describes the shapes.
 from datetime import date, timedelta
 
 from . import calc
-from .store import MASSES, MEASURES, TARGETS, Invalid, completed, in_force, on_day, valid_date
+from .store import MASSES, MEASURES, Invalid, completed, in_force, on_day, targets, valid_date
 
 MOST_DAYS = 30
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
@@ -50,21 +50,27 @@ def weight_change(document: dict, day: str) -> dict | None:
 
 def _targets(document: dict, day: str, totals: dict) -> list[dict]:
     """The day against its calorie budget and targets. Calories burned add to the budget only."""
-    entry, rows = in_force(document, "targets", day) or {}, []
-    for name in TARGETS:
-        if entry.get(name) is None:
+    rows = []
+    for name, entries in targets(document).items():
+        entry = in_force(entries, day)
+        if entry is None or entry["value"] is None:
             continue
         kcal = name == "kcal"
         rows.append({"name": name, "unit": "kcal" if kcal else "g", "kind": "reach" if name in _TO_REACH else "limit",
-                     **calc.against(entry[name], totals["kcal_eaten" if kcal else name],
+                     **calc.against(entry["value"], totals["kcal_eaten" if kcal else name],
                                     totals["kcal_burned"] if kcal else 0),
                      "estimated": totals["estimated"]["net" if kcal else "eaten"]})
     return rows
 
 
+def target_starts(document: dict, day: str) -> dict[str, str | None]:
+    """Since when the budget and each target, or none, holds on ``day``; None where no entry does."""
+    return {name: (in_force(entries, day) or {"date": None})["date"] for name, entries in targets(document).items()}
+
+
 def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
     """The day's resting burn and since when it, or none, holds, exercise, both together, and net."""
-    entry = in_force(document, "resting", day) or {"kcal": None, "date": None}
+    entry = in_force(document.get("resting", []), day) or {"kcal": None, "date": None}
     return {"resting": entry["kcal"], "resting_since": entry["date"],
             **calc.energy(totals, entry["kcal"], bool(food))}
 
@@ -73,12 +79,12 @@ def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
-    targets = _targets(document, date_, totals)
-    budget = next((row["budget"] for row in targets if row["name"] == "kcal"), None)
+    against = _targets(document, date_, totals)
+    budget = next((row["budget"] for row in against if row["name"] == "kcal"), None)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
     return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
             "totals": totals, "energy": _energy(document, date_, food, totals),
-            "calories": calc.calories(totals, budget), "split": calc.split(totals), "targets": targets,
+            "calories": calc.calories(totals, budget), "split": calc.split(totals), "targets": against,
             "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
