@@ -62,7 +62,9 @@ class Example(Views):
             "targets": [],
             "food": saved["food"][:3], "exercise": saved["exercise"][:1],
             "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
-            "weight_change": {"value": -0.5, "since": "2026-03-09"}})
+            "weight_change": {"value": -0.5, "since": "2026-03-09"},
+            "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
+                             "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]}})
         self.assertEqual([r["name"] for r in saved["food"][:3]], ["two boiled eggs", "a banana", "a protein bar"])
 
     def test_periods(self):
@@ -119,6 +121,10 @@ class Example(Views):
         before = self.get("day/2026-03-10")
         self.records.set_targets("2026-03-08", {"kcal": 600, "fiber_g": 30})
         self.records.set_targets("2026-03-10", {"protein_g": 30, "fiber_g": None})
+        starts = views.target_starts(self.records.read(), "2026-03-10")
+        self.assertEqual(starts, {"kcal": "2026-03-08", "protein_g": "2026-03-10", "fat_g": None, "carbs_g": None,
+                                  "fiber_g": "2026-03-10"})
+        self.assertEqual(views.target_starts(self.records.read(), "2026-03-07"), dict.fromkeys(TARGETS))
         self.assertEqual(self.get("day/2026-03-10"), {
             **before,
             "calories": {"whole": "budget", "total": 1010, "slices": [
@@ -186,19 +192,23 @@ class Example(Views):
 
     def test_records_command(self):
         self.records.set_targets("2026-03-09", {"kcal": 2000})
+        self.records.set_targets("2026-03-10", {"kcal": 1900, "fat_g": 60})
         self.records.set_resting("2026-03-09", 1730)
         self.records.open_close("2026-03-09", "chat:1")
         self.records.save_summary("2026-03-09", "Noodles and yoga.", "chat:2")
         saved = self.records.read()
         self.assertEqual(saved["day_summary"][0]["totals"].pop("kcal_net"), 510)   # saved, but not printed
         del saved["day_summary"][0]["totals"]["estimated"]["net"]
-        kinds = ("food", "exercise", "weight", "scan", "day_summary", "targets", "resting")
+        kinds = ("food", "exercise", "weight", "scan", "day_summary", "resting")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(records_cli.main(argv), 0)
-                self.assertEqual(json.loads(printed.getvalue()),
-                                 {kind: [r for r in saved[kind] if day in (None, r["date"])] for kind in kinds})
+                def shown(entries):
+                    return [entry for entry in entries if day in (None, entry["date"])]
+                self.assertEqual(json.loads(printed.getvalue()), {
+                    **{kind: shown(saved[kind]) for kind in kinds},
+                    "targets": {name: shown(entries) for name, entries in saved["targets"].items()}})
 
 
 class Edges(Views):
@@ -208,7 +218,8 @@ class Edges(Views):
             "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
-            "weight_change": None})
+            "weight_change": None,
+            "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": None, "points": []}})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
                                               **NOTHING, "energy": energy(None, None, 0, None, None)})
@@ -262,6 +273,23 @@ class Edges(Views):
                 ("from another unit", [weight("09", 180, "lb"), weight("10", 82)], {"value": 0.4, "since": "2026-03-09"})):
             with self.subTest(name):
                 self.assertEqual(views.weight_change({"weight": weights}, "2026-03-10"), expected)
+
+    def test_weight_trend_is_the_fourteen_days_up_to_the_day(self):
+        def weight(day, value, unit="kg", time=None):
+            return {"date": day, "time": time, "value": value, "unit": unit}
+        before, first, on, after = "2026-02-24", "2026-02-25", "2026-03-10", "2026-03-11"
+        for name, weights, unit, expected in (
+                ("skipped days and both ends", [weight(before, 84), weight(first, 83.5), weight("2026-03-02", 83), weight(on, 82.4),
+                                                weight(after, 82)], "kg", [(first, 83.5), ("2026-03-02", 83), (on, 82.4)]),
+                ("one, not on the day", [weight("2026-03-04", 83)], "kg", [("2026-03-04", 83)]),
+                ("none in the window", [weight(before, 84), weight(after, 82)], None, []),
+                ("the last of a day", [weight(on, 82.5, time="21:00"), weight(on, 82, time="07:00")], "kg", [(on, 82.5)]),
+                ("in the unit of the latest", [weight(first, 82.1), weight(on, 81.9), weight(after, 180, "lb")], "lb",
+                 [(first, 181), (on, 180.6)])):
+            with self.subTest(name):
+                self.assertEqual(views.weight_trend({"weight": weights}, on), {
+                    "days": 14, "start": first, "end": on, "unit": unit,
+                    "points": [{"date": day, "value": value} for day, value in expected]})
 
     def test_day_order_is_time_then_creation(self):
         run = {"date": "2026-03-10", "kcal": 100, "estimated": False, "type": "running"}

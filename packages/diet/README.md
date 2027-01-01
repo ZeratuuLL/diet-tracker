@@ -30,7 +30,8 @@ and replaces the file whole, so a reader needs no lock.
  "next": {"food": 1, "exercise": 1, "weight": 1, "scan": 1},   the next ID number of each kind
  "food": [], "exercise": [], "weight": [], "scan": [],         records, in the order created
  "day_summary": [],
- "targets": [],                                                calorie budget and targets, by date
+ "targets": {"kcal": [], "protein_g": [], "fat_g": [],         calorie budget and targets, each by date
+             "carbs_g": [], "fiber_g": []},
  "resting": [],                                                resting burn, by date
  "closes": {}}                                                 recaps shown, summary not yet saved
 ```
@@ -67,23 +68,31 @@ and replaces the file whole, so a reader needs no lock.
 ### Budget and targets
 
 A person may set a daily budget for calories and a daily target for protein, fat, carbs and
-fiber. Each is optional and their own number. All are saved in `targets`. An entry states all
-five from its date until the next entry, and null means none:
+fiber. Each is optional and their own number. Each has its own entries in `targets`. An entry says
+what it is from its date until the next entry of the same name, and null means none:
 
 ```json
-"targets": [
-  {"date": "2026-03-01", "kcal": 2000, "protein_g": null, "fat_g": null, "carbs_g": null, "fiber_g": 30},
-  {"date": "2026-03-10", "kcal": 1800, "protein_g": 120, "fat_g": 60, "carbs_g": null, "fiber_g": 30}
-]
+"targets": {"kcal": [{"date": "2026-03-01", "value": 2000}, {"date": "2026-03-10", "value": 1800}],
+            "protein_g": [{"date": "2026-03-10", "value": 120}],
+            "fat_g": [{"date": "2026-03-10", "value": 60}, {"date": "2026-03-20", "value": null}],
+            "carbs_g": [], "fiber_g": [{"date": "2026-03-01", "value": 30}]}
 ```
 
-- A day's budget and targets are those of the last entry dated on or before it. Before the
-  first entry there are none.
-- `set_targets(date, changes)` carries on what `changes` does not name and saves the result as
-  that date's entry, replacing one of the same date. No earlier entry is changed.
+- What holds on a day is the last entry of that name dated on or before it. Before the first
+  one there is none.
+- `set_targets(date, changes)` takes any date, also one before every other entry. It writes one
+  entry for each name in `changes`, replacing one of the same date, and touches no other name and
+  no later entry. A value equal to the one before is kept too, because it ends an entry that is set
+  between the two afterwards.
+- `delete_targets(date, names)` takes out the entries of that date, so that the one before each
+  holds on. When one of the names has none there, nothing is deleted. That differs from null, which
+  ends a budget or target from that day.
 - Each number is more than 0 and at most 100000, `kcal` whole and grams with one decimal. These
   limits say what can be stored, not what is sensible: nothing questions a number.
-- A file saved before they existed has no `targets` key and is read as having none.
+- A file saved before they existed has no `targets` key and is read as having none. Later files had
+  one list of entries that stated all five, with the unchanged ones copied. `targets(document)` reads
+  both: in such a list a value equal to the one before, or a null before any value, was not set on
+  that day. The first change of a budget or target saves the form above.
 
 ### Resting burn
 
@@ -109,7 +118,7 @@ says how many calories per day it is from its date until the next entry, and nul
 
 `open_close(date, turn)` notes that a chat turn shows the day's recap. `save_summary(date,
 text, turn)` then saves only from a later turn of the same chat, and only while the day's
-food, exercise and weight records and its resting burn are the ones recapped. Otherwise it raises
+food, exercise and weight records, budget, targets and resting burn are the ones recapped. Otherwise it raises
 `CloseRefused` with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a summary is never saved
 in the turn that showed the recap, nor with figures the person has not seen.
 
@@ -165,8 +174,9 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change` and `split`, and none with `kcal_net` |
-| `set_targets` | Set, change or, with null, remove the daily calorie budget and targets from today on |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
+| `set_targets` | Set the calorie budget or targets from today or another day on, or with null none from then on |
+| `delete_targets` | Remove the entries of the budget or targets that start on a day |
 | `set_resting_burn` | Set the resting burn from today or another day on, or with null none from then on |
 | `delete_resting_burn` | Remove the resting burn entry of a day |
 | `get_latest_weight` | The most recent weight record, for an exercise estimate |
@@ -180,8 +190,10 @@ point.
   "message"}`. The errors are `not_found` and `close_refused`, which also has `reason`.
 - `close_open` in the answer of a write means that a recap of that day was shown and no
   longer matches the records. Scans are not in a recap, so writing one never sets it. Setting a
-  budget, target or resting burn does not set it either; a summary is still refused when the day's resting
-  burn is no longer the one recapped.
+  budget, target or resting burn does not set it either; a summary is still refused when one that holds
+  on the day is no longer the one recapped.
+- `target_starts` gives, for each of the five names, the start date of the entry that holds on the
+  day, also of one that says none, and null without an entry. The chat finds an entry to delete by it.
 
 A change to `tools.py` or `assistant.md` needs live chats on both CLIs besides the tests:
 only a real model shows whether it still logs without asking, repeats the tools' numbers
@@ -212,6 +224,8 @@ any other path 404 `not_found`. The examples are abbreviated.
  "food": ["the day's food records"], "exercise": ["its exercise records"],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
+ "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
+                  "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]},
  "summary": {"text": "…", "totals": {}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 ```
 
@@ -225,6 +239,8 @@ is without food. `resting_since` is null only when no entry holds, not when the 
 before `calories`; the tools leave it out.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
+`weight_trend` covers the day and the 13 days before it. `points` has each of these days with a
+weigh-in, oldest first, with the figure `weight` shows on that day. `unit` is null without points.
 
 `targets` has one entry for the calorie budget and one for each target set for that day, in the
 order `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, and is empty when none is set. `kind`
