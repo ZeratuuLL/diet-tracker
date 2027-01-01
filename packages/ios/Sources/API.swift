@@ -294,7 +294,7 @@ struct WeightUnit: Equatable {
     mutating func read(_ answer: Result<String, APIError>) {
         switch answer {
         case .success(let unit):
-            let other = unconfirmed.flatMap { $0 == unit ? nil : "The server still has \(unit). Choose \($0) again." }
+            let other = unconfirmed.flatMap { $0 == unit ? nil : "The server answered \(unit). Choose \($0) again." }
             self = WeightUnit(saved: unit, problem: other)
         case .failure(let error): lose(unconfirmed, error)
         }

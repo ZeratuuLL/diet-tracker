@@ -568,7 +568,7 @@ for error in [unitLost, unitGateway] {
     check(says(lost, nil, unknown + error.message, open: false) && says(asking, nil, unknown + error.message, open: false) && asking.reading,
           "after a choice without an answer neither unit is claimed, also while the unit is read")
     check(says(unitThen(asking) { $0.read(.success("lb")) }, "lb", nil, open: true)
-          && says(unitThen(asking) { $0.read(.success("kg")) }, "kg", "The server still has kg. Choose lb again.", open: true)
+          && says(unitThen(asking) { $0.read(.success("kg")) }, "kg", "The server answered kg. Choose lb again.", open: true)
           && says(unitThen(asking) { $0.read(.failure(unitLost)) }, nil, unknown + "Lost.", open: false), "only a read settles it")
 }
 
