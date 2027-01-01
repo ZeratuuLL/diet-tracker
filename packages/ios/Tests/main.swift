@@ -343,8 +343,8 @@ check(eaten.exercise[0].shown == "a run" && eaten.exercise[0].spoken == "Other, 
 
 let noEnergy = #""energy": {"resting": null, "resting_since": null, "exercise": 0, "burned": null, "net": null}"#
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
-func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
+func quietDay(_ weight: String, change: String = "null", trend: String = "null") throws -> DayRecords {
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "weight_trend": \#(trend), "summary": null}"#.utf8))
 }
 check(try quietDay("null").isEmpty && !quietDay(#"{"value": 180, "unit": "lb"}"#).isEmpty, "a day with only a weight is not empty")
 func weighed(_ value: String, _ since: String) throws -> DayRecords {
@@ -357,7 +357,23 @@ check(try weighed("-0.5", "2026-03-09").weightSpoken == "Weight, 82.4 kg, down 0
 check(try ["-0.5", "0.4", "0"].map { try weighed($0, "2026-03-09").weightChange?.symbol } == ["arrow.down", "arrow.up", "equal"], "and its mark")
 check(try weighed("1", "2025-12-30").weightSince == "since \(on("2025-12-30"))"
       && weighed("1", "2025-03-10").weightSince == "since \(on("2025-03-10", year: true))", "with a year only from a year back")
-check(eaten.weightChange == nil && eaten.weightSpoken == "Weight, 82.4 kg", "no weight change, also from a server that sends none")
+check(eaten.weightChange == nil && eaten.weightTrend == nil && eaten.weightSpoken == "Weight, 82.4 kg", "neither a change nor earlier weigh-ins, also from a server that sends none")
+
+func weighIns(_ points: [(String, Double)], weight: String = "null") throws -> DayRecords {
+    let list = points.map { #"{"date": "\#($0.0)", "value": \#($0.1)}"# }.joined(separator: ", ")
+    return try quietDay(weight, trend: #"{"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": \#(points.isEmpty ? "null" : #""kg""#), "points": [\#(list)]}"#)
+}
+let skipped = try weighIns([("2026-02-25", 83), ("2026-03-01", 82), ("2026-03-08", 82.5)])
+check(skipped.weightSpoken == "Weight, no weigh-in. 3 weigh-ins in the 14 days to \(on("2026-03-10")), from 83 kg on \(on("2026-02-25")) to 82.5 kg on \(on("2026-03-08"))",
+      "earlier weigh-ins, and none on the day")
+let once = try weighIns([("2026-03-10", 82.4)], weight: #"{"value": 82.4, "unit": "kg"}"#)
+check(once.weightSpoken == "Weight, 82.4 kg. 1 weigh-in in the 14 days to \(on("2026-03-10")), 82.4 kg on \(on("2026-03-10"))", "one weigh-in")
+check(try weighIns([]).weightSpoken == "Weight, no weigh-in", "no weigh-in at all")
+func line(_ day: DayRecords) -> [[Double]] {
+    places(day.weightTrend!.points, from: day.weightTrend!.start, to: day.weightTrend!.end, in: CGSize(width: 138, height: 36), edge: 4).map { [$0.x, $0.y] }
+}
+check(line(skipped) == [[4, 4], [44, 32], [114, 18]], "a line by date, its highest value on top")
+check(line(once) == [[134, 18]], "one point at the day itself, at half height")
 
 func against(_ rows: String) throws -> DayRecords {
     try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"targets\": [\(rows)").utf8))

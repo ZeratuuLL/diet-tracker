@@ -223,6 +223,21 @@ struct DayRecords: Decodable, Equatable {
         var symbol: String { value < 0 ? "arrow.down" : value > 0 ? "arrow.up" : "equal" }
         var direction: String { value < 0 ? "down" : value > 0 ? "up" : "no change," }
     }
+    /// The weigh-ins of the days up to and including this one, at most one for each.
+    struct WeightTrend: Decodable, Equatable {
+        let days: Int
+        let start, end: Day
+        let unit: String?
+        let points: [Point]  // oldest first
+
+        /// "2 weigh-ins in the 14 days to Dec 30, from 81.7 kg on Dec 29 to 81.2 kg on Dec 30"
+        var spoken: String? {
+            guard let first = points.first, let last = points.last else { return nil }
+            func at(_ point: Point) -> String { "\(figure(point.value, unit ?? "")) on \(point.date.text(weekday: false))" }
+            return "\(points.count) \(points.count == 1 ? "weigh-in" : "weigh-ins") in the \(days) days to \(end.text(weekday: false)), "
+                + (points.count == 1 ? at(last) : "from \(at(first)) to \(at(last))")
+        }
+    }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
     let date: Day
@@ -235,6 +250,7 @@ struct DayRecords: Decodable, Equatable {
     let exercise: [Exercise]
     let weight: Weight?
     let weightChange: WeightChange?
+    let weightTrend: WeightTrend?
     let summary: Summary?
 
     /// Nothing was recorded; there can still be a budget or targets.
@@ -262,18 +278,29 @@ struct DayRecords: Decodable, Equatable {
         weightChange.map { "since \($0.since.text(year: $0.since.noon <= date.adding(-365).noon, weekday: false))" }
     }
 
-    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29".
-    var weightSpoken: String? {
-        guard let weight else { return nil }
-        let shown = "Weight, \(figure(weight.value, weight.unit))"
-        guard let change = weightChange, let since = weightSince else { return shown }
-        return "\(shown), \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
+    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29", then the weigh-ins before it.
+    var weightSpoken: String {
+        var shown = "Weight, " + (weight.map { figure($0.value, $0.unit) } ?? "no weigh-in")
+        if let weight, let change = weightChange, let since = weightSince {
+            shown += ", \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
+        }
+        return [shown, weightTrend?.spoken].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
 struct Point: Decodable, Equatable {
     let date: Day
     let value: Double
+}
+
+/// Where a line has its points: by date between two days, and between its lowest and highest value.
+func places(_ points: [Point], from start: Day, to end: Day, in size: CGSize, edge: Double) -> [CGPoint] {
+    guard let low = points.map(\.value).min(), let high = points.map(\.value).max() else { return [] }
+    let span = end.noon.timeIntervalSince(start.noon)
+    return points.map { point in
+        CGPoint(x: edge + (span > 0 ? point.date.noon.timeIntervalSince(start.noon) / span * (size.width - 2 * edge) : 0),
+                y: high > low ? edge + (high - point.value) / (high - low) * (size.height - 2 * edge) : size.height / 2)
+    }
 }
 
 struct PeriodRecords: Decodable, Equatable {

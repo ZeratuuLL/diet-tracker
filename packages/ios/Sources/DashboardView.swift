@@ -734,7 +734,7 @@ private struct LineOrStack<Name: View, Value: View>: View {
     }
 }
 
-/// The weight and how it changed, level with the figures in the ring; a tap shows since when.
+/// The weight, how it changed and its last two weeks, level with the ring; a tap shows since when it changed.
 private struct WeightCard: View {
     let day: DayRecords
     @State private var showsSince = false
@@ -752,7 +752,7 @@ private struct WeightCard: View {
         .contentShape(Rectangle())
         .onTapGesture { showsSince.toggle() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.weightSpoken ?? "Weight, no weigh-in")
+        .accessibilityLabel(day.weightSpoken)
     }
 
     @ViewBuilder private var figures: some View {
@@ -775,6 +775,27 @@ private struct WeightCard: View {
         } else {
             Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary)
         }
+        if let trend = day.weightTrend, !trend.points.isEmpty { WeightLine(trend: trend) }
+    }
+}
+
+/// The last weigh-ins in the color of quiet text, which judges nothing. The days are evenly apart, so a day without one is a gap.
+private struct WeightLine: View {
+    let trend: DayRecords.WeightTrend
+
+    var body: some View {
+        GeometryReader { box in
+            let places = places(trend.points, from: trend.start, to: trend.end, in: box.size, edge: 4)
+            // One see-through color over all of it, which does not get darker where a dot lies on the line.
+            Color.secondary.mask {
+                ZStack {
+                    Path { $0.addLines(places) }.stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    ForEach(places.indices, id: \.self) { Circle().frame(width: 4, height: 4).position(places[$0]) }
+                }
+            }
+            if trend.points.last?.date == trend.end { Circle().fill(.primary).frame(width: 6, height: 6).position(places.last!) }
+        }
+        .frame(maxWidth: 220).frame(height: 36)
     }
 }
 
@@ -903,7 +924,7 @@ private struct LineChart: View {
                 }
             }
             GeometryReader { box in
-                let places = places(in: box.size)
+                let places = points.isEmpty ? [] : places(points, from: points[0].date, to: points.last!.date, in: box.size, edge: 6)
                 Path { $0.addLines(places) }.stroke(Color.trend, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 ForEach(places.indices, id: \.self) { at in
                     Circle().fill(Color.trend).frame(width: 8, height: 8)
@@ -922,16 +943,6 @@ private struct LineChart: View {
         }
         .font(.caption).foregroundStyle(.secondary)
         .accessibilityElement(children: .combine)
-    }
-
-    private func places(in size: CGSize) -> [CGPoint] {
-        guard let first = points.first?.date.noon, let last = points.last?.date.noon,
-              let low = points.map(\.value).min(), let high = points.map(\.value).max() else { return [] }
-        let edge = 6.0, span = last.timeIntervalSince(first)
-        return points.map { point in
-            CGPoint(x: edge + (span > 0 ? point.date.noon.timeIntervalSince(first) / span * (size.width - 2 * edge) : 0),
-                    y: high > low ? edge + (high - point.value) / (high - low) * (size.height - 2 * edge) : size.height / 2)
-        }
     }
 }
 

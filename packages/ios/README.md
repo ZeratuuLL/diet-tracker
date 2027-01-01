@@ -131,7 +131,9 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Below the ring stands how much of the budget is eaten, as "59% of 2199 kcal", and what is left or
   over. The budget includes the day's exercise. Only when there was some, dots below the figure mark
   it, and a tap shows the sum, such as "1800 + 399 exercise".
-- Beside the weight stands how it changed since the last earlier day with one; a tap shows that day.
+- Below the weight stands how it changed since the last earlier day with one; a tap shows that day. The
+  line under it is the server's `weight_trend`: the weigh-ins of the 14 days up to the day shown, which is
+  at its right end. It has the color of quiet text, because the app does not judge a weight.
 - Daily targets is folded until it is tapped, and shows "50% of 130 g" for each target; open, also what
   was eaten and what is left or over. The app remembers the choice on the phone.
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
