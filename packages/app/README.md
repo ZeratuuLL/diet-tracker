@@ -60,9 +60,10 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   shows is in its label. Food and exercise are listed in the order of their times,
   without the times.
 - A food or exercise in the lists is the icon of its type and the words in `beside`. Hovering,
-  focusing or tapping shows `detail` over the row above, for one row at a time. Pressing the row
-  again or Escape closes it, even under the pointer.
-- The page has no list of types: `title`, `icon`, `beside` and `detail` come from the server. `icon`
+  focusing or tapping shows `more`, the type and what else is known, over the row above, for one row
+  at a time. Pressing the row again or Escape closes it, even under the pointer.
+- The page has no list of types: `title`, `icon`, `beside`, `more` and `detail` come from the server.
+  What is read aloud is put together here from `title`, `detail` and the figure. `icon`
   is the id of a drawing in `icons.svg`, which the page reads once and the iPhone app copies. To
   swap a drawing, change it there; look at it at 18 px on a plain and on a sharp screen. All have
   the color of the text around them. An icon that the file does not have is left out.
@@ -77,12 +78,19 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - Daily targets has one bar for each nutrient with a target, and the percentage "of" that target,
   which is never cut off. What is left or over is in the text for assistive technology. Nothing in
   the card can be pressed.
-- "Eaten and burned" draws the day step by step from `flow`: Base burn, every food and exercise in
-  the order of the day, each from where the one before it ended, then Net. Order and levels are the
-  server's, and no time is shown. Above it stands the net, when there is one. Pointing at a column,
-  focusing or tapping it shows its `detail` and figure under the plot, over the icons, so that every
-  bar and figure stays in view. No description in Day is cut off by the top of the page: it stands
-  lower there.
+- "Eaten and burned" draws the day step by step from `flow`: Base burn, then every food and exercise
+  in the order of the day, each from where the one before it ended. Order and levels are the
+  server's, and no time is shown. Above it stands the net, when there is one.
+- Net is no column. The last line leads to a short flat mark at the level where the day ended, with
+  "Net" and its figure at the right of it: 24 by 4 px, or 16 by 4 px and without the figure in a
+  chart under 600 px, where the figure in the title is near. Closer to the zero line than 0.8 of the
+  text's size, the words stand on the net's side of that line.
+- Pointing at a column, focusing or tapping it shows its `detail`, which says only what the chart
+  does not. Without one the column is no button. The description stands under the types, over the
+  button below, lets presses through and covers nothing of the chart. When that is below the
+  window's edge, tapping or keyboard focus scrolls just far enough; pointing leaves the page as it
+  is. It has at most two lines; the lists have the whole name.
+- No description in Day is cut off by the top of the page: it stands lower there.
 - Under a column stand the icon and the `title` of its type on one line, which is never cut. The
   least width and the size of this text are made for the longest title, now "Swimming": measure a
   longer one.
@@ -90,7 +98,7 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   sideways, and a half column that fades into the card shows that there is more. A change of day
   starts at the left again; the same day read again stays where it was. The width grows with the
   size of the text.
-- The chart's colors (`--gain`, `--loss`, `--outcome`) are kept apart from those of the nutrients
+- The chart's colors (`--gain`, `--loss`) are kept apart from those of the nutrients
   and the levels, and the iPhone app uses the same. On a white card, `--loss` is only 2.2 to 1,
   under the usual 3 to 1, on purpose: every warm color dark enough for 3 to 1 and still unlike the
   levels looked brown. Each bar has its signed figure and its type, so none depends on its color.

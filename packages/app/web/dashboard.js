@@ -299,44 +299,57 @@ window.Dashboard = (() => {
   // No new line begins with the dot between two parts.
   const tied = (detail) => detail.replaceAll(' \u00b7 ', '\u00a0\u00b7 ');
 
-  // The day step by step: each food and exercise from where the one before it ended, between the
-  // base burn and the net. `flow` has the steps in their order with their levels; what is worked
-  // out here is only where they are drawn. Each column is a button over its bar and its type, and
-  // the lines are one drawing behind all of them. Too many columns for the card scroll sideways.
+  // The day step by step: the base burn, then each food and exercise from where the one before it
+  // ended. `flow` has the steps in their order with their levels; what is worked out here is only
+  // where they are drawn. Each column is a button over its bar and its type, and the lines are one
+  // drawing behind all of them. Too many columns for the card scroll sideways. The net is no step:
+  // it is a mark at the level where the day ended, with its words beside it.
   function flowChart({ low, high, steps }) {
     if (!steps.length) return null;
-    const columns = steps.map((step) => {
+    const columns = steps.filter(({ kind }) => kind !== 'net').map((step) => {
       const { kind, kcal, title, icon, detail } = step;
       const bar = kcal !== 0 && svg('rect', { class: `bar ${kind}`, rx: 3 });
       const value = svg('text', { x: '50%' }, sign(kcal));
       const plot = svg('svg', { class: 'step-plot', 'aria-hidden': 'true' }, bar, value);
-      return { ...step, bar, value, plot, button: describing(
-        { class: 'step-column', testid: 'dash-step', 'data-kind': kind, 'aria-label': `${detail}, ${sign(kcal)} kcal` },
-        plot, el('span', { class: 'step-type' }, typeIcon(icon), el('span', {}, title)),
-        el('span', { class: 'description' }, `${tied(detail)}\u00a0\u00b7 ${sign(kcal)}\u00a0kcal`)) };
+      const props = { class: 'step-column', testid: 'dash-step', 'data-kind': kind,
+        'aria-label': `${title}, ${detail && `${detail}, `}${sign(kcal)} kcal` };
+      const shown = [plot, el('span', { class: 'step-type' }, typeIcon(icon), el('span', {}, title))];
+      return { ...step, bar, value, plot, button: detail
+        ? describing(props, shown, el('span', { class: 'description' }, el('span', {}, tied(detail))))
+        : el('div', { ...props, role: 'img' }, shown) };
     });
+    const net = steps.find(({ kind }) => kind === 'net');
+    const mark = svg('rect', { rx: 2 });
+    const word = svg('text', {});
+    const end = net && svg('svg', { class: 'flow-end', role: 'img', 'aria-label': `Net, ${sign(net.kcal)} kcal`, testid: 'dash-flow-end' }, mark, word);
     const lines = svg('svg', { class: 'flow-lines', 'aria-hidden': 'true' });
-    const track = el('div', { class: 'flow-track' }, lines, el('div', { class: 'steps' }, columns.map(({ button }) => button)));
+    const track = el('div', { class: 'flow-track' }, lines,
+      el('div', { class: 'steps' }, columns.map(({ button }) => button), end));
     const scroller = el('div', { class: 'flow', role: 'group', 'aria-label': 'The day step by step', testid: 'dash-flow' }, track);
     const root = el('div', { class: 'flow-frame' }, scroller);
 
-    // The description stands under the plot, over the types, as near its column as the card allows,
-    // so that every bar and figure stays in view. A column that is tapped or reached with the
-    // keyboard is brought into view first, because scrolling closes the description; one that is
-    // only pointed at stays under the pointer.
+    // The description stands under the types, as near the middle of its column as the card allows,
+    // so that it covers nothing of the chart. A column that is tapped or reached with the keyboard
+    // is brought into view sideways first, because scrolling closes the description, and then the
+    // page moves as far as the description needs. One that is only pointed at stays under the pointer.
     let opened = 0;
     const place = ({ currentTarget: button, type, pointerType }) => {
       if (told !== button) return;
+      const box = (node) => node.getBoundingClientRect();
+      const frame = box(root);
       const bring = type === 'focus' ? button.matches(':focus-visible') : pointerType === 'touch';
-      if (bring) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (bring) {
+        const { left, right } = box(button);
+        scroller.scrollLeft += Math.min(left - frame.left - 28, 0) || Math.max(right - frame.right + 28, 0);
+      }
       opened = scroller.scrollLeft;
       const words = button.querySelector('.description');
-      const [frame, column] = [root, button].map((node) => node.getBoundingClientRect());
+      const column = box(button);
       const left = column.left + column.width / 2 - frame.left - words.offsetWidth / 2;
       words.style.left = `${Math.max(0, Math.min(left, frame.width - words.offsetWidth))}px`;
-      words.style.top = `${button.querySelector('.step-type').getBoundingClientRect().top - frame.top}px`;
-      const below = words.getBoundingClientRect().bottom - page.body.getBoundingClientRect().bottom;
-      if (bring && below > 0) page.body.scrollTop += below + 4;
+      words.style.top = `${box(button.querySelector('.step-type')).bottom + 4 - frame.top}px`;
+      const below = box(words).bottom + 4 - box(page.body).bottom;
+      if (bring && below > 0) page.body.scrollTop += below;
       keepInView();
     };
     for (const { button } of columns) {
@@ -355,33 +368,55 @@ window.Dashboard = (() => {
       const text = parseFloat(getComputedStyle(columns[0].value).fontSize);
       const least = 64 * text / 12;  // as wide as enlarged text needs
       const room = 1.5 * text;       // for a value over the highest bar
-      const height = width >= 600 ? 120 : 96;
+      const wide = width >= 600;
+      const height = wide ? 120 : 96;
       const count = columns.length;
-      const fits = count * least <= width;
+      // The mark and its words after the last column and a connector as long as the others. The
+      // figure is left out where the same one in the card's title is near.
+      word.textContent = !net ? '' : wide ? `Net ${sign(net.kcal)}` : 'Net';
+      const long = wide ? 24 : 16;
+      const gap = 6;
+      const after = net ? long + gap + Math.ceil(word.getComputedTextLength()) + 4 : 0;
+      const all = count + (net ? 0.19 : 0);
+      const fits = all * least + after <= width;
       // A half column at the edge says that there is more.
       const shown = Math.floor(width / least - 0.5);
-      const share = fits ? Math.min(width / count, Math.max(least, 130)) : shown ? width / (shown + 0.5) : least;
+      const share = fits ? Math.min((width - after) / all, Math.max(least, 130)) : shown ? width / (shown + 0.5) : least;
       const thick = Math.round(Math.min(share * 0.62, 72));
-      const aside = Math.max(0, (width - count * share) / 2);
+      const whole = all * share + after;
+      const aside = Math.max(0, (width - whole) / 2);
       const y = (level) => room + Math.round(high === low ? height / 2 : height * (high - level) / (high - low));
       const on = (level) => y(level) - 0.5;  // a line of one whole pixel
       const edge = (index, side) => share * (index + 0.5) + side * thick / 2;
+      const start = Math.round(all * share);
 
-      track.style.width = `${count * share}px`;
+      track.style.width = `${whole}px`;
       if (fits) scroller.removeAttribute('tabindex');
       else scroller.tabIndex = 0;
-      for (const { bar, value, plot, from, to } of columns) {
+      for (const { bar, value, plot, button, from, to } of columns) {
         const size = Math.max(Math.abs(y(from) - y(to)), 2);
         const top = to > from ? y(from) - size : y(from);
+        button.style.width = `${share}px`;
         plot.setAttribute('height', room + height);
         if (bar) make(bar, { x: (share - thick) / 2, y: top, width: thick, height: size }, []);
         value.setAttribute('y', (bar ? top : y(to)) - 5);
       }
+      if (net) {
+        const level = on(net.to);
+        // Beside the mark, and off the zero line when that is too near: on the net's side of it.
+        const free = 0.8 * text;
+        const middle = Math.abs(level - on(0)) >= free ? level : on(0) + (net.to < 0 ? free : -free);
+        make(end, { width: whole - count * share, height: room + height }, []);
+        make(mark, { x: start - count * share, y: y(net.to) - 2, width: long, height: 4 }, []);
+        make(word, { x: start - count * share + long + gap, y: middle + 0.36 * text }, []);
+      }
+      const connector = (x1, x2, level) => svg('line', { class: 'connector', x1, x2, y1: on(level), y2: on(level) });
+      const from = (index) => edge(index, columns[index].bar ? 1 : -1);
       lines.setAttribute('height', room + height);
       lines.replaceChildren(
-        svg('line', { class: 'zero', x1: -aside, x2: count * share + aside, y1: on(0), y2: on(0) }),
-        ...columns.slice(1).map((_, index) => svg('line', { class: 'connector', y1: on(columns[index].to), y2: on(columns[index].to),
-          x1: edge(index, columns[index].bar ? 1 : -1), x2: edge(index + 1, -1) })));
+        svg('line', { class: 'zero', x1: -aside, x2: whole + aside, y1: on(0), y2: on(0) }),
+        ...columns.slice(1).map((_, index) => connector(from(index), edge(index + 1, -1), columns[index].to)),
+        ...(net ? [connector(from(count - 1), start, net.to)] : []));
       edges();
     };
     resizes.observe(root);
@@ -523,14 +558,14 @@ window.Dashboard = (() => {
 
   // ---------- the four views ----------
 
-  // The icon of a record's type and the words the server gives to stand beside it; its type and all
-  // that is known of it show on hover, focus or tap. `under` gives the line below.
+  // The icon of a record's type and the words the server gives to stand beside it. Its type and what
+  // else is known of it, `more`, show on hover, focus or tap. `under` gives the line below.
   const entries = (title, testid, records, under = () => null) => records.length > 0 && el('section', { testid },
     el('h4', {}, title), el('ul', { class: 'entries' }, records.map((record) =>
       el('li', { class: 'entry', 'data-id': record.id },
-        describing({ class: 'entry-type', 'data-type': record.type, 'aria-label': record.detail },
+        describing({ class: 'entry-type', 'data-type': record.type, 'aria-label': [record.title, record.detail].filter(Boolean).join(', ') },
           typeIcon(record.icon), el('span', { class: 'entry-name' }, record.beside),
-          el('span', { class: 'description' }, tied(record.detail))),
+          el('span', { class: 'description' }, tied(record.more))),
         amount(record.kcal, 'kcal'), under(record)))));
 
   const nutrients = (food) => el('span', { class: 'entry-details' }, NUTRIENTS.map(({ key, label, unit, name }) =>

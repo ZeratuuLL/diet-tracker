@@ -15,7 +15,6 @@
   --level-red: #dc4a41;
   --gain: #27989a;
   --loss: #ea9891;  /* under 3 to 1 on purpose, see the README */
-  --outcome: #7f8595;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -32,7 +31,6 @@
     --level-red: #e85f55;
     --gain: #28a09e;
     --loss: #e8a3a0;
-    --outcome: #9da1ae;
   }
 }
 
@@ -557,7 +555,7 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
 .flow-lines .connector { stroke-dasharray: 2 2; }
 
 .step-column {
-  flex: 1 1 0;
+  flex: none;
   min-width: 0;
   padding: 0;
   font-size: 12px;
@@ -566,16 +564,20 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
   border: 0;
   border-radius: 8px;
   outline-offset: -3px;
-  cursor: help;
 }
+
+button.step-column { cursor: help; }
 
 .step-plot { display: block; width: 100%; overflow: visible; }
 
+.flow-end { flex: none; display: block; font-size: 12px; overflow: visible; }
+
+.flow-end rect { fill: var(--text); }
+
 /* The card's color behind the digits keeps the lines out of them. */
-.step-plot text {
+.step-plot text, .flow-end text {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  text-anchor: middle;
   fill: var(--text);
   stroke: var(--surface);
   stroke-width: 5px;
@@ -583,18 +585,19 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
   paint-order: stroke;
 }
 
-[data-kind="net"] text { font-weight: 650; }
+.step-plot text { text-anchor: middle; }
+
+.flow-end text { font-weight: 650; }
 
 .bar { transition: opacity 0.12s; }
 
 .bar.food { fill: var(--gain); }
 .bar.exercise, .bar.base { fill: var(--loss); }
-.bar.net { fill: var(--outcome); }
 
 .steps:has(.open) .step-column:not(.open) .bar { opacity: 0.35; }
 
-/* As high without an icon as with one, so that the words stand on one line. In em, like the least
-   width of a column, which is made for the longest word. */
+/* As high without an icon as with one. In em, like the least width of a column, which is made for
+   the longest word. */
 .step-type {
   display: flex;
   flex-direction: column;
@@ -609,8 +612,20 @@ button.donut-budget > .amount { text-decoration: underline dotted; text-underlin
 
 .type-icon { flex: none; width: 1.5em; height: 1.5em; fill: currentColor; }
 
-/* One line of it is as high as the types that it covers. */
-.step-column .description { padding: 8px 10px; font-size: 13px; line-height: 18px; text-align: center; }
+.step-column .description {
+  max-width: min(100%, 360px);
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+}
+
+.step-column .description > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 
 /* The whole width of the card, down to its edge while the lists are closed. */
 .fold {
