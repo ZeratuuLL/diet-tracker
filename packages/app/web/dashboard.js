@@ -1066,9 +1066,9 @@ window.Dashboard = (() => {
         over('1.65em');
         return node;
       }
-      // In the middle of its line, or beyond it where the zero is too near.
+      // In the middle of its line, or beyond it and the "0" where the zero is too near.
       const far = `var(--plot) * ${(at(value) - zero) / 100}`;
-      const shift = `clamp(0px, (2.3em - ${far}) * 1000, 1.65em)`;
+      const shift = `clamp(0px, (2.3em - ${far}) * 1000, 2.2em)`;
       node.style.setProperty('--shift', shift);
       over(`${far} + ${shift} + 1.65em`);
       return node;
