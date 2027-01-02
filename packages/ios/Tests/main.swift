@@ -507,6 +507,8 @@ check(try beside(chart("positive", -700, 300, zero, sides: #""up": "surplus", "d
       && beside(chart("negative", -700, 300, #"{"value": 0, "label": "0", "goal": true}"#, sides: #""up": "deficit", "down": "surplus""#)) == ["deficit 79", "goal 92", "0 105", "surplus 118"],
       "both sides at zero without a goal, and around one of 0")
 check(try beside(chart("negative", -900, 100, zero + #", {"value": -100, "label": "100", "side": "deficit", "goal": true}"#)) == ["goal 87", "100 100", "deficit 113", "0 135"], "a goal near zero stands beyond its line")
+check(try beside(chart("positive", -900, 100, zero + #", {"value": 1, "label": "1", "side": "surplus", "goal": true}"#, sides: #""up": null, "down": "deficit""#)) == ["goal -25", "1 -12", "surplus 1", "0 15", "deficit 28"],
+      "and clear of the zero when its line is almost there")
 let atTop = try chart("negative", -400, 100), words = [Mark(words: ["goal", "400", "deficit"], value: -400, shift: 0), Mark(words: ["surplus"], value: 0, shift: 13)]
 let free = atTop.inset(words, height: 178, word: 13, over: 4, under: 6)
 check(free.top == 15.5 && free.bottom == 0 && atTop.inset([], height: 178, word: 13, over: 4, under: 6) == (0, 0), "a drawing begins lower for words at its edge")

@@ -73,7 +73,8 @@ extension Upright {
         ticks.map { tick in
             let words = tick.words
             let half = Double(words.count) * word / 2, away = (place(tick.value) - place(0)) * height
-            let shift = tick.value == 0 ? word / 2 - half : abs(away) < half + word / 2 + 4 ? (half + 1) * (away > 0 ? 1 : -1) : 0
+            let beyond = half + 1 + max(word / 2 - abs(away), 0)  // off the line, and off the zero's label where that reaches over it
+            let shift = tick.value == 0 ? word / 2 - half : abs(away) < half + word / 2 + 4 ? beyond * (away > 0 ? 1 : -1) : 0
             return Mark(words: words, value: tick.value, shift: shift)
         }
     }
