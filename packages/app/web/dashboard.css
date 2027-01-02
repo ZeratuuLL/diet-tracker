@@ -1099,13 +1099,22 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 /* The net goes both ways from its own zero line. */
 [data-shows="net"] .week-plot { border-color: transparent; }
 
+[data-shows="net"] { --room: 0px; }
+
 /* The words of the scale can stand higher than the chart. */
-[data-shows="net"] .week-chart { --nets: 0px; --top: max(var(--over), var(--name) - var(--nets)); }
+[data-shows="net"] .week-chart { --top: max(var(--over), var(--name) - var(--room)); }
 
-/* In a week the nets stand over it, at the same place as in Breakdown. */
-[data-shows="net"] .week-chart:not(.thin) { --nets: 22px; }
+[data-shows="net"] .week-back { top: calc(var(--top) + var(--room)); }
 
-[data-shows="net"] .week-chart:not(.thin) .week-back { top: calc(var(--top) + var(--nets)); }
+/* In a week each bar has its figure at its end, with room for it over the highest and under the lowest.
+   The chart is as much lower as it needs to end where Breakdown does. */
+[data-shows="net"]:not(:has(.thin)) { --room: max(16px, 1.4em); --plot: max(100px, var(--full) + var(--nets) - 2 * var(--room)); }
+
+[data-shows="net"] .week-plot { margin: var(--room) 0; }
+
+/* Where the goal's line would cross a figure, the figure stands just beyond the line: cut by the figure, the
+   line looks like a minus in front of it. */
+.week-value { --beyond: 99em; --high: calc(1.1em + 4px); position: absolute; left: 50%; margin: calc(3px + clamp(0px, (var(--high) - var(--beyond)) * 1000, var(--beyond))) 0; line-height: 1.1; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; transform: translateX(-50%); }
 
 .week-tick > span { display: block; line-height: 1.1em; text-align: right; }
 
@@ -1131,7 +1140,7 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 .week-rise { position: absolute; left: -1px; width: 2px; background: var(--goal); }
 
 /* The day that is pointed at or selected. */
-.week-column:is(.open, .picked) .week-plot, .week-aim.open .week-plot { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.week-column:is(.open, .picked) .week-plot, .week-aim.open { background: color-mix(in srgb, var(--text) 14%, transparent); }
 
 /* The part that is pointed at stands out, and the unfinished day is lighter. */
 .week-fill { transition: opacity 0.12s; }
@@ -1151,7 +1160,7 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 
 /* ---------- the week's calories ---------- */
 
-.week-card[data-testid="dash-week-calories"] { --plot: 180px; display: block; }
+.week-card[data-testid="dash-week-calories"] { --full: 180px; --plot: var(--full); --nets: 22px; display: block; }
 
 /* Three charts need more height than one, which takes the same. */
 .week-card[data-testid="dash-week-calories"]:has(.thin) { --air: 14px; --plot: 208px; }
@@ -1229,8 +1238,10 @@ div.week-column .week-plot:has(.week-stack) {
 
 .week-none { position: absolute; bottom: 4px; left: 50%; width: min-content; line-height: 1.15; text-align: center; transform: translateX(-50%); }
 
-/* The goal's line does not go through the words. */
-[data-shows="net"] .week-aim:not(.open) .week-none { z-index: 1; background: var(--surface); }
+/* The goal's line does not go through words and figures. */
+[data-shows="net"] :is(.week-none, .week-value) { z-index: 1; background: var(--surface); }
+
+.week-aim.open :is(.week-none, .week-value) { background: color-mix(in srgb, var(--text) 14%, var(--surface)); }
 
 /* Beside the burned bar of the same day there is only room upright. */
 .week-over .week-none { width: auto; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
@@ -1413,7 +1424,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .week-weight > .change { padding: 0 10px; }
 
-  .week-net { letter-spacing: -0.03em; }
+  .week-net, .week-value { letter-spacing: -0.03em; }
 
   .week-card .description:not(.under) { top: auto; bottom: calc(100% + 1px + var(--goals)); }
 
@@ -1474,7 +1485,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .week-card[data-testid="dash-week-line"]:has(.thin) { --over: 8px; }
 
-  .week-card[data-testid="dash-week-calories"] { --plot: 150px; display: block; }
+  .week-card[data-testid="dash-week-calories"] { --full: 150px; display: block; }
 
   .week-card[data-testid="dash-week-calories"]:has(.thin) { --plot: 178px; }
 
@@ -1487,7 +1498,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
 /* The narrowest phones: a net of four digits in its column. */
 @container (max-width: 310px) {
-  .week-net { font-size: 10px; }
+  .week-net, .week-value { font-size: 10px; }
 
   .week-half:first-child { padding-right: 10px; }
 
@@ -1520,7 +1531,11 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .week-net { height: 3.2em; font-size: inherit; }
 
-  [data-shows="net"] .week-chart:not(.thin) { --nets: calc(3.2em + 4px); }
+  .week-card[data-testid="dash-week-calories"] { --nets: calc(3.2em + 4px); }
+
+  [data-shows="net"]:not(:has(.thin)) { --room: calc(2.6em + 6px); }
+
+  .week-value { --high: 0px; font-size: inherit; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
 
   .week-none { width: auto; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
 

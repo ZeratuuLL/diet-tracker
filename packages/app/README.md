@@ -149,7 +149,7 @@ takes no room without one.
   server's `level`: `levelColor` goes from 0 for red over orange and yellow to 1 for green, mixing the
   `--level-…` colors between those in OKLCH. Without a `level` the color is gray. Never work out a
   color from a percentage here. In Day the percentage always stands beside it. In Week the number of
-  a day's net stands above its bar. A nutrient's amount and percentage in Week, and every figure of a day in
+  a day's net stands at the end of its bar. A nutrient's amount and percentage in Week, and every figure of a day in
   Month, show on hover, tap or focus, and are in the text for assistive technology.
 - The bar with the views and the dates is arranged by the width of the dashboard, not of the window,
   because the chat list takes some of it (`@container dash`, in em for enlarged text). The name
@@ -193,6 +193,12 @@ color, the ends of a scale and every sentence come with the answer.
   the other, stands beside the line, or beyond it where it would touch the "0" (`--shift`); with a goal of
   0 "goal" stands over the "0". A side that no goal names stands next to the "0" (`sides`) and can go on
   below the chart. Over its top the chart leaves room for these words (`--name`). A bar that is `cut` ends jagged at the edge.
+- In Week's Net each finished day has its number right at the end of its bar, over one that goes up and
+  under one that goes down (`figureAt`). One that the goal's line would cross stands just beyond the line:
+  a line cut by a figure looks like a minus before it. Only enlarged text, which is upright, stays at its
+  bar and covers the line. Over and under the chart is room for one (`--room`), and the chart is as much lower
+  (`--plot` from `--full`), so that both views end at the same place. In Breakdown the numbers have a row
+  of their own.
 - When a goal changes in the range, the answer's `goals` say which held when: the caption stands under the
   headline of Net and the head of a nutrient, on a wide page over the chart, and an upright line in the
   chart before each day that begins with another goal (`goalWords`, `goalStarts`). The caption stays while

@@ -1088,6 +1088,18 @@ window.Dashboard = (() => {
     return bar;
   }
 
+  // The figure of a bar, next to its end, and how far beyond that end the goal's line lies, if it does.
+  function figureAt(bar, figure, goal) {
+    const node = el('span', { class: 'week-value' }, figure);
+    const down = bar.matches('.down');
+    const side = down ? 'top' : 'bottom';
+    const end = parseFloat(bar.style[side]) + parseFloat(bar.style.height);
+    const beyond = (down ? 100 - goal : goal) - end;
+    node.style[side] = `${end}%`;
+    if (beyond > 0) node.style.setProperty('--beyond', `calc(var(--plot) * ${beyond / 100})`);
+    return node;
+  }
+
   // Each day's net from a real zero line, with the goal as a line and its sign upward. Gives the marks
   // of a day, in a short range with words where it has no bar, the scale behind them, and the height of
   // the goal's name over the chart.
@@ -1134,13 +1146,14 @@ window.Dashboard = (() => {
     return {
       back, name,
       marks: (index) => {
-        const { value, goal, level } = days[index];
+        const { value, figure, goal, level } = days[index];
         const { state } = all[index];
         const marks = [placed(el('span', { class: 'week-zero' }), zero)];
         if (state === 'counted' && value !== null) {
           const bar = barOf(value, net);
           bar.style.background = levelColor(level);
           marks.push(bar);
+          if (!isLong(all)) marks.push(figureAt(bar, numberOf(figure), goal === null ? NaN : at(goal)));
         } else if (state !== 'future' && !isLong(all)) marks.push(placed(instead(all[index]), zero));
         if (goal !== null) {
           marks.push(placed(el('span', { class: 'week-goal' }), at(goal)));
@@ -1183,9 +1196,8 @@ window.Dashboard = (() => {
       const words = (index) => net.days[index].detail;
       const view = lay('net', lead, all.map((day, index) => {
         if (thin) return thinColumn(day, marks(index));
-        const { value, figure, detail } = net.days[index];
-        const shown = [el('span', { class: 'week-net' }, day.state === 'counted' && value !== null && numberOf(figure)),
-          el('span', { class: 'week-plot' }, marks(index))];
+        const { detail } = net.days[index];
+        const shown = el('span', { class: 'week-plot' }, marks(index));
         return column(day, day.state === 'future' ? shown : describing({ class: 'week-aim',
           'aria-label': `${weekday(day.date, 'long')}, ${detail}` }, shown, el('span', { class: 'description' }, detail)));
       }), back, words, undefined, net.goals);
