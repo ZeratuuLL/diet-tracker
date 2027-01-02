@@ -384,6 +384,11 @@ class Targets(Tools):
                           fat_g=60)["targets"]
         self.assertEqual({name: entries[0]["rule"] for name, entries in saved.items() if entries},
                          {"net_kcal": "ge", "protein_g": "eq", "fat_g": "le", "carbs_g": "ge"})
+        self.assertEqual(self.data("set_targets", date=DAY, net_kcal=-400, protein_g=130, fat_g=None, carbs_g=180, carbs_g_rule="eq")["saved"], {
+            "date": DAY, "text": ["Net: at most −400 kcal a day.", "Protein: at least 130 g a day.", "Fat: no target.",
+                                  "Carbs: exactly 180 g a day, met within 18 g."]})
+        self.assertEqual(self.data("set_targets", date=DAY, net_kcal=300, fiber_g=25.5, fiber_g_rule="eq")["saved"]["text"],
+                         ["Net: at least +300 kcal a day.", "Fiber: exactly 25.5 g a day, met within 2.55 g."])
         self.data("set_resting_burn", kcal=1740, date=DAY)
         self.assertEqual(self.data("set_targets", eat_kcal=1740, net_kcal_rule="ge", date=DAY)["targets"]["net_kcal"],
                          [{"date": DAY, "value": 0, "rule": "ge"}])
@@ -410,6 +415,7 @@ class Targets(Tools):
                 ("2026-03-12", 2030, 300, "2030 kcal to eat a day is a net target of +300 kcal with the base burn of 1730 kcal.")):
             with self.subTest(day):
                 answer = self.data("set_targets", eat_kcal=eat, date=day)
+                self.assertEqual(answer["saved"]["text"], [f"Net: at {'least +300' if net == 300 else f'most −{-net}'} kcal a day."])
                 self.assertEqual(answer["converted"], {"eat_kcal": eat, "resting": eat - net, "net_kcal": net,
                                                        "text": f"{text} Exercise adds to what can be eaten."})
                 self.assertEqual(answer["targets"]["net_kcal"][-1], {"date": day, "value": net, "rule": "ge" if net == 300 else "le"})

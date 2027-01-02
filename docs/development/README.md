@@ -19,14 +19,18 @@ that does, and reaches the service through its tool registry, its instructions a
 
 ## Constraints
 
-1. **It only tracks.** A person may state a daily budget for calories and daily targets for protein,
-   fat, carbs and fiber, and a day is shown against them. The app never suggests a number, derives
-   one from another, checks them against each other or judges a day in words. A color does say how
-   good a day's amount is against its number, from red to green: protein and fiber by how much of the
-   target is reached, fat and carbs by how much of it is left, calories by the net against the expected
-   net. The server's `level` is the only source of these colors. That is intended. The colors of
-   the day's chart only tell what adds from what takes away, and net has one neutral color whatever its
-   sign. A person may also state their base burn, for the total burned and net of a day. It is never estimated from a weight, a scan or their basics, and net is
+1. **It only tracks.** A person may state daily targets for net calories, protein, fat, carbs and
+   fiber, each at most, at least or exactly a number, and a day is shown against them. The net target
+   is the only one saved for calories: the calories to eat on a day follow from it, the base burn and
+   exercise, and calories to eat that a person states become a net target with the base burn they
+   gave. Otherwise the app never derives a number from another. It never suggests one, checks them
+   against each other or judges a day in words, except that it says whether a target was met. A color
+   does say how good an amount is against its target, from red to green. That is intended.
+   `calc.compare` in `packages/diet` alone decides both, from the value, the target and its rule; the
+   server's `met` and `level` are their only source. The colors of the day's chart only tell what adds
+   from what takes away, and net has one neutral color there whatever its sign. A person may also state
+   their base burn, for the total burned and net of a day. It is never estimated from a weight, a scan
+   or their basics, and net is
    not called a deficit or a surplus. No other goals, no plans, recommendations or coaching, and no
    questions about a person's basics, in the app or in what the assistant is told. Food photos,
    barcode scanning, Apple Health and scan files are out of scope.
@@ -60,6 +64,7 @@ bin/setup-check [--home <folder>] [--port <port>]
 DIET_TRACKER_HOME=<folder> bin/diet serve [--port <port>] [--allow-host <device>.<tailnet>.ts.net]
 DIET_TRACKER_HOME=<folder> bin/diet records [--date YYYY-MM-DD]
 DIET_TRACKER_HOME=<folder> bin/diet convert [--list | --types <file>]
+DIET_TRACKER_HOME=<folder> bin/diet name "Test user"
 uv run --frozen python -m unittest discover -s packages/agent/tests
 uv run --frozen python -m unittest discover -s packages/diet/tests
 packages/ios/test.sh

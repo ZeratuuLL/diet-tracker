@@ -157,12 +157,15 @@ DEFINITIONS: list[dict] = [
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_burned is exercise "
-          "alone), energy: the base burn in force and since when, exercise, burned (the total of both) and net "
-          "(calories eaten minus that total), calories: what the calorie budget, or without one or past it the "
-          "calories eaten, is made up of (other is what the grams of protein, fat and carbs do not explain, such as alcohol, "
-          "left is unused), the saved day summary if there is one and, in targets, what was eaten of that day's calorie budget, which exercise adds to, "
-          "and of each target, with the percentage and what is left or over. target_starts gives the start day of the "
-          "entry in force for each of the five, also when it says none, and null where there is no entry.",
+          "alone), energy: the base burn in force and since when, exercise, burned (the total of both), net "
+          "(calories eaten minus that total), the target for it with its rule, and net_met, whether the net keeps it, calories: "
+          "what the calories of the kcal row, or without it or past it the calories eaten, are made up of (other is what the "
+          "grams of protein, fat and carbs do not explain, such as alcohol, left is unused), the saved day summary if there is "
+          "one and, in targets, what was eaten of each nutrient's target and, as kcal, of the calories to eat that day: target "
+          "is base burn plus net target, extra the exercise and budget both together. Each has the percentage, what is left "
+          "or over, its rule (le at most, ge at least, eq exactly) and met, null without a food record; that of kcal is the net's. "
+          "There is no kcal without a base burn or a net target, or when they leave nothing to eat. target_starts gives the "
+          "start day of the entry in force for each of the five targets, also when it says none, and null where there is no entry.",
           _DAY, read_only=True),
     _tool("get_range", "Range of days",
           "One range of days as the Week view shows it. kind week: a calendar week, Monday to Sunday. last7: the 7 days "
@@ -170,8 +173,9 @@ DEFINITIONS: list[dict] = [
           "the finished days that have one, the weight and its change, the calories eaten, protein, fat, carbs and fiber, the "
           "calories of each type of food with its share, and each type of exercise with how many, its amounts and its "
           "calories. In calories and in each tracker, average is per counted day and days has each day's own figures with "
-          "its words, for a tracker also the target that held that day as goal. Today is not counted in a sum or an average; "
-          "partial says which days are.",
+          "its words, in the order of the days of the answer. The days of a tracker and of net in calories also have that day's "
+          "goal and rule (le at most, ge at least, eq exactly) and met, null for a day that is not compared; headline says how many met the net "
+          "target. Today is not counted in a sum, an average or a headline; partial says which days are.",
           {"kind": {"type": "string", "enum": list(dates.RANGES), "description": "Which kind of range."},
            "date": {"type": "string", "description": "Any day of the range, YYYY-MM-DD. Not together with ago."},
            "ago": {"type": "integer", "minimum": 0,
@@ -215,8 +219,9 @@ DEFINITIONS: list[dict] = [
     _tool("set_targets", "Set targets",
           "Set, change or end the person's own daily targets for net calories, protein, fat, carbs and fiber from a start "
           "day on, only as they asked. The day can be in the past: each holds until its own next "
-          "later entry, and its entry of the same day is replaced. One call has one start day. Returns every entry "
-          "of each of the five, by date, and with eat_kcal what it was converted to, with the text to say.",
+          "later entry, and its entry of the same day is replaced. One call has one start day. Returns in saved what holds "
+          "from that day on, in the words to say, every entry of each of the five, by date, and with eat_kcal what it was "
+          "converted to, with the text to say.",
           {"net_kcal": _TARGETS["net_kcal"], "eat_kcal": _EAT, **_TARGETS, **_RULES, **_START_DAY}),
     _tool("delete_targets", "Delete target entry",
           "Delete entries of targets that were a mistake, by the day they start; the entry "
@@ -429,7 +434,9 @@ def _set_weight_unit(arguments: dict, records: Records, zone: str | None, turn: 
 
 def _set_targets(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     day = _day(arguments, zone)
-    answer = {"targets": records.set_targets(day, arguments)}
+    entries = records.set_targets(day, arguments)
+    names_ = [name for name in TARGETS if name in arguments or name == "net_kcal" and "eat_kcal" in arguments]
+    answer = {"saved": {"date": day, "text": views.targets_in_words(records.written, names_, day)}, "targets": entries}
     return {**answer, "converted": views.eaten_as_net(records.written, day)} if "eat_kcal" in arguments else answer
 
 

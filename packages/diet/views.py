@@ -14,6 +14,7 @@ MOST_RECORD_DAYS, MOST_RECORDS = 366, 100   # of ``records``
 _TRACKERS = {"protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"}
 _RANGE_TITLES = {"week": {"current": "This week", "last": "Last week"}, "last7": {"current": "Last 7 days"}}
 _SIGNS = {"le": "\u2264", "ge": "\u2265", "eq": "="}
+_IN_WORDS = {"le": "at most ", "ge": "at least ", "eq": "exactly "}
 _ONLY_DRAWN = ("level", "cut", "up", "low", "high", "ticks")
 
 
@@ -126,6 +127,18 @@ def eaten_as_net(document: dict, day: str) -> dict:
     return {"eat_kcal": resting + net, "resting": resting, "net_kcal": net,
             "text": f"{resting + net} kcal to eat a day is a net target of {_signed(net)} kcal with the base burn of {resting} kcal. "
                     "Exercise adds to what can be eaten."}
+
+
+def targets_in_words(document: dict, names: list[str], day: str) -> list[str]:
+    """What holds from ``day`` on for the targets that were just set for it, each in a sentence."""
+    said = []
+    for name in names:
+        title, unit = ("Net", "kcal") if name == "net_kcal" else (_TRACKERS[name], "g")
+        value, rule = (_target_on(document, name, day)[key] for key in ("value", "rule"))
+        number = _signed(value) if value is not None and name == "net_kcal" else value
+        margin = f", met within {calc.number(calc.margin(value))} {unit}" if rule == "eq" else ""
+        said.append(f"{title}: no target." if value is None else f"{title}: {_IN_WORDS[rule]}{number} {unit} a day{margin}.")
+    return said
 
 
 def target_starts(document: dict, day: str) -> dict[str, str | None]:

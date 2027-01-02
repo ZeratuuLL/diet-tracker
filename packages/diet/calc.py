@@ -65,20 +65,25 @@ def energy(sums: dict, resting: int | None, ate: bool) -> dict:
             "net": sums["kcal_eaten"] - burned if ate and burned is not None else None}
 
 
+def margin(target: int | float) -> Decimal:
+    """How far a value may be from a target to hit, a tenth of it."""
+    return abs(_exact(target)) / 10
+
+
 def compare(value: int | float, target: int | float, rule: str) -> dict:
     """A value against its target, which it must be at most (``le``), at least (``ge``) or exactly (``eq``). Nothing else
     knows good from bad.
 
     ``pct`` is its whole percent, None of a target of 0, ``met`` whether it keeps the rule, and ``level`` from 0, bad, to
     1, good, makes its color. A target that lies from 0 in the direction of its rule is reached step by step, and one in
-    the other direction is used up. One to hit is met within a tenth of it, and is as bad at twice itself as at 0."""
+    the other direction is used up. One to hit is met within its ``margin``, and is as bad at twice itself as at 0."""
     value, target = _exact(value), _exact(target)
     if not target:
         met = value <= 0 if rule == "le" else value >= 0
         return {"pct": None, "met": met, "level": int(met)}
     share = value / target
     if rule == "eq":
-        met, good = abs(value - target) * 10 <= abs(target), 1 - abs(share - 1)
+        met, good = abs(value - target) <= margin(target), 1 - abs(share - 1)
     elif (rule == "ge") == (target > 0):
         met, good = share >= 1, share
     else:
