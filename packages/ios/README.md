@@ -134,8 +134,8 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Below the weight stands how it changed since the last earlier day with one; a tap shows that day. The
   line under it is the server's `weight_trend`: the weigh-ins of the 14 days up to the day shown, which is
   at its right end. It has the color of quiet text, because the app does not judge a weight.
-- The switch "kg | lb" stands where weights are: in the Weight card of Day, Week and Month, and in Scans. Day and
-  Scans also have it without any weight. It is one setting, which the server keeps for every device; only this switch
+- The switch "kg | lb" stands where weights are: in the Weight card of Day, Week and Month, and in Scans, also without
+  any weight or any record. It is one setting, which the server keeps for every device; only this switch
   and a chat change it. What it marks is the `weight_unit` of the answer on screen, so never another unit than the
   figures have. Pressing it disables it, saves the unit and reads the view again, whatever became of the save. Below
   it stand the server's words when it refused, or "lb is not confirmed. Choose again." when no figures in lb came:

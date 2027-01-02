@@ -125,7 +125,10 @@ private struct DayPage: View {
     @Binding var selected: String?
 
     var body: some View {
-        if day.isEmpty && day.targets.isEmpty { NoRecords() } else {
+        if day.isEmpty && day.targets.isEmpty {
+            WeightCard(day: day, alone: true)  // for its switch
+            NoRecords()
+        } else {
             TopRow {
                 CaloriesCard(day: day, selected: $selected)
                 WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
@@ -156,7 +159,10 @@ private struct PeriodPage: View {
     let period: PeriodRecords
 
     var body: some View {
-        if period.isEmpty { NoRecords() } else {
+        if period.isEmpty {
+            weight  // for its switch
+            NoRecords()
+        } else {
             if let averages = period.averages {
                 Text("Average per day over \(period.daysWithRecords) \(period.daysWithRecords == 1 ? "day" : "days") with records")
                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
@@ -164,7 +170,7 @@ private struct PeriodPage: View {
                          exercise: figure(averages.kcalBurned, "kcal"))
                 Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG)
             } else { NoFoodOrExercise() }
-            if !period.weight.points.isEmpty { weight }
+            weight
             if period.averages != nil {
                 Card(title: "Each day", detail: "Calories in kcal, the rest in g") {
                     Rows(items: period.perDay.reversed().map(Item.init)) { DayRow(entry: $0.entry) }
@@ -183,11 +189,13 @@ private struct PeriodPage: View {
         return Card {
             UnitHead { Text("Weight").font(.headline).accessibilityAddTraits(.isHeader) }
             if let change = trend.change { Text("Change \(figure(change, unit))").font(.footnote).foregroundStyle(.secondary) }
-            LineChart(points: trend.points, unit: unit)
-            VStack(spacing: 6) {
-                ForEach(trend.points.reversed(), id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
+            if trend.points.isEmpty { Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary) } else {
+                LineChart(points: trend.points, unit: unit)
+                VStack(spacing: 6) {
+                    ForEach(trend.points.reversed(), id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
+                }
+                .font(.subheadline)
             }
-            .font(.subheadline)
         }
     }
 }
@@ -935,11 +943,12 @@ private struct LineOrStack<Name: View, Value: View>: View {
 /// The weight, how it changed and its last two weeks under the unit's switch; a tap shows since when it changed.
 private struct WeightCard: View {
     let day: DayRecords
+    var alone = false  // without the ring beside it
     @State private var showsSince = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let stacked = textSize.isAccessibilitySize
+        let stacked = alone || textSize.isAccessibilitySize
         Card(fills: true) {
             VStack(spacing: 10) {
                 UnitHead { Text("Weight").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true) }
