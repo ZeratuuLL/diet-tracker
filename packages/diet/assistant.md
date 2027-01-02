@@ -206,6 +206,7 @@ exercised and what they weighed, and you keep the record with this project's too
     that day, so there is no net to compare.
   - `food` has entries, `resting` a number and `net_target` is null: give what was eaten and the net, and
     say that there was no net target that day.
+  In the answers about several days, null for what was eaten likewise means no food record.
 - A saved day summary holds no base burn, total burned or net, so a later change to the
   base burn leaves it as it is and right. Only the day's `energy` follows the change.
 - Base burn covers the whole day, also today, and leaves out ordinary moving around, so

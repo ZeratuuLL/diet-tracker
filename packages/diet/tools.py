@@ -160,7 +160,7 @@ DEFINITIONS: list[dict] = [
           "alone), energy: the base burn in force and since when, exercise, burned (the total of both), net "
           "(calories eaten minus that total), the target for it with its rule, and net_met, whether the net keeps it, calories: "
           "what the calories of the kcal row, or without it or past it the calories eaten, are made up of (other is what the "
-          "grams of protein, fat and carbs do not explain, such as alcohol, left is unused), the saved day summary if there is "
+          "grams of protein, fat and carbs do not explain, such as alcohol, left is unused), the text of the saved day summary if there is "
           "one and, in targets, what was eaten of each nutrient's target and, as kcal, of the calories to eat that day: target "
           "is base burn plus net target, extra the exercise and budget both together. Each has the percentage, what is left "
           "or over, its rule (le at most, ge at least, eq exactly) and met, null when nothing could be compared; that of kcal is the net's. "
@@ -186,6 +186,7 @@ DEFINITIONS: list[dict] = [
           f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
           "sums, the averages per day that has a food or exercise record (kcal_burned is exercise alone), the average "
           "net over the days that have one, and the weight on each day with its change from the first to the last. "
+          "What was eaten is null, not known, on a day without a food record. "
           "These are literally that many days up to a last day. A calendar week and the last 7 days are get_range, which "
           "also knows which days count.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
@@ -384,13 +385,24 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
                     *([] if deleted["kind"] == "scan" else [deleted["date"]]))
 
 
+def _not_known(amounts: dict) -> dict:
+    """``amounts`` of days without a food record: what was eaten is not 0 but None."""
+    return {key: None if key in ("kcal", "kcal_eaten", *calc.NUTRIENTS) else value for key, value in amounts.items()}
+
+
+def _summary(saved: dict) -> dict:
+    """A day summary without its totals. The day's own are the ones to read: those have 0 when no food was recorded at closing."""
+    return {key: value for key, value in saved.items() if key != "totals"}
+
+
 def _day_view(document: dict, day: str) -> dict:
     """The dashboard's day without what only older apps read, and since when its targets hold.
     ``calories`` says what ``split`` does. Without a food record the amounts eaten are not 0 but None: they are not known."""
     shown = {key: value for key, value in views.day(document, day).items() if key != "split"}
+    shown["summary"] = shown["summary"] and _summary(shown["summary"])
     if not shown["food"]:
         shown["calories"] = None
-        shown["totals"] = {**shown["totals"], **dict.fromkeys(("kcal_eaten", *calc.NUTRIENTS))}
+        shown["totals"] = _not_known(shown["totals"])
         shown["targets"] = [{**row, "eaten": None, "pct": None} for row in shown["targets"]]
     return {**views.without_app_fields(shown), "target_starts": views.target_starts(document, day)}
 
@@ -406,7 +418,8 @@ def _get_range(arguments: dict, records: Records, zone: str | None, turn: str) -
     elif "ago" in arguments:
         raise Invalid("ago", "Give date or ago, not both.")
     try:
-        return views.without_app_fields(views.date_range(records.read(), kind, day, today))
+        shown = views.without_app_fields(views.date_range(records.read(), kind, day, today))
+        return shown if shown["counted"] else {**shown, "food_types": _not_known(shown["food_types"])}
     except Invalid as error:
         raise Invalid("date" if error.parameter == "day" else error.parameter, error.message.replace("day must", "date must")) from None
 
@@ -416,13 +429,19 @@ def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) 
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
     except Invalid as error:
         raise Invalid(f"end_{error.parameter}", f"end_{error.parameter} is not usable: {error.message}") from None
-    return views.without_app_fields(views.period(records.read(), end, arguments["days"]))
+    document = records.read()
+    shown, fed = views.without_app_fields(views.period(document, end, arguments["days"])), {food["date"] for food in document["food"]}
+    shown["per_day"] = [one if one["date"] in fed else _not_known(one) for one in shown["per_day"]]
+    if not any(one["date"] in fed for one in shown["per_day"]):
+        shown.update({key: shown[key] and _not_known(shown[key]) for key in ("sums", "averages")})
+    return shown
 
 
 def _get_records(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     kind = schema.Choice(("food", "exercise")).given("kind", arguments["kind"])
     to_date = arguments["to_date"] if "to_date" in arguments else _day({}, zone)
-    return views.records(records.read(), kind, arguments["from_date"], to_date, arguments.get("type"))
+    found = views.records(records.read(), kind, arguments["from_date"], to_date, arguments.get("type"))
+    return _not_known(found) if kind == "food" and arguments.get("type") is None and not found["count"] else found
 
 
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -468,7 +487,7 @@ def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -
 
 
 def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return views.without_app_fields({"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)})
+    return {"summary": _summary(records.save_summary(_day(arguments, zone), arguments["text"], turn))}
 
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
