@@ -36,7 +36,7 @@ struct DashboardScreen: View {
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
                 }
-                .environment(\.page, page).environment(\.boxHeight, $boxHeight)
+                .environment(model).environment(\.page, page).environment(\.boxHeight, $boxHeight)
                 .onChange(of: selected) { boxHeight = 0 }
             }
             .background(Color(.systemGroupedBackground))
@@ -57,7 +57,8 @@ struct DashboardScreen: View {
         }
         // On coming back from the chats, but not when the app returns to the front.
         .onAppear { model.moveToToday() }
-        .onChange(of: model.request) { selected = nil }
+        .onDisappear { model.leaveUnitProblem() }
+        .onChange(of: model.request) { selected = nil; model.leaveUnitProblem() }
         .onChange(of: model.answer == nil) { selected = nil }
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
@@ -84,7 +85,7 @@ struct DashboardScreen: View {
         case .week, .month:
             let days = model.page == .week ? 7 : 30
             Heading(title: "Last \(days) days", detail: "\(model.today.adding(1 - days).text()) – \(model.today.text())")
-        case .scans: Heading(title: "Body scans", detail: nil)
+        case .scans: EmptyView()  // its name comes with the switch of the weight unit
         }
     }
 
@@ -124,7 +125,10 @@ private struct DayPage: View {
     @Binding var selected: String?
 
     var body: some View {
-        if day.isEmpty && day.targets.isEmpty { NoRecords() } else {
+        if day.isEmpty && day.targets.isEmpty {
+            WeightCard(day: day, alone: true)  // for its switch
+            NoRecords()
+        } else {
             TopRow {
                 CaloriesCard(day: day, selected: $selected)
                 WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
@@ -155,7 +159,10 @@ private struct PeriodPage: View {
     let period: PeriodRecords
 
     var body: some View {
-        if period.isEmpty { NoRecords() } else {
+        if period.isEmpty {
+            weight  // for its switch
+            NoRecords()
+        } else {
             if let averages = period.averages {
                 Text("Average per day over \(period.daysWithRecords) \(period.daysWithRecords == 1 ? "day" : "days") with records")
                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
@@ -163,7 +170,7 @@ private struct PeriodPage: View {
                          exercise: figure(averages.kcalBurned, "kcal"))
                 Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG)
             } else { NoFoodOrExercise() }
-            if !period.weight.points.isEmpty { weight }
+            weight
             if period.averages != nil {
                 Card(title: "Each day", detail: "Calories in kcal, the rest in g") {
                     Rows(items: period.perDay.reversed().map(Item.init)) { DayRow(entry: $0.entry) }
@@ -179,12 +186,16 @@ private struct PeriodPage: View {
 
     private var weight: some View {
         let trend = period.weight, unit = trend.unit ?? ""
-        return Card(title: "Weight", detail: trend.change.map { "Change \(figure($0, unit))" }) {
-            LineChart(points: trend.points, unit: unit)
-            VStack(spacing: 6) {
-                ForEach(trend.points.reversed(), id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
+        return Card {
+            UnitHead { Text("Weight").font(.headline).accessibilityAddTraits(.isHeader) }
+            if let change = trend.change { Text("Change \(figure(change, unit))").font(.footnote).foregroundStyle(.secondary) }
+            if trend.points.isEmpty { Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary) } else {
+                LineChart(points: trend.points, unit: unit)
+                VStack(spacing: 6) {
+                    ForEach(trend.points.reversed(), id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
+                }
+                .font(.subheadline)
             }
-            .font(.subheadline)
         }
     }
 }
@@ -193,6 +204,7 @@ private struct ScansPage: View {
     let records: ScanRecords
 
     var body: some View {
+        UnitHead { Text("Body scans").font(.title3.bold()).accessibilityAddTraits(.isHeader) }.padding(.horizontal, 4).padding(.vertical, 8)
         if records.scans.isEmpty { NoRecords() } else {
             trend("Body fat", \.bodyFatPct, "%")
             trend("Fat mass", \.fatMass, records.unit ?? "")
@@ -235,11 +247,10 @@ private struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 12)
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
-                    if let value { Text(value).font(.system(.title2, design: .rounded).weight(.semibold)) }
+                let name = Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); figures }
+                    VStack(alignment: .leading, spacing: 2) { name; figures }
                 }
             }
             content
@@ -247,6 +258,11 @@ private struct Card<Content: View>: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    @ViewBuilder private var figures: some View {
+        if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+        if let value { Text(value).font(.system(.title2, design: .rounded).weight(.semibold)) }
     }
 }
 
@@ -267,11 +283,12 @@ private struct Rows<Item: Identifiable, Content: View>: View {
 private struct Row: View {
     let name: String
     let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(name).foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+        let line = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        line {
+            Text(name).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             Text(value).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
@@ -923,25 +940,26 @@ private struct LineOrStack<Name: View, Value: View>: View {
     }
 }
 
-/// The weight, how it changed and its last two weeks, level with the ring; a tap shows since when it changed.
+/// The weight, how it changed and its last two weeks under the unit's switch; a tap shows since when it changed.
 private struct WeightCard: View {
     let day: DayRecords
+    var alone = false  // without the ring beside it
     @State private var showsSince = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let stacked = textSize.isAccessibilitySize
+        let stacked = alone || textSize.isAccessibilitySize
         Card(fills: true) {
             VStack(spacing: 10) {
-                Text("Weight").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                UnitHead { Text("Weight").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true) }
                 VStack(alignment: stacked ? .leading : .center, spacing: 10) { figures }
                     .frame(maxWidth: .infinity, minHeight: stacked ? nil : ringSize, alignment: stacked ? .leading : .center)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(day.weightSpoken)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture { showsSince.toggle() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.weightSpoken)
     }
 
     @ViewBuilder private var figures: some View {

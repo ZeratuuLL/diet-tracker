@@ -1,7 +1,8 @@
 // The dashboard: the saved records of a day, a week, a month and the scans, as the server
 // computed them. Plain script, no dependencies; app.js shows it through
 //
-//   Dashboard.show(container)   draw into `container` and read the records
+//   Dashboard.show(container, saveUnit)   draw into `container` and read the records
+//       saveUnit(unit) saves the weight unit; its error has `refused` when the server said no
 //   Dashboard.hide()            empty it and stop
 //
 // Every number is printed as the server sent it: nothing here adds, rounds or converts.
@@ -34,6 +35,7 @@ window.Dashboard = (() => {
   const SCAN_COLUMNS = [SCAN_MASSES[0], ['body_fat_pct', 'Body fat'], ...SCAN_MASSES.slice(1)];
   const SCAN_CHARTS = [['body_fat_pct', 'Body fat'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass']];
   const DAY_MS = 86400000;
+  const WAIT_MS = 10000;  // for an answer
 
   const view = { tab: 'day', date: null };  // the day shown; null follows today
   let page = null;    // {tabs, nav, title, sub, today, notice, body} while shown
@@ -41,6 +43,13 @@ window.Dashboard = (() => {
   let drawn = '';     // which view the body holds
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
+  let markUnit = null;  // shows the state of `weight` in the switch on screen
+  let saveUnit = null;
+  // `unit` is that of the figures on screen and came with them: nothing else is ever marked. `note`
+  // says why the last choice does not hold, until the next one or another view, or until figures
+  // come in the unit `awaited`, which was chosen and not refused.
+  const weight = { unit: '', note: '', awaited: '', saving: false };
+  const unconfirmed = (unit) => `${unit} is not confirmed. Choose again.`;
   let drawings = new Map();  // the symbols of icons.svg by name, once it is read
   let told = null;    // the button whose description shows; one at a time
   let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
@@ -71,6 +80,43 @@ window.Dashboard = (() => {
   }
 
   const none = () => el('p', { class: 'none' }, 'No records');
+
+  // A heading with the switch beside it, and under both what became of a choice.
+  const unitHead = (title) => el('div', { class: 'unit-head' }, el('h3', {}, title), unitSwitch());
+
+  // The weight unit of everything that is shown. One in a view.
+  function unitSwitch() {
+    const buttons = ['kg', 'lb'].map((unit) => el('button', {
+      type: 'button', 'data-unit': unit, testid: `dash-unit-${unit}`, onclick: () => chooseUnit(unit) }, unit));
+    const group = el('div', { class: 'tabs unit-switch', role: 'group', 'aria-label': 'Weight unit' }, buttons);
+    const note = el('p', { class: 'unit-note', role: 'status', testid: 'dash-unit-note' });
+    markUnit = () => {
+      for (const button of buttons) {
+        button.setAttribute('aria-pressed', String(button.dataset.unit === weight.unit));
+        button.setAttribute('aria-disabled', String(weight.saving));  // not `disabled`, which would drop the focus
+      }
+      if (note.textContent !== weight.note) note.textContent = weight.note;
+    };
+    return [group, note];
+  }
+
+  // Whatever became of the save, the view is read again and says which unit is set.
+  async function chooseUnit(unit) {
+    if (weight.saving) return;
+    Object.assign(weight, { saving: true, note: '', awaited: '' });
+    markUnit();
+    try {
+      await saveUnit(unit);
+      weight.awaited = unit;
+    } catch (error) {
+      if (!error.refused) weight.awaited = unit;
+      weight.note = error.refused ? error.message : unconfirmed(unit);
+    }
+    markUnit?.();
+    await refresh();
+    weight.saving = false;
+    markUnit?.();
+  }
 
   // The drawing of a type, or nothing for a name that the file does not have.
   function typeIcon(name) {
@@ -619,12 +665,13 @@ window.Dashboard = (() => {
   }
 
   function drawDay(day) {
-    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [none()];
-    const budget = day.targets.find(({ name }) => name === 'kcal');
-    const targets = day.targets.filter((row) => row !== budget);
-    const weight = card('Weight', { testid: 'dash-weight' }, el('div', { class: 'weight' }, day.weight
+    const weight = card('', { testid: 'dash-weight' }, unitHead('Weight'), el('div', { class: 'weight' }, day.weight
       ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)]
       : el('p', { class: 'none' }, 'No weigh-in'), weightLine(day.weight_trend)));
+    // The switch for the weight unit is on every page, also on one without anything to show.
+    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [weight, none()];
+    const budget = day.targets.find(({ name }) => name === 'kcal');
+    const targets = day.targets.filter((row) => row !== budget);
     return [
       el('div', { class: 'top' }, caloriesCard(day, budget), weight),
       targetsCard(targets),
@@ -634,7 +681,7 @@ window.Dashboard = (() => {
   }
 
   function weightTrend({ start, end, weight: { unit, points, change } }) {
-    return card('Weight', { testid: 'dash-weight-trend' }, !points.length ? none() : [
+    return card('', { testid: 'dash-weight-trend' }, unitHead('Weight'), !points.length ? el('p', { class: 'none' }, 'No weigh-in') : [
       change !== null && el('p', { class: 'aside' },
         `Change from ${shortDate(points[0].date)} to ${shortDate(points.at(-1).date)}: `, amount(change, unit)),
       lineChart({ points, start, end, unit, label: 'Weight', height: 190 }),
@@ -645,7 +692,7 @@ window.Dashboard = (() => {
 
   function drawPeriod(period) {
     const { averages, days_with_records: counted, per_day: days } = period;
-    if (!counted && !period.weight.points.length) return [none()];
+    if (!counted && !period.weight.points.length) return [weightTrend(period), none()];
     // The columns are the figures with Net after the calories it is made of.
     const columns = FIGURES.toSpliced(2, 0, { name: 'net', label: 'Net', unit: 'kcal' });
     const cell = (day, { key, unit }) => (key ? amount(day[key], unit)
@@ -670,7 +717,7 @@ window.Dashboard = (() => {
   }
 
   function drawScans({ unit, scans, change }) {
-    if (!scans.length) return [none()];
+    if (!scans.length) return [unitHead('Scans'), none()];
     const unitOf = (field) => (field === 'body_fat_pct' ? '%' : unit);
     const charts = SCAN_CHARTS.map(([field, label]) => {
       const points = scans.filter((scan) => scan[field] !== null).map((scan) => ({ date: scan.date, value: scan[field] }));
@@ -692,21 +739,21 @@ window.Dashboard = (() => {
       });
     }
     return [
+      unitHead('Scans'),
       el('div', { class: 'trio' }, charts),
-      card('Scans', {}, table('Date', SCAN_COLUMNS.map(([, label]) => ({ label })), rows)),
+      card('', {}, table('Date', SCAN_COLUMNS.map(([, label]) => ({ label })), rows)),
     ];
   }
 
   // ---------- reading and navigation ----------
 
   async function read(path) {
-    let response;
-    try {
-      response = await fetch(`v1/dashboard/${path}`, { cache: 'no-store' });
-    } catch {
+    const signal = AbortSignal.timeout(WAIT_MS);
+    const response = await fetch(`v1/dashboard/${path}`, { cache: 'no-store', signal }).catch(() => null);
+    const body = await response?.json().catch(() => null);
+    if (!response || (!body && signal.aborted)) {
       throw new Error('Cannot reach the Diet Tracker server. Check that it is still running.');
     }
-    const body = await response.json().catch(() => null);
     if (!response.ok || !body) {
       const error = new Error(body?.error?.message || `The server refused the request (${response.status}).`);
       throw Object.assign(error, { code: body?.error?.code });
@@ -717,7 +764,8 @@ window.Dashboard = (() => {
   // Once for the page. Without them the words stand alone, and the next reading tries again.
   async function readDrawings() {
     if (drawings.size) return;
-    const text = await fetch('ui/icons.svg').then((response) => response.text(), () => '');
+    const text = await fetch('ui/icons.svg', { signal: AbortSignal.timeout(WAIT_MS) })
+      .then((response) => response.text()).catch(() => '');
     const file = new DOMParser().parseFromString(text, 'image/svg+xml');
     drawings = new Map([...file.querySelectorAll('symbol')].map((symbol) => [symbol.id, symbol]));
   }
@@ -750,6 +798,7 @@ window.Dashboard = (() => {
     const token = latest;
     drawBar(date);
     page.body.setAttribute('aria-busy', 'true');
+    if (key !== drawn) Object.assign(weight, { note: '', awaited: '' });
     let nodes = null;
     let failure = '';
     let unreadable = false;  // the records themselves, so nothing drawn from them stands any more
@@ -757,12 +806,15 @@ window.Dashboard = (() => {
       const [data] = await Promise.all([
         read(tab === 'day' ? `day/${date}` : tab === 'scans' ? 'scans' : `period/${now}/${PERIODS[tab]}`), readDrawings()]);
       if (token !== latest) return;
+      weight.unit = data.weight_unit;
+      if (weight.awaited === weight.unit) Object.assign(weight, { note: '', awaited: '' });
       resizes.disconnect();
-      unpick = null;
+      unpick = markUnit = null;
       nodes = tab === 'day' ? drawDay(data) : tab === 'scans' ? drawScans(data) : drawPeriod(data);
     } catch (error) {
       if (token !== latest) return;
       failure = error.message;
+      if (weight.awaited) weight.note = unconfirmed(weight.awaited);
       unreadable = ['records_invalid', 'records_unconverted'].includes(error.code);
     }
     page.body.removeAttribute('aria-busy');
@@ -772,7 +824,9 @@ window.Dashboard = (() => {
     if (nodes || key !== drawn || unreadable) {
       const flow = () => page.content.querySelector('.flow');
       const across = key === drawn && flow()?.scrollLeft;
+      const held = page.content.contains(document.activeElement) && document.activeElement.dataset.unit;
       page.content.replaceChildren(...(nodes || []).filter(Boolean));
+      if (held) page.content.querySelector(`[data-unit="${held}"]`)?.focus({ preventScroll: true });
       if (across && flow()) {
         flow().parentNode.redraw(flow().clientWidth);  // it needs its width to be scrolled
         flow().scrollLeft = across;
@@ -781,6 +835,7 @@ window.Dashboard = (() => {
       if (key !== drawn) page.body.scrollTop = 0;
       drawn = nodes ? key : '';
     }
+    markUnit?.();
   }
 
   function go(to) {
@@ -801,8 +856,9 @@ window.Dashboard = (() => {
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 
-  function show(container) {
+  function show(container, save) {
     hide();
+    saveUnit = save;
     resizes = new ResizeObserver((changes) => {
       for (const { target, contentRect } of changes) if (contentRect.width) target.redraw(contentRect.width);
     });
@@ -844,7 +900,7 @@ window.Dashboard = (() => {
     page = null;
     view.date = null;  // it opens on today the next time, in the same view
     drawn = '';
-    unpick = null;
+    unpick = markUnit = null;
   }
 
   return { show, hide };

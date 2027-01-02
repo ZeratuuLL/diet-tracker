@@ -3,6 +3,7 @@ import shutil
 import stat
 import unittest
 from datetime import datetime, timedelta
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from packages.diet import tools, views
@@ -57,7 +58,7 @@ class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
                                          "delete_record", "get_day", "get_period", "get_records", "get_scans", "get_latest_weight",
-                                         "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
+                                         "set_weight_unit", "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
                                          "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
@@ -152,7 +153,46 @@ class Logging(Tools):
         self.assertEqual((run["kcal"], run["time"], weight["value"], weight["time"]), (410, None, 82.4, "07:30"))
         self.assertEqual((scan["date"], scan["total_mass"], scan["lean_mass"]), (DAY, 84, None))
         document = self.document()
-        self.assertEqual([document[kind] for kind in KINDS], [[], [run], [weight], [scan]])
+        self.assertEqual([[views.in_shown_unit(document, record) for record in document[kind]] for kind in KINDS],
+                         [[], [run], [weight], [scan]])
+
+    def test_weights_in_the_unit_set_in_the_app(self):
+        self.assertEqual(self.data("set_weight_unit", unit="lb"), {"weight_unit": "lb"})
+        for value, unit, shown in ((180.2, "not_stated", 180.2), (82, "kg", 180.8)):
+            saved = self.data("log_weight", value=value, unit=unit, date=DAY)["saved"][0]
+            self.assertEqual((saved["value"], saved["unit"], "kg" in saved), (shown, "lb", False))
+        self.assertEqual(self.data("update_record", id="w1", changes={"value": 82.5, "unit": "kg"})["updated"]["value"], 181.9)
+        scan = self.data("log_scan", date=DAY, unit="lb", total_mass=180.4, fat_mass=39.6, lean_mass=133.5, body_fat_pct=22)["saved"][0]
+        self.assertEqual([scan[name] for name in ("unit", "total_mass", "fat_mass", "lean_mass", "body_fat_pct", "visceral_fat")],
+                         ["lb", 180.4, 39.6, 133.5, 22, None])
+        stored = self.document()["scan"][0]
+        updated = self.data("update_record", id="s1", changes={"fat_mass": 18.2, "unit": "kg"})["updated"]
+        self.assertEqual((updated["fat_mass"], updated["total_mass"], updated["lean_mass"]), (40.1, 180.4, 133.5))
+        now = self.document()["scan"][0]
+        self.assertEqual(now, {**stored, "fat_mass_kg": 18.2, "updated_at": now["updated_at"]})
+        self.assertEqual(self.data("delete_record", id="w1")["deleted"]["value"], 181.9)
+        latest = self.data("get_latest_weight")
+        self.assertEqual((latest["weight"]["value"], latest["weight"]["unit"], latest["weight_unit"]), (180.8, "lb", "lb"))
+        self.data("set_weight_unit", unit="kg")
+        self.assertEqual(self.data("get_latest_weight")["weight"]["value"], 82)
+        other, add, change = Records(self.home), Records.add_many, Records.change
+        def between(write):   # the setting changes after the tool was called, and again right after its write
+            def act(records, *arguments):
+                other.set_weight_unit("lb")
+                saved = write(records, *arguments)
+                other.set_weight_unit("kg")
+                return saved
+            return act
+        with mock.patch.object(Records, "add_many", between(add)), mock.patch.object(Records, "change", between(change)):
+            weight = self.data("log_weight", value=180.2, unit="not_stated", date=DAY)["saved"][0]
+            scan = self.data("log_scan", total_mass=180.4, unit="not_stated", date=DAY)["saved"][0]
+            changed = self.data("update_record", id=weight["id"], changes={"value": 180, "unit": "not_stated"})["updated"]
+        self.assertEqual([(weight["value"], weight["unit"]), (scan["total_mass"], scan["unit"]), (changed["value"], changed["unit"])],
+                         [(180.2, "lb"), (180.4, "lb"), (180, "lb")])
+        self.assertEqual((self.document()["weight"][-1]["kg"], self.document()["scan"][-1]["total_mass_kg"]), (81.647, 81.828))
+        self.rejected("set_weight_unit", [({"unit": "stone"}, "unit"), ({"unit": "not_stated"}, "unit"), ({}, "unit")])
+        self.rejected("update_record", [({"id": "w2", "changes": {"value": 80}}, "changes.unit"),
+                                        ({"id": "s1", "changes": {"unit": "lb"}}, "changes.unit")])
 
     def test_an_exercise_in_the_persons_units(self):
         given = {"type": "walking", "kcal": 700, "estimated": True, "date": DAY}
@@ -235,7 +275,7 @@ class Logging(Tools):
         self.rejected("log_weight", [({"value": 82.4}, "unit"), ({"value": 82.4, "unit": "stone"}, "unit")])
         self.rejected("log_scan", [({"date": DAY, "total_mass": 84}, "unit"), ({"date": DAY}, "total_mass"),
                                    ({"body_fat_pct": 20, "time": "08:00"}, "time")])
-        self.assertFalse((self.home / "diet").exists())
+        self.assertFalse((self.home / "diet" / "records.json").exists())
 
     def test_records_are_private(self):
         self.data("log_food", items=[EGGS])
@@ -287,13 +327,13 @@ class Reading(Tools):
         self.assertEqual(week["per_day"][-1]["kcal_eaten"], 260)
         self.assertEqual(self.data("get_scans"), views.scans(document))
         self.assertEqual(self.data("get_scans", from_date="2026-03-11")["scans"], [])
-        self.assertEqual(self.data("get_latest_weight"), {"weight": weight})
+        self.assertEqual(self.data("get_latest_weight"), {"weight": weight, "weight_unit": "kg"})
         today, earlier = self.data("get_period", days=1)["end"], self.data("get_period", days=1, end_days_ago=2)["end"]
         self.assertEqual((datetime.fromisoformat(today) - datetime.fromisoformat(earlier)).days, 2)
         self.assertEqual(self.document(), document)
 
     def test_no_weight(self):
-        self.assertEqual(self.data("get_latest_weight"), {"weight": None})
+        self.assertEqual(self.data("get_latest_weight"), {"weight": None, "weight_unit": "kg"})
 
     def test_rejected_input(self):
         self.rejected("get_period", [({"days": 31}, "days"), ({}, "days"), ({"days": 7, "end_date": "today"}, "end_date"),

@@ -1877,7 +1877,7 @@ if (typeof document !== 'undefined') (() => {
     ui.app.dataset.route = route.name;
     if (route.name === 'dashboard') {
       ui.dashboardLink.setAttribute('aria-current', 'page');
-      window.Dashboard.show(ui.dashboard);
+      window.Dashboard.show(ui.dashboard, saveWeightUnit);
     } else {
       ui.dashboardLink.removeAttribute('aria-current');
       window.Dashboard.hide();
@@ -1908,6 +1908,21 @@ if (typeof document !== 'undefined') (() => {
     }
     renderList();
     if (!coarse.matches && (route.name === 'new' || route.name === 'conv')) ui.composer.focus();
+  }
+
+  // Saves the unit that weights are shown in, for the dashboard's switch. An error with `refused` is
+  // the server's own no; after any other the unit may have been saved.
+  async function saveWeightUnit(unit) {
+    const controller = new AbortController();
+    const silence = watchSilence(controller);
+    try {
+      const response = await request('v1/preferences', { weight_unit: unit }, controller.signal);
+      if (!response.ok) throw await errorFrom(response);
+    } catch (error) {
+      throw Object.assign(error, { refused: error.status > 0 && !error.code.startsWith('http_') });
+    } finally {
+      silence.stop();
+    }
   }
 
   // ---------- viewport (phone keyboard) ----------

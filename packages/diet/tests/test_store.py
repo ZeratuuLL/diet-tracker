@@ -12,7 +12,7 @@ DAY = "2026-03-10"
 FOOD = {"date": DAY, "time": "08:10", "name": "two boiled eggs", "type": "breakfast", "kcal": 155, "protein_g": 12.6, "fat_g": 10.6,
         "carbs_g": 1.1, "fiber_g": 0, "estimated": True}
 RUN = {"date": DAY, "time": None, "kcal": 409.5, "estimated": True, "type": "running"}
-WEIGHT = {"date": DAY, "time": "07:30", "value": 82.405, "unit": "kg"}
+WEIGHT = {"date": DAY, "time": "07:30", "value": 182.3, "unit": "lb"}
 SCAN = {"date": DAY, "method": "DEXA", "unit": "lb", "total_mass": 185.2, "body_fat_pct": 24.8, "visceral_fat": 1.09}
 
 
@@ -37,8 +37,9 @@ class EveryKind(Base):
     def test_add_change_delete(self):
         cases = [("food", FOOD, {"name": "three boiled eggs", "kcal": 232.5}, {"name": "three boiled eggs", "kcal": 233}),
                  ("exercise", RUN, {"kcal": 480, "time": "18:00"}, {"kcal": 480, "time": "18:00"}),
-                 ("weight", WEIGHT, {"value": 82.1, "date": "2026-03-09"}, {"value": 82.1, "date": "2026-03-09"}),
-                 ("scan", SCAN, {"visceral_fat": None, "note": "fasted"}, {"visceral_fat": None, "note": "fasted"})]
+                 ("weight", WEIGHT, {"value": 82.1, "unit": "kg", "date": "2026-03-09"}, {"kg": 82.1, "date": "2026-03-09"}),
+                 ("scan", SCAN, {"visceral_fat": None, "fat_mass": 18.2, "unit": "kg", "note": "fasted"},
+                  {"visceral_fat_kg": None, "fat_mass_kg": 18.2, "note": "fasted"})]
         for kind, item, changes, expected in cases:
             with self.subTest(kind=kind):
                 first, other = self.add(kind, item), self.add(kind, item)
@@ -53,16 +54,43 @@ class EveryKind(Base):
 
     def test_saved_values(self):
         self.assertEqual(self.add("exercise", RUN)["kcal"], 410)
-        self.assertEqual(self.add("weight", WEIGHT)["value"], 82.41)
+        self.assertEqual(self.add("weight", WEIGHT)["kg"], 82.69)
         scan = self.add("scan", SCAN)
-        self.assertEqual({key: scan[key] for key in ("unit", "visceral_fat", "fat_mass", "note")},
-                         {"unit": "lb", "visceral_fat": 1.09, "fat_mass": None, "note": None})
-        self.assertIsNone(self.add("scan", {"date": DAY, "body_fat_pct": 20, "unit": "kg"})["unit"])
+        self.assertEqual({key: scan[key] for key in ("total_mass_kg", "visceral_fat_kg", "fat_mass_kg", "note")},
+                         {"total_mass_kg": 84.005, "visceral_fat_kg": 0.494, "fat_mass_kg": None, "note": None})
+        self.assertEqual(self.add("scan", {"date": DAY, "body_fat_pct": 20, "unit": "kg"})["body_fat_pct"], 20)
+
+    def test_a_number_without_a_unit_is_in_the_unit_set_at_the_write(self):
+        weight, scan = {**WEIGHT, "unit": "not_stated"}, {**SCAN, "unit": "not_stated"}
+        other = Records(self.home)
+        for unit, kg, total in (("kg", 182.3, 185.2), ("lb", 82.69, 84.005)):
+            with self.subTest(unit=unit):
+                self.records.read()
+                other.set_weight_unit(unit)   # after the read and before the write
+                self.assertEqual(self.add("weight", weight)["kg"], kg)
+                saved = self.add("scan", scan)
+                self.assertEqual(saved["total_mass_kg"], total)
+                other.set_weight_unit("kg")
+                self.records.read()
+                other.set_weight_unit(unit)
+                self.assertEqual(self.records.change("w1", {"value": 182.3, "unit": "not_stated"})["kg"], kg)
+                self.assertEqual(self.records.change(saved["id"], {"fat_mass": 185.2, "unit": "not_stated"}),
+                                 {**saved, "fat_mass_kg": total})
+
+    def test_weight_unit(self):
+        self.add("weight", WEIGHT)
+        before = self.records.read()
+        self.assertEqual(before["preferences"], {"weight_unit": "kg"})
+        self.assertEqual(self.records.set_weight_unit("lb"), "lb")
+        self.assertEqual(self.records.read(), {**before, "preferences": {"weight_unit": "lb"}})
+        for unit in ("stone", "not_stated", None, 1):
+            self.refused("unit", self.records.set_weight_unit, unit)
 
     def test_refused_values(self):
         cases = [("weight", {**WEIGHT, "unit": "stone"}, "unit"), ("weight", {**WEIGHT, "value": 0}, "value"),
                  ("weight", {**WEIGHT, "value": 1e300}, "value"), ("exercise", {**RUN, "estimated": None}, "estimated"),
                  ("scan", {"date": DAY, "method": "DEXA", "unit": "kg"}, "total_mass"),
+                 ("weight", {"date": DAY, "value": 82}, "unit"), ("weight", {**WEIGHT, "value": "82"}, "value"),
                  ("scan", {**SCAN, "unit": None}, "unit"), ("scan", {**SCAN, "body_fat_pct": 101}, "body_fat_pct")]
         for kind, item, parameter in cases:
             with self.subTest(kind=kind, parameter=parameter):
@@ -70,11 +98,18 @@ class EveryKind(Base):
 
     def test_refused_changes(self):
         self.add("food", FOOD)
+        self.add("weight", WEIGHT)
+        self.add("scan", SCAN)
+        for record_id, changes, parameter in (("w1", {"value": 82}, "unit"), ("w1", {"unit": "kg"}, "unit"), ("s1", {"unit": "kg"}, "unit"),
+                                              ("s1", {"fat_mass": 18}, "unit"), ("s1", {"kg": 18}, "kg"),
+                                              ("s1", {"total_mass": None, "body_fat_pct": None, "visceral_fat": None}, "total_mass")):
+            with self.subTest(changes=changes):
+                self.refused(parameter, self.records.change, record_id, changes)
         for changes, parameter in (({"kcal": -1}, "kcal"), ({"value": 80}, "value"), ({"id": "f9"}, "id"),
                                    ({"name": None}, "name"), ({}, "changes")):
             with self.subTest(changes=changes):
                 self.refused(parameter, self.records.change, "f1", changes)
-        for act in (lambda: self.records.change("f2", {"kcal": 1}), lambda: self.records.delete("w1")):
+        for act in (lambda: self.records.change("f2", {"kcal": 1}), lambda: self.records.delete("w2")):
             with self.assertRaises(NotFound):
                 act()
 
@@ -213,7 +248,7 @@ class DayClose(Base):
         self.assertFalse(DAY in self.records.read()["closes"])
 
     def test_any_change_of_the_day_needs_a_new_recap(self):
-        changes = [lambda: self.add("weight", WEIGHT), lambda: self.records.change("w1", {"value": 82.1}),
+        changes = [lambda: self.add("weight", WEIGHT), lambda: self.records.change("w1", {"value": 82.1, "unit": "kg"}),
                    lambda: self.records.change("e1", {"date": "2026-03-09"}), lambda: self.records.delete("f1"),
                    lambda: self.records.set_resting("2026-03-01", 1700), lambda: self.records.set_resting(DAY, 1730),
                    lambda: self.records.delete_resting(DAY), lambda: self.records.set_resting(DAY, None),
@@ -230,6 +265,7 @@ class DayClose(Base):
         self.records.set_resting("2026-03-11", 1750)
         self.add("food", {**FOOD, "date": "2026-03-09"})
         self.add("scan", SCAN)
+        self.records.set_weight_unit("lb")
         self.records.set_targets("2026-03-11", {"kcal": 2000})
         self.records.set_targets(DAY, {"fat_g": 60, "fiber_g": None})   # what holds already
         self.records.delete_targets("2026-03-02", ["fat_g"])
@@ -264,8 +300,8 @@ class TheFile(Base):
                  "The records file is not valid and was left as it is: food f1: type must be one of breakfast, lunch, dinner, "
                  "snack, sweets, drink, alcohol. Correct that entry or put back a backup."),
                 ("{", "records_invalid", "it is not JSON"), ("[]", "records_invalid", "the file must be an object."),
-                ('{"version": 1}', "records_unconverted", "These records are version 1; this app reads version 2. Run `bin/diet convert`"),
-                ('{"version": 3}', "records_unconverted", "These records are version 3; this app reads version 2. Update the app.")):
+                ('{"version": 2}', "records_unconverted", "These records are version 2; this app reads version 3. Run `bin/diet convert`"),
+                ('{"version": 4}', "records_unconverted", "These records are version 4; this app reads version 3. Update the app.")):
             with self.subTest(text=text[:20]):
                 self.records.path.write_text(text)
                 for act in (self.records.read, lambda: self.add("food", FOOD), lambda: self.records.delete("f1")):

@@ -1,4 +1,4 @@
-"""``bin/diet records``: print the saved records as JSON, read-only."""
+"""``bin/diet records``: print the saved records as JSON, read-only. Weights and masses are in the unit set in the app."""
 import argparse
 import json
 import sys
@@ -28,7 +28,8 @@ def main(argv: list[str]) -> int:
 
     def shown(entries: list[dict]) -> list[dict]:
         return [entry for entry in entries if day in (None, entry["date"])]
-    printed = {**{key: shown(document[key]) for key in (*KINDS, "day_summary")},
+    printed = {**{kind: [views.in_shown_unit(document, record) for record in shown(document[kind])] for kind in KINDS},
+               "day_summary": shown(document["day_summary"]),
                "targets": {name: shown(entries) for name, entries in document["targets"].items()},
                "resting": shown(document["resting"])}
     print(json.dumps(views.without_old_net(printed), ensure_ascii=False, indent=2))

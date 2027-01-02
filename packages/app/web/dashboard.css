@@ -9,6 +9,7 @@
   --other: #454853;
   --left: #dcdee4;
   --track: #e4e6eb;
+  --switch: #e4e6eb;
   --level-green: #2fa866;
   --level-yellow: #e3b01c;
   --level-orange: #ee8130;
@@ -33,6 +34,7 @@
     --other: #d3d5dd;
     --left: #3f414b;
     --track: #363842;
+    --switch: #26272e;
     --level-green: #3cb878;
     --level-yellow: #e5b93a;
     --level-orange: #f08d45;
@@ -184,6 +186,29 @@
   font-size: 16px;
   font-weight: 650;
 }
+
+/* ---------- the weight unit ---------- */
+
+.unit-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; margin: -3px 0 7px; }
+
+.unit-head h3 { margin: 0; font-size: 16px; font-weight: 650; }
+
+.unit-switch.tabs { flex: none; width: max-content; padding: 2px; background: var(--switch); border-radius: 9px; }
+
+.unit-switch button[aria-disabled="true"] { opacity: 0.5; cursor: default; transition: opacity 0.15s 0.3s; }
+
+.unit-switch.tabs button { position: relative; min-width: 34px; min-height: 26px; padding: 0 6px; font-size: 13px; border-radius: 7px; }
+
+/* Small to look at, and 44 px to press. */
+.unit-switch button::after { content: ""; position: absolute; inset: -9px 0; }
+
+.unit-switch button:first-child::after { left: -10px; }
+
+.unit-switch button:last-child::after { right: -10px; }
+
+.unit-note { flex: 1 1 100%; font-size: 13px; color: var(--danger); }
+
+.unit-note:empty { display: none; }
 
 .aside, .none {
   font-size: 14px;
@@ -806,6 +831,15 @@ button.step-column { cursor: help; }
   .top { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
 
   .top > .card { padding: 14px 14px 12px; }
+
+  /* Narrow enough for the line of the title, and still 44 px to press. */
+  .top .unit-head { column-gap: 4px; }
+
+  .top .unit-switch button { min-width: 25px; padding: 0; }
+
+  .top .unit-switch button:first-child::after { left: -19px; }
+
+  .top .unit-switch button:last-child::after { right: -19px; }
 
   .weight-value { font-size: 27px; }
 
