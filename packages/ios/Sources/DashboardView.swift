@@ -1,5 +1,5 @@
-// The dashboard's four views. Order and size follow what matters most: on a day the calories, the weight and
-// the targets, over a period calories, protein and fat, then carbs and fiber.
+// The dashboard: its four views, of which Week is in WeekView.swift. Order and size follow what matters most: on a day the
+// calories, the weight and the targets, over a period calories, protein and fat, then carbs and fiber.
 import SwiftUI
 
 struct DashboardScreen: View {
@@ -27,6 +27,7 @@ struct DashboardScreen: View {
                         }
                         switch model.answer {
                         case .day(let day): DayPage(day: day, selected: $selected)
+                        case .week(let week): WeekPage(week: week, selected: $selected, open: model.open)
                         case .period(let period): PeriodPage(period: period)
                         case .scans(let scans): ScansPage(records: scans)
                         case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
@@ -84,7 +85,7 @@ struct DashboardScreen: View {
     /// The days that are shown and the ways to others. They stay in place over the page, but on a low screen, of which they
     /// would take half, they scroll away with it.
     @ViewBuilder private var pinned: some View {
-        if model.page != .scans {
+        if model.page != .scans || model.profileName != nil {
             bar.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .top)
@@ -93,7 +94,13 @@ struct DashboardScreen: View {
     }
 
     /// Like the system's bars it grows less than the page with the largest text, of which it would take half the screen.
-    private var bar: some View { header.dynamicTypeSize(...DynamicTypeSize.accessibility1) }
+    private var bar: some View {
+        VStack(spacing: 2) {
+            if let name = model.profileName { Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            header
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
 
     @ViewBuilder private var header: some View {
         switch model.page {
@@ -109,10 +116,29 @@ struct DashboardScreen: View {
                 Spacer()
                 step("Next day", "chevron.right") { model.move(1) }
             }
-        case .week, .month:
-            let days = model.page == .week ? 7 : 30
-            Heading(title: "Last \(days) days", detail: "\(model.today.adding(1 - days).text()) – \(model.today.text())")
+        case .week: week
+        case .month: Heading(title: "Last 30 days", detail: "\(model.today.adding(-29).text()) – \(model.today.text())")
         case .scans: EmptyView()  // its name comes with the switch of the weight unit
+        }
+    }
+
+    /// Between the arrows the server's name for the range over its dates, or its dates over the way back.
+    private var week: some View {
+        let week = model.weekShown, kind = model.weekKind
+        let dates = week.map { $0.start.text(to: $0.end, seen: model.today) }
+        return VStack(spacing: 3) {
+            HStack {
+                step("Previous \(kind.step)", "chevron.left") { model.move(weeks: -1) }
+                Spacer()
+                if let title = week.map(\.title) ?? (model.isCurrentWeek ? kind.current : nil) {
+                    Heading(title: title, detail: dates ?? " ")
+                } else {
+                    WayBack(dates: dates ?? " ") { model.moveToToday() }
+                }
+                Spacer()
+                step("Next \(kind.step)", "chevron.right") { model.move(weeks: 1) }.disabled(model.isCurrentWeek)
+            }
+            SmallSwitch(name: "Days of the week", options: WeekKind.allCases.map { ($0, $0.name) }, chosen: kind) { model.choose($0) }
         }
     }
 
@@ -124,12 +150,43 @@ struct DashboardScreen: View {
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// Scrolls the page.
     @Entry var page: ScrollViewProxy?
 }
 
-/// The date of another day over the way back to today.
+/// A switch as small as its words, which takes a tap within 44 points: a little above it, and the gap below it.
+private struct SmallSwitch<Value: Hashable>: View {
+    let name: String
+    let options: [(value: Value, text: String)]
+    let chosen: Value
+    let choose: (Value) -> Void
+    private let above = 5.0, below = 15.0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                Button { choose(option.value) } label: {
+                    ZStack {
+                        ForEach(options, id: \.value) { Text($0.text).fontWeight(.semibold).hidden() }  // all as wide as the widest
+                        Text(option.text).fontWeight(option.value == chosen ? .semibold : .medium)
+                            .foregroundStyle(option.value == chosen ? .primary : .secondary)
+                    }
+                    .font(.footnote).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12).padding(.vertical, 2)
+                    .background(option.value == chosen ? Color.chosen : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .padding(2).padding(.top, above).padding(.bottom, below).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(option.value == chosen ? .isSelected : [])
+            }
+        }
+        .background { RoundedRectangle(cornerRadius: 8).fill(Color(.tertiarySystemFill)).padding(.top, above).padding(.bottom, below) }
+        .padding(.top, -above).padding(.bottom, -below)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityElement(children: .contain).accessibilityLabel(name)
+    }
+}
+
+/// The dates of another day or week over the way back to the one with today.
 private struct WayBack: View {
     let dates: String
     let back: () -> Void
@@ -283,7 +340,7 @@ private struct ScansPage: View {
 
 // MARK: parts
 
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     var title: String?
     var detail: String?
     var value: String?
@@ -943,7 +1000,7 @@ private struct LineOrStack<Name: View, Value: View>: View {
 }
 
 /// What a tap on a part of a card says, over the page, which scrolls as far as it has to for it to be seen.
-private struct Said: View {
+struct Said: View {
     let text: String
     @Environment(\.page) private var page
     @Namespace private var place
@@ -995,7 +1052,7 @@ private struct WeightCard: View {
         if let weight = day.weight {
             let value = quiet(figure(weight.value, weight.unit), unit: large ? .subheadline : .footnote).font(.system(large ? .title : .title3, design: .rounded).weight(.bold))
             if let change = day.weightChange {
-                let change = Text("\(change.arrow)\u{a0}\(quiet(figure(abs(change.value), weight.unit), unit: large ? .footnote : .caption))")
+                let change = Text("\(Image(systemName: Way(change.value).symbol))\u{a0}\(quiet(figure(abs(change.value), weight.unit), unit: large ? .footnote : .caption))")
                     .font(.system(large ? .body : .callout, design: .rounded).weight(.bold))
                 let row = Text("\(value)\u{a0} \(change)").lineLimit(1)
                 if textSize <= .large { row.minimumScaleFactor(0.5) } else {
@@ -1010,7 +1067,7 @@ private struct WeightCard: View {
 }
 
 /// The drawing of a type in the color of text, or nothing for a name without one.
-private struct TypeIcon: View {
+struct TypeIcon: View {
     let name: String?
 
     var body: some View { Shaped(drawing: name.flatMap { Drawing.all[$0] }) }
@@ -1247,14 +1304,14 @@ private struct LineChart: View {
 }
 
 /// A figure in the server's words with its unit small and gray: "433 kcal left".
-private func quiet(_ figure: String, unit: Font? = nil) -> Text {
+func quiet(_ figure: String, unit: Font? = nil) -> Text {
     let parts = figure.split(separator: " ", maxSplits: 2)
     guard parts.count > 1 else { return Text(figure) }
     let name = (unit.map { Text(parts[1]).font($0) } ?? Text(parts[1])).fontWeight(.regular).foregroundStyle(.secondary)
     return Text("\(parts[0])\u{a0}\(name)\(parts.count > 2 ? " \(parts[2])" : "")")
 }
 
-private struct NoRecords: View {
+struct NoRecords: View {
     var body: some View {
         ContentUnavailableView("No records", systemImage: "fork.knife", description: Text("What you log in a chat appears here."))
             .padding(.top, 60)
@@ -1267,7 +1324,7 @@ private struct NoFoodOrExercise: View {
     }
 }
 
-private extension Color {
+extension Color {
     static func pair(_ light: Int, _ dark: Int) -> Color {
         Color(UIColor {
             let hex = $0.userInterfaceStyle == .dark ? dark : light

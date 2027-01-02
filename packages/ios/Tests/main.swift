@@ -368,7 +368,7 @@ let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0
 func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {
     try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"weight_unit": "kg", "date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
 }
-check(try quietDay("null").isEmpty && !quietDay(#"{"value": 180, "unit": "lb"}"#).isEmpty, "a day with only a weight is not empty")
+check(try quietDay("null").isEmpty && !quietDay(#"{"value": 82.4, "unit": "kg"}"#).isEmpty, "a day with only a weight is not empty")
 func weighed(_ value: String, _ since: String) throws -> DayRecords {
     try quietDay(#"{"value": 82.4, "unit": "kg"}"#, change: #"{"value": \#(value), "since": "\#(since)"}"#)
 }
@@ -376,7 +376,7 @@ func on(_ date: String, year: Bool = false) -> String { Day(date)!.text(year: ye
 check(try weighed("-0.5", "2026-03-09").weightSpoken == "Weight, 82.4 kg, down 0.5 kg since \(on("2026-03-09"))"
       && weighed("0.4", "2026-02-27").weightSpoken == "Weight, 82.4 kg, up 0.4 kg since \(on("2026-02-27"))"
       && weighed("0", "2026-03-09").weightSpoken == "Weight, 82.4 kg, no change since \(on("2026-03-09"))", "a weight change in words")
-check(try ["-0.5", "0.4", "0"].map { try weighed($0, "2026-03-09").weightChange?.arrow } == ["↓", "↑", "="], "and its mark")
+check([-0.5, 0.4, 0].map { Way($0).symbol } == ["arrow.down.right", "arrow.up.right", "arrow.right"], "one arrow for a change, up, down or level")
 check(try weighed("-0.5", "2026-03-09").weightChangeWords == "down 0.5 kg since \(on("2026-03-09"))" && quietDay("null").weightChangeWords == nil, "what a tap on it says")
 check(Day("2026-12-30")!.full == "Wed, Dec 30, 2026", "a date in full")
 check(try weighed("1", "2025-12-30").weightSince == "since \(on("2025-12-30"))"
@@ -388,9 +388,9 @@ func against(_ rows: String) throws -> DayRecords {
     try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"targets\": [\(rows)").utf8))
 }
 let measured = try against("""
-  {"name": "kcal", "unit": "kcal", "level": 0.9, "target": 1800, "extra": 399, "budget": 2199, "eaten": 1306, "pct": 59, "left": 893, "over": 0, "estimated": true},
-  {"name": "protein_g", "unit": "g", "level": 0.5, "target": 120, "extra": 0, "budget": 120, "eaten": 60, "pct": 50, "left": 60, "over": 0, "estimated": true},
-  {"name": "fat_g", "unit": "g", "level": null, "target": 60, "extra": 0, "budget": 60, "eaten": 63.9, "pct": 107, "left": 0, "over": 3.9, "estimated": true}
+  {"name": "kcal", "unit": "kcal", "rule": "le", "level": 0.9, "target": 1800, "extra": 399, "budget": 2199, "eaten": 1306, "pct": 59, "left": 893, "over": 0, "estimated": true},
+  {"name": "protein_g", "unit": "g", "rule": "ge", "level": 0.5, "target": 120, "extra": 0, "budget": 120, "eaten": 60, "pct": 50, "left": 60, "over": 0, "estimated": true},
+  {"name": "fat_g", "unit": "g", "rule": "le", "level": null, "target": 60, "extra": 0, "budget": 60, "eaten": 63.9, "pct": 107, "left": 0, "over": 3.9, "estimated": true}
 """)
 check(measured.budget?.spoken == "Calorie budget: 1306 kcal eaten, 59% of 2199 kcal, 893 kcal left, 1800 plus 399 from exercise"
       && measured.budget?.sum == "1800 + 399 exercise" && measured.nutrientTargets.allSatisfy { $0.sum == nil }
@@ -480,6 +480,80 @@ let emptyPeriod = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
  "averages": null, "estimated": {"eaten": false, "burned": false, "net": false}, "weight": {"unit": null, "points": [], "change": null}}
 """.utf8))
 check(emptyPeriod.isEmpty && !week.isEmpty, "a period without records")
+
+// The made-up week of Dec 21 to 27, 2026, as the server answers it, and the same with some of it replaced.
+let calendarWeek = try Data(contentsOf: URL(fileURLWithPath: "Tests/week.json"))
+func weekRecords(_ changes: [String: Any] = [:]) throws -> WeekRecords {
+    let json = try JSONSerialization.jsonObject(with: calendarWeek) as! [String: Any]
+    return try AgentAPI.decoder.decode(WeekRecords.self, from: JSONSerialization.data(withJSONObject: json.merging(changes) { $1 }))
+}
+let lastWeek = try weekRecords(), lastNet = lastWeek.calories!.net, lastChart = lastNet.chart!
+check(lastWeek.title == "Last week" && lastWeek.start.iso == "2026-12-21" && lastWeek.profileName == "Test user" && !lastWeek.empty
+      && lastWeek.days.map(\.state) == ["counted", "empty"] + Array(repeating: "counted", count: 5), "a week and the states of its days")
+let current = try weekRecords(["next": NSNull()])
+check(lastWeek.beside(-1)?.iso == "2026-12-20" && lastWeek.beside(1)?.iso == "2026-12-28" && current.beside(2) == nil, "the ranges beside it")
+check(lastWeek.netSpoken == "Net calories, down 1283 kcal, 6 of 7 days"
+      && lastWeek.weightSpoken == "Weight, from 82.8 to 82.1 kg, down 0.7 kg, Dec 20 to Dec 27", "what it came to")
+func weightWords(_ weight: [String: Any?]) throws -> String { try weekRecords(["weight": weight]).weightSpoken }
+let to: [String: Any] = ["value": 82.1, "date": "2026-12-27"]
+check(try weightWords(["unit": "kg", "from": nil, "to": to, "change": nil, "way": nil, "detail": "Dec 27, first weigh-in"]) == "Weight, 82.1 kg, Dec 27, first weigh-in"
+      && weightWords(["unit": "kg", "from": to, "to": to, "change": 0, "way": "level", "detail": "Dec 20 to Dec 27"]) == "Weight, from 82.1 to 82.1 kg, no change, Dec 20 to Dec 27"
+      && weightWords(["unit": nil, "from": nil, "to": nil, "change": nil, "way": nil, "detail": nil]) == "Weight, no weigh-in", "a weight that stayed, a first one and none")
+check(lastWeek.weightLine?.points.map { $0?.value } == [nil, nil, 82.4, 82.4, 81.9, 81.6, 82.1]
+      && lastWeek.weightLine?.ticks.map(\.label) == ["81.5", "82.0", "82.5"], "its weigh-ins by day")
+
+// From −700 at the top, as the goal is negative, to +200 at the bottom.
+check(lastNet.headline?.note == "2 of 6 days met" && lastNet.notice == nil && lastChart.days.map(\.value) == [-157, nil, 179, -20, -665, -461, -159]
+      && lastChart.days.map(\.level) == [0.3925, nil, 0, 0.05, 1, 1, 0.3975] && lastChart.ticks.map(\.goal) == [nil, true]
+      && lastChart.days[4].detail == "Net −665 kcal · goal −400" && lastChart.days[1].detail == "no record", "each day's net against its goal")
+check([-700, 200, -250, -5000, 5610].map(lastChart.place) == [0, 1, 0.5, 0, 1] && lastChart.aside(-400) == 0, "the sign of the goal is up, and what is beyond the drawing ends at its edge")
+func chart(_ up: String, _ low: Double, _ high: Double) throws -> WeekRecords.Calories.Net.Chart {
+    try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": "\#(up)", "low": \#(low), "high": \#(high), "ticks": [], "headline": null, "notice": null, "days": []}"#.utf8)).chart!
+}
+check(try [-700, 300, 50].map(chart("positive", -700, 300).place) == [1, 0, 0.25], "without a negative goal more is up")
+check(try chart("negative", -900, 100).aside(-100) == -1 && chart("negative", -900, 100).aside(-160) == 0 && chart("negative", -900, 100).aside(50) == 1
+      && chart("positive", -900, 100).aside(-50) == 1 && chart("negative", -900, 100).aside(0) == -1, "a goal's name stands away from a zero that is near")
+let noNet = try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": null, "low": null, "high": null, "ticks": [], "headline": null, "notice": "No base burn set. You can set it in chat.", "days": null}"#.utf8))
+check(noNet.chart == nil && noNet.notice == "No base burn set. You can set it in chat.", "no net without a base burn, and why")
+check(["today", "empty", "counted", "future"].map { WeekRecords.Entry(date: Day("2026-12-31")!, state: $0).without } == ["open", "no record", nil, nil], "the words of a day without a bar")
+if let calories = lastWeek.calories {
+    check(calories.high == 2113 && calories.days[0].burned?.parts.map(\.detail) == ["Base burn, 1740 kcal", "Swimming, 269 kcal"]
+          && calories.days[0].eaten?.parts.map(\.type) == ["breakfast", "lunch", "dinner", "snack"] && calories.days[1].eaten == nil
+          && calories.days[1].note == "no record" && calories.days[2].line == "Eaten 1919 · Burned 1740 · Net +179 kcal", "the parts of a day")
+}
+check(lastWeek.trackers.map(\.title) == ["Protein", "Fat", "Carbs", "Fiber"] && lastWeek.trackers.map(\.average) == [100.9, 62.5, 180.2, 20.8]
+      && lastWeek.trackers.map { $0.target?.label } == ["≥ 130 g", "≤ 60 g", "≤ 180 g", "≥ 28 g"]
+      && lastWeek.trackers[0].days[2].detail == "95.8 g · 74% of 130 g" && lastWeek.trackers[0].days[2].level == 0.7369, "its nutrients and their goals")
+check([0, 90, 180, 400].map(WeekRecords.Tracker(name: "", title: "", unit: "g", average: nil, target: nil, high: 180, days: []).height) == [0, 0.5, 1, 1], "a bar is never higher than the drawing")
+check(lastWeek.foodTypes.rows.map(\.pct) == [38, 36, 19, 5, 2] && lastWeek.exercise.count == 3 && lastWeek.exercise.rows.map(\.detail) == ["60 min", "5 km"], "its types")
+let firstDay = try weekRecords(["weight_line": NSNull(), "calories": NSNull(), "profile_name": NSNull(), "trackers": [],
+                                "net": ["value": nil, "unit": "kcal", "days": 0, "detail": "No finished day is counted yet"] as [String: Any?]])
+check(firstDay.netSpoken == "Net calories, No finished day is counted yet" && firstDay.weightLine == nil && firstDay.calories == nil && firstDay.profileName == nil, "a week with little in it")
+check(steps([nil, 0.5, 0.8, nil, 0.8]) == [[CGPoint(x: 1, y: 0.5), CGPoint(x: 2, y: 0.5), CGPoint(x: 2, y: 0.8), CGPoint(x: 3, y: 0.8)],
+                                           [CGPoint(x: 4, y: 0.8), CGPoint(x: 5, y: 0.8)]], "a goal that changes is a step, and one that is missing a gap")
+let stacked = try AgentAPI.decoder.decode(WeekRecords.Calories.Bar.self, from: Data("""
+{"kcal": 800, "parts": [{"type": "lunch", "title": "Lunch", "icon": "lunch", "kcal": 600, "detail": ""}, {"type": "drink", "title": "Drink", "icon": null, "kcal": 0, "detail": ""},
+                        {"type": "snack", "title": "Snack", "icon": null, "kcal": 200, "detail": ""}]}
+""".utf8)).places(high: 1000, height: 100)
+check(stacked.map(\.part) == [0, 2] && stacked.map(\.bottom) == [0, 60] && stacked.map(\.height) == [60, 20], "parts stand on each other, and one without calories nowhere")
+check(WeekKind.allCases.map(\.rawValue) == ["week", "last7"] && WeekKind.allCases.map(\.name) == ["Mon–Sun", "Last 7 days"] && WeekKind.week.current == "This week", "the ways to choose the days")
+let wide = Columns(margin: 34, width: 349, count: 7), thin = Columns(margin: 34, width: 344, count: 31)
+check(thin.each == 10 && thin.middle(0) == 39 && thin.middle(30) == 339, "columns of any number of days")
+check(wide.each == 45 && wide.middle(0) == 56.5 && wide.middle(6) == 326.5 && [33.9, 34, 78.9, 79, 348.9, 349].map(wide.day) == [nil, 0, 0, 1, 6, nil], "the day under a finger")
+// Tuesday's base burn without food, and Wednesday's with a low part on its food.
+let bars = [CGRect(x: 83.5, y: 26, width: 17.5, height: 124), CGRect(x: 128.5, y: 26, width: 17.5, height: 124),
+            CGRect(x: 147, y: 50, width: 17.5, height: 100), CGRect(x: 147, y: 46, width: 17.5, height: 4)]
+func tapped(_ x: Double, _ y: Double) -> Int? { nearest(CGPoint(x: x, y: y), in: bars, of: wide) }
+check(tapped(118, 145) == nil && tapped(100, 145) == 0 && tapped(125, 145) == 1, "a tap means a part of its own day, and nothing beside an only bar")
+check(tapped(155, 48) == 3 && tapped(155, 30) == 3 && tapped(155, 80) == 2 && tapped(155, 20) == nil && nearest(.zero, in: [], of: wide) == nil, "the part it is on or next to")
+check(try lastWeek.days.reached == 7 && weekRecords(["days": [["date": "2026-12-28", "state": "today"], ["date": "2026-12-29", "state": "future"]]]).days.reached == 1
+      && [WeekRecords.Entry]().reached == 0, "the days up to today")
+check(unbroken("Net −665 kcal · goal −400") == "Net\u{a0}−665\u{a0}kcal\u{a0}· goal\u{a0}−400", "where the words of a day may break")
+func dates(_ start: String, seen: String) -> String { let day = Day(start)!; return day.text(to: day.adding(6), seen: Day(seen)!) }
+check(dates("2026-12-21", seen: "2026-12-31") == "Dec 21 – 27" && dates("2026-12-28", seen: "2026-12-31") == "Dec 28 – Jan 3"
+      && dates("2026-12-28", seen: "2027-01-05") == "Dec 28 – Jan 3" && dates("2026-12-19", seen: "2027-01-05") == "Dec 19 – 25, 2026"
+      && dates("2026-11-30", seen: "2027-01-05") == "Nov 30 – Dec 6, 2026" && dates("2026-12-28", seen: "2028-01-05") == "Dec 28, 2026 – Jan 3, 2027",
+      "a week's dates, with the year in another one")
 
 let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""
 {"weight_unit": "kg", "unit": "kg", "scans": [
