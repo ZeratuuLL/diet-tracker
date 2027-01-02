@@ -51,6 +51,9 @@ import SwiftUI
     private(set) var savesUnit = false
     private var refusal: String?  // of the last choice of a weight unit
     private var unconfirmed: String?  // the unit that was chosen last, until figures come in it
+    private(set) var savesMark = false
+    private var markRefusal: (day: Day, words: String)?  // of the last press that says that nothing was eaten, or takes it back
+    private var unconfirmedMark: (day: Day, marked: Bool)?  // that press when no answer came to it, until the day comes so
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var newest: [Request: Int] = [:]  // the latest started read that an answer shows
     private let api: AgentAPI
@@ -76,10 +79,18 @@ import SwiftUI
     var answer: Answer? { answers[request] }
     var problem: APIError? { problems[request] }
 
-    /// Why the last choice of a weight unit may not hold, until the next one or another view.
+    /// Why the last choice of a weight unit may not hold, until the next one, another view or new records.
     var unitProblem: String? { savesUnit ? nil : refusal ?? unconfirmed.map { "\($0) is not confirmed. Choose again." } }
 
-    func leaveUnitProblem() { if !savesUnit { (refusal, unconfirmed) = (nil, nil) } }
+    /// Why the last press on "I ate nothing" or "Undo" of this day may not hold, until the next one, another view or new records.
+    func markProblem(on day: Day) -> String? {
+        savesMark ? nil : markRefusal?.day == day ? markRefusal?.words : unconfirmedMark?.day == day ? "Not confirmed. Try again." : nil
+    }
+
+    func leaveProblems() {
+        if !savesUnit { (refusal, unconfirmed) = (nil, nil) }
+        if !savesMark { (markRefusal, unconfirmedMark) = (nil, nil) }
+    }
 
     func move(_ days: Int) {
         let next = day.adding(days)
@@ -158,6 +169,18 @@ import SwiftUI
         savesUnit = false
     }
 
+    /// One press is one write, for the day that was on screen. The day is read again whatever became of it, and nothing is sent again.
+    func mark(nothingEaten marked: Bool, on day: Day) async {
+        guard !savesMark else { return }
+        (savesMark, markRefusal, unconfirmedMark) = (true, nil, nil)
+        do { try await api.save(nothingEaten: marked, on: day, today: .today()) } catch {
+            if let error = error as? APIError, !error.unanswered { markRefusal = (day, error.message) } else { unconfirmedMark = (day, marked) }
+        }
+        answers = answers.filter { $0.key == request }  // the day counts in the ranges too
+        await load()
+        savesMark = false
+    }
+
     func load() async {
         if today != .today() { today = .today() }
         let request = request
@@ -176,6 +199,11 @@ import SwiftUI
             problems[request] = nil
             profileName = answer.profileName
             if answer.weightUnit == unconfirmed { unconfirmed = nil }
+            // A refusal speaks of the records as they were at the press. Each press reads them itself, and a later read may find others.
+            if !savesUnit { refusal = nil }
+            if !savesMark { markRefusal = nil }
+            if case .day(let day) = answer, let (date, marked) = unconfirmedMark, day.date == date,
+               day.nothingEaten == marked || !day.takesMark(today: today) { unconfirmedMark = nil }
             if case .week(let week) = answer, request == self.request { arrive(at: week) }
         } catch {
             guard !Task.isCancelled, number > newest[request] ?? 0 else { return }

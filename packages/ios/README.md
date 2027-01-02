@@ -125,7 +125,7 @@ The app opens on the Dashboard tab, on today; only the first launch asks for the
 right starts a new chat, as in the chat list.
 
 The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day, Week
-(Monday to Sunday, or the past 7 days), Month (a calendar month, or the past month) and Scans. Apart from the weight unit it only reads; records are changed in a chat.
+(Monday to Sunday, or the past 7 days), Month (a calendar month, or the past month) and Scans. Apart from the weight unit and the mark that nothing was eaten it only reads; records are changed in a chat.
 
 - Every figure is shown as the server sends it. The app does not add, round or convert. In totals and changes the unit is
   small and gray (`quiet`).
@@ -140,6 +140,12 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
 - Below the ring stands how much of the budget is eaten, as "59% of 2199 kcal", and what is left or
   over. The budget includes the day's exercise. Only when there was some, dots below the figure mark
   it, and a tap shows the sum, such as "1800 + 399 exercise".
+- A day without food up to today has one press under the ring (`NothingEaten`): "I ate nothing" marks the day, "Undo" takes the mark
+  off. A marked day has the 0 of what was eaten and "Nothing eaten". Without the mark the 0 is not shown, as nothing is known: "—"
+  stands in its place in the ring and the shares, with "No food record". On a page with nothing but "No records" the press stands under that. It
+  saves once, for the day it was drawn for, and is disabled until that day is read again; nothing else sends the mark. Below it stand the
+  server's words when it refused, until the day is read again after that, or "Not confirmed. Try again." until the day comes as it was
+  wanted or with food.
 - A change has one arrow in every view (`Way`): 45 degrees up or down, or level.
 - Beside the weight stands how it changed since the last earlier day with one; a tap shows the words in a bubble under them,
   such as "Down 0.5 kg since Dec 29". Up to the normal text size the two stay on one row, whose type gets smaller where
@@ -149,14 +155,15 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
   and a chat change it. What it marks is the `weight_unit` of the answer on screen, so never another unit than the
   figures have. Pressing it disables it, saves the unit and reads the view again, whatever became of the save. Below
   it stand the server's words when it refused, or "lb is not confirmed. Choose again." when no figures in lb came:
-  until the next choice, another view or, for the second, figures in lb. Each half takes a tap within 44 points.
+  until the next choice, another view or, for the first, the next figures after that, for the second, figures in lb. Each half takes a tap within 44 points.
 - Daily targets shows "50% of 130 g" with a bar for each; VoiceOver also reads what is left or over.
 - How a day stands against its budget or a target has one color rule: `Color.level` takes the server's `level`, from red
   at 0 over orange and yellow to green at 1, and is gray without one. It colors the target's bar, the dot below the
   ring and the bars of Week and Month. Protein, fat and carbs have fixed colors that are none of these. The web page uses the same values; change both.
 - "Eaten and burned" draws the server's `flow`: the base burn, each food and exercise in the order of the
   day, each from where the one before it ended, and a marker where the day ended, whose figure also stands
-  at the top. There is no Net without food or without a base burn. A day that does not fit scrolls sideways,
+  at the top. There is no Net before what was eaten is known, by food or the mark, or without a base burn. A step
+  of 0 kcal, such as "Nothing eaten", is a thin mark. A day that does not fit scrolls sideways,
   and half a column that fades at the edge says so. Under each column stand the icon and the name of its
   type. A tap on a column brings it into view and shows the step's `detail` in a bubble above the chart, in the
   place of the card's title, until the chart scrolls or changes its size or anything else is tapped. So it covers
@@ -164,7 +171,7 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
   page scrolls to it once. Nothing opens for an empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and
   colors. The web page has the same except for the place of the bubble, which there is below the chart; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
-  that have no target. The app remembers on the phone whether it is open.
+  that have no target. The app remembers on the phone whether it is open. With nothing to list there is no such row.
 - A net is a size and the name of its side, "665 kcal deficit", here and in Week and Month. Those words come whole from the
   server, as `figure` and `detail`; the app only shows the number of a `figure` by itself where a side has no room (`number`).
   The steps of the chart keep their signs. The app does not read the server's `kcal_net`, which is only for older builds and means something else.
@@ -197,14 +204,19 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
   the zero, so each side is named once (`marks`, `sideMarks`). The drawing begins lower, or ends higher, where such words would
   reach into what is there (`inset`). A row of Month's Breakdown is too low for that:
   there the words move and the bars keep their height. All words of a scale have the size in which "surplus" has room in the
-  margin, which grows with the text (`Columns.word`).
-  A bar with `cut` ends jagged at the edge of the drawing. Breakdown has two
+  margin, which grows with the text (`Columns.word`). At the accessibility text sizes the net of that view
+  has two lines over it, as a chosen day's net and base burn need them there.
+  A bar with `cut` ends jagged at the edge of the drawing. In Week each net stands directly beyond the end of its bar
+  (`middle(of:)`), or beyond a goal's line that it would meet there, and the drawing leaves room for it. At the accessibility
+  text sizes it stands on its end, as "no record" does, and has the card's background, so that the line goes behind it.
+  Breakdown has the nets in a row over its bars, and Month has none. Breakdown has two
   bars a day: burned, and eaten by type. There a tap takes the nearest part of the bar under it, because a small one is lower
   than a finger, or where there is none the day. Without a base burn there is no net, and only Breakdown shows.
 - A nutrient's bar stands on zero and fills a gray track up to the day's goal. Above the goal it goes on, with a line across it
   there. A day with nothing eaten of it has the track and a thin mark; one without a record has neither.
 - For a range in which a goal changes the server sends `goals`: its `caption`, which says what held when, stands under the head of the
   card, and a thin upright line at the first day of each other goal. They are in Net and the nutrients, not in Breakdown.
+- A marked day counts, with 0: a thin mark at zero in Breakdown, where Week writes "0 kcal", and in each nutrient's empty track.
 - On a day without a bar stands "no record", "open" today, or a dash when only its base burn is missing.
 - A tap on a weekday of Calories opens it in Day, and Week is still on the same range afterwards.
 - Month is drawn by the same views with thinner columns, which have no room for words: no nets above the bars, nothing on a day

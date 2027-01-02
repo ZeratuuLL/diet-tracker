@@ -295,6 +295,13 @@ class DayClose(Base):
         self.records.delete_targets("2026-03-02", ["fat_g"])
         self.save("chat:5")
 
+    def test_the_mark_that_nothing_was_eaten_needs_a_new_recap(self):
+        self.records.delete("f1")
+        for turn, marked in enumerate((True, False)):
+            self.records.open_close(DAY, f"chat:{turn}")
+            self.records.set_nothing_eaten(DAY, DAY, marked)
+            self.save("chat:99", "records_changed")
+
     def test_a_new_summary_replaces_the_days_earlier_one(self):
         for turn, text in ((1, "Eggs."), (3, "Eggs and a run.")):
             self.records.open_close(DAY, f"chat:{turn}")
@@ -304,6 +311,49 @@ class DayClose(Base):
     def test_a_recap_from_another_version_is_out_of_date(self):
         document = self.records.read()
         self.assertNotEqual(store._digest(document, DAY), store._digest({**document, "version": 1}, DAY))
+
+
+class NothingEaten(Base):
+    def marked(self):
+        return self.records.read()["nothing_eaten"]
+
+    def test_set_and_removed(self):
+        for day, marked, changed, left in ((DAY, True, True, [DAY]), (DAY, True, False, [DAY]), ("2026-03-08", True, True, ["2026-03-08", DAY]),
+                                           (DAY, False, True, ["2026-03-08"]), (DAY, False, False, ["2026-03-08"])):
+            self.assertEqual((self.records.set_nothing_eaten(day, DAY, marked), self.marked()), (changed, left))
+
+    def test_refused(self):
+        self.add("food", FOOD)
+        self.add("food", {**FOOD, "date": "2026-03-09", "kcal": 0})
+        self.add("food", {**FOOD, "date": "2026-03-09"})
+        for day, words in ((DAY, "Mar 10 has 1 food entry, so it already counts with what it says."),
+                           ("2026-03-09", "Mar 9 has 2 food entries, so it already counts with what they say."),
+                           ("2026-03-11", "Mar 11 has not begun. A day can be marked from its own date on.")):
+            with self.subTest(day), self.assertRaises(Invalid) as raised:
+                self.records.set_nothing_eaten(day, DAY, True)
+            self.assertEqual(raised.exception.parameter, "date")
+            self.assertIn(words, raised.exception.message)
+        self.refused("marked", self.records.set_nothing_eaten, "2026-03-08", DAY, None)
+        self.refused("today", self.records.set_nothing_eaten, "2026-03-08", None, True)
+        self.assertEqual(self.marked(), [])
+
+    def test_food_takes_the_mark_off(self):
+        eaten = self.add("food", {**FOOD, "date": "2026-03-08"})
+        for day in ("2026-03-09", DAY):
+            self.records.set_nothing_eaten(day, DAY, True)
+        self.add("exercise", RUN)
+        self.assertEqual((self.records.unmarked, self.marked()), (None, ["2026-03-09", DAY]))
+        with self.assertRaises(Invalid):   # one of them is refused, so none is saved and the mark stays
+            self.records.add_many("food", [FOOD, {**FOOD, "type": "brunch"}])
+        self.assertEqual(self.marked(), ["2026-03-09", DAY])
+        self.add("food", FOOD)
+        self.assertEqual((self.records.unmarked, self.marked()), (DAY, ["2026-03-09"]))
+        self.records.change(eaten["id"], {"date": "2026-03-09"})
+        self.assertEqual((self.records.unmarked, self.marked()), ("2026-03-09", []))
+        self.records.change(eaten["id"], {"kcal": 1})
+        self.assertIsNone(self.records.unmarked)
+        self.records.delete(eaten["id"])
+        self.assertEqual(self.marked(), [])   # a mark is set by the person only
 
 
 class TheFile(Base):
@@ -324,8 +374,8 @@ class TheFile(Base):
                  "The records file is not valid and was left as it is: food f1: type must be one of breakfast, lunch, dinner, "
                  "snack, sweets, drink, alcohol. Correct that entry or put back a backup."),
                 ("{", "records_invalid", "it is not JSON"), ("[]", "records_invalid", "the file must be an object."),
-                ('{"version": 2}', "records_unconverted", "These records are version 2; this app reads version 4. Run `bin/diet convert`"),
-                ('{"version": 5}', "records_unconverted", "These records are version 5; this app reads version 4. Update the app.")):
+                ('{"version": 2}', "records_unconverted", "These records are version 2; this app reads version 5. Run `bin/diet convert`"),
+                ('{"version": 6}', "records_unconverted", "These records are version 6; this app reads version 5. Update the app.")):
             with self.subTest(text=text[:20]):
                 self.records.path.write_text(text)
                 for act in (self.records.read, lambda: self.add("food", FOOD), lambda: self.records.delete("f1")):

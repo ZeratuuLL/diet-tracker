@@ -55,7 +55,7 @@ has a New chat of its own in its header; `#/new` is a new chat and `#/c/{id}` a 
 "Dashboard", above the chat list, leads back to it: Day, Week (Monday to Sunday or the
 past 7 days), Month (a calendar month or the past month) and Scans, from the
 [dashboard API](../diet/README.md#dashboard-api).
-`app.js` calls `Dashboard.show(container, saveUnit, name)` and `Dashboard.hide()` and knows nothing
+`app.js` calls `Dashboard.show(container, saves, name)` and `Dashboard.hide()` and knows nothing
 else about it. `name` is the line under "Dashboard" that takes the `profile_name` of each answer; it
 takes no room without one.
 
@@ -70,6 +70,16 @@ takes no room without one.
   switch until the next choice or another view. When the save or the reading after it gets no
   answer, the page says that the unit is not confirmed, until figures in it come. It repeats neither
   the save nor the reading.
+- A day up to today without a food record has one press under the ring, or under "No records": "I ate
+  nothing" marks the day, and "Undo" takes the mark off ([Marking a day](../diet/README.md#marking-a-day)).
+  It is one write, for the day that the button stands on, and the page never sends one otherwise or
+  again. Until it is saved and the day read again the button takes no press, and neither does anything
+  of a day while another is being read. The server's refusal, also of a day that has food by then,
+  stands under it until the day is read once more. That the save is not confirmed stands there until
+  the day reads as it was wanted, or with food. Both go with the next press or another day.
+- Without food and without the mark (`eaten_known` false) nobody knows what was eaten: "—" stands in
+  the ring and for each percentage, with "No food record", and the 0 in the answer is not shown. What is
+  left is the budget, and stays. A marked day has its 0 and "Nothing eaten".
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
 - Day shows how the weight changed since the last earlier day with one: an arrow up or down to the
   right, or a level one (`direction`, also for Week and Month), and the size without its sign, in one color
@@ -106,6 +116,8 @@ takes no room without one.
   from the server (`figure`, `detail`, a tick's `side`), and nothing here joins a number and a side. Where
   there is room only for the number, it is that of the `figure` (`numberOf`). Signs stand only before the
   steps of the chart and in the two lists.
+- A step of 0 kcal is a thin mark at its level, also "Nothing eaten" on a marked day, which has no icon.
+  Its name has the room of two lines.
 - Net is no column. The last line leads to a short flat mark at the level where the day ended, with
   its `figure` at the right of it: 24 by 4 px, or 16 by 4 px and only "Net" in a
   chart under 600 px, where the figure in the title is near. Closer to the zero line than 0.8 of the
@@ -127,7 +139,7 @@ takes no room without one.
   under the usual 3 to 1, on purpose: every warm color dark enough for 3 to 1 and still unlike the
   levels looked brown. Each bar has its signed figure and its type, so none depends on its color.
 - Under the chart, one button opens the nutrients without a target, the food and the exercise. The
-  device remembers that (`diet-tracker.day-lists` in local storage).
+  device remembers that (`diet-tracker.day-lists` in local storage). A day with nothing to list does not have it.
 - Day's net is always `energy.net`. The `kcal_net` that the API still
   has is an older figure without the base burn: do not show it.
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
@@ -137,7 +149,7 @@ takes no room without one.
   server's `level`: `levelColor` goes from 0 for red over orange and yellow to 1 for green, mixing the
   `--level-…` colors between those in OKLCH. Without a `level` the color is gray. Never work out a
   color from a percentage here. In Day the percentage always stands beside it. In Week the number of
-  a day's net stands above its bar. A nutrient's amount and percentage in Week, and every figure of a day in
+  a day's net stands at the end of its bar. A nutrient's amount and percentage in Week, and every figure of a day in
   Month, show on hover, tap or focus, and are in the text for assistive technology.
 - The bar with the views and the dates is arranged by the width of the dashboard, not of the window,
   because the chat list takes some of it (`@container dash`, in em for enlarged text). The name
@@ -181,6 +193,12 @@ color, the ends of a scale and every sentence come with the answer.
   the other, stands beside the line, or beyond it where it would touch the "0" (`--shift`); with a goal of
   0 "goal" stands over the "0". A side that no goal names stands next to the "0" (`sides`) and can go on
   below the chart. Over its top the chart leaves room for these words (`--name`). A bar that is `cut` ends jagged at the edge.
+- In Week's Net each finished day has its number right at the end of its bar, over one that goes up and
+  under one that goes down (`figureAt`). One that the goal's line would cross stands just beyond the line:
+  a line cut by a figure looks like a minus before it. Only enlarged text, which is upright, stays at its
+  bar and covers the line. Over and under the chart is room for one (`--room`), and the chart is as much lower
+  (`--plot` from `--full`), so that both views end at the same place. In Breakdown the numbers have a row
+  of their own.
 - When a goal changes in the range, the answer's `goals` say which held when: the caption stands under the
   headline of Net and the head of a nutrient, on a wide page over the chart, and an upright line in the
   chart before each day that begins with another goal (`goalWords`, `goalStarts`). The caption stays while
@@ -192,7 +210,9 @@ color, the ends of a scale and every sentence come with the answer.
   amount, which goes on over it with a line across at the goal. An amount of 0 is a thin mark on the
   track. A day without a goal has a gray bar and no track.
 - A day without a food record has no bar and no track, so that it is not taken for zero. It says "no
-  record", on two lines, or upright where a column is too narrow for that.
+  record", on two lines, or upright where a column is too narrow for that. A day marked as one without
+  food counts with 0, a thin mark at zero in Breakdown, where the answer's `note` says "0 kcal", in
+  Month's row of what was eaten and on each nutrient's track.
 - A finger that moves sideways on a chart selects the day under it, without a hold, and the last one
   stays selected (`sliding`); a tap selects too. Up and down it scrolls the page, also from a chart
   (`touch-action`). Days to come are passed over. In Breakdown a slide, or a press beside the parts,

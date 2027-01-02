@@ -9,12 +9,12 @@ API returns.
 | --- | --- |
 | `types.json` | The only list of food and exercise types |
 | `schema.py` | The one definition of what the records file may hold |
-| `store.py` | The records file: save, change, delete, the targets and their rules, the base burn, and the two steps of a day summary |
+| `store.py` | The records file: save, change, delete, the days on which nothing was eaten, the targets and their rules, the base burn, and the two steps of a day summary |
 | `convert.py` | `bin/diet convert`: older records to this version |
 | `calc.py` | All arithmetic: sums, what a day's calories are made of, a value against its target and rule, a day's energy and net, averages, the scales of a range's charts, unit conversion, changes, rounding |
 | `views.py` | The answers for a day, a range, a period, a type and the scans, from the records and `calc.py`, and the words the dashboards show |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device, and the first day and length of a range |
-| `http.py` | The dashboard's requests and the preferences |
+| `http.py` | The dashboard's requests, the preferences and the mark that nothing was eaten |
 | `records_cli.py` | `bin/diet records` and `bin/diet name` |
 | `tools.py` | The only registry of tools: their names, labels, descriptions, inputs and what each does |
 | `tool_server.py` | Offers the registry to a chat CLI (`bin/diet-tools`) |
@@ -29,7 +29,7 @@ no chat is read to answer a question about earlier days. Every write takes `reco
 and replaces the file whole, so a reader needs no lock.
 
 ```
-{"version": 4,
+{"version": 5,
  "profile": {"name": null,                                     shown in the dashboard's top bar, null for none
              "weight_unit": "kg",                              the unit weights are shown in, kg or lb
              "resting": [],                                    base burn, by date
@@ -38,6 +38,7 @@ and replaces the file whole, so a reader needs no lock.
                          "fiber_g": []}},
  "next": {"food": 1, "exercise": 1, "weight": 1, "scan": 1},   the next ID number of each kind
  "food": [], "exercise": [], "weight": [], "scan": [],         records, in the order created
+ "nothing_eaten": [],                                          days on which the person ate nothing, in order
  "day_summary": [],
  "closes": {}}                                                 recaps shown, summary not yet saved
 ```
@@ -69,6 +70,20 @@ and replaces the file whole, so a reader needs no lock.
 - A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
   at the time of confirming and do not follow later corrections.
 
+### Nothing eaten
+
+A day without a food record says nothing about what was eaten. When the person ate nothing on it, they say so and its
+date goes in `nothing_eaten`. What was eaten is then known, 0, and the day counts like one with food: `eaten_known`
+is true for both.
+
+- A day has the mark or food records, never both. `schema.py` checks that on every read and write, and that the dates stand
+  in order, each once.
+- `set_nothing_eaten(date, today, marked)` sets it or takes it off. It refuses a day with food records, also of 0 kcal,
+  and a day after `today`.
+- Saving a food for a marked day, or moving one to it, takes the mark off in the same write, and `unmarked` has that day.
+  When the write is refused, the mark stays.
+- Nothing else sets it. Without its last food a day has no food record.
+
 ### Types and schema
 
 `types.json` is the only list of types: each has an `id`, the `name` people read, what it `covers`, which
@@ -92,9 +107,9 @@ there. A change that the saved records do not fit needs a new `VERSION` and a co
 ### Converting older records
 
 `convert.py` is the only code that knows version 1, where a food had no type and an exercise had a name and
-fewer fields, version 2, where weights and scans were saved in the unit they were given in, and version 3, where
+fewer fields, version 2, where weights and scans were saved in the unit they were given in, version 3, where
 the calories to eat before exercise were saved instead of the net target, targets had no rule, and there was no
-profile. An older version takes all its steps at once. `schema.py` keeps the older targets only to check those
+profile, and version 4, which had no `nothing_eaten`. An older version takes all its steps at once. `schema.py` keeps the older targets only to check those
 files. It is run with the server stopped:
 
 ```bash
@@ -122,6 +137,8 @@ bin/diet convert --types FILE        # that list with every "type" filled in
 - The profile takes the weight unit, the base burn and the targets, has no name, and gives every target its usual rule. To check
   it, the new file is put back into the old form and compared with the old one: every record, target and
   base burn, then every rule.
+- `nothing_eaten` starts empty, and a result in which anything else differs from version 4 is refused: no day becomes one on
+  which nothing was eaten.
 - The types file holds what the person ate: keep it with the records, outside the checkout.
 
 ### Targets
@@ -182,7 +199,7 @@ none:
 
 `open_close(date, turn)` notes that a chat turn shows the day's recap. `save_summary(date,
 text, turn)` then saves only from a later turn of the same chat, and only while the day's
-food, exercise and weight records, targets, their rules and base burn are the ones recapped. Otherwise
+food, exercise and weight records, the mark that nothing was eaten, targets, their rules and base burn are the ones recapped. Otherwise
 it raises `CloseRefused` with `no_recap`, `same_turn`, `other_chat` or `records_changed`. So a
 summary is never saved in the turn that showed the recap, nor with figures the person has not seen.
 
@@ -202,7 +219,7 @@ The arithmetic is decimal and rounds halves up. Whole numbers are written withou
 point.
 
 - **Net** is calories eaten minus the total burned, which is the day's base burn and its
-  exercise. The whole day's base burn counts, also today. A day without a food record or without a
+  exercise. The whole day's base burn counts, also today. A day without `eaten_known` or without a
   base burn has no net. A period's average covers only the days that have one. A half rounds away
   from zero.
 - `kcal_burned` in totals, sums and averages, and `extra` of the `kcal` row of a day, are **exercise
@@ -236,10 +253,10 @@ point.
   | 0, for the net only | `le`, `ge` | net ≤ 0, net ≥ 0 | 1 when met, else 0; `pct` is null |
 
   The calories of a day are met, and get their `level`, by its net against the net target, not by their percentage. `met`
-  and `level` are null on a day without a food record. `level` is for drawing only, so the chat does not get it.
-- **Averages** divide by the days that have a food or exercise record, not by the length of
+  and `level` are null on a day without `eaten_known`. `level` is for drawing only, so the chat does not get it.
+- **Averages** divide by the days that have a food or exercise record or the mark that nothing was eaten, not by the length of
   the period.
-- **A range**, such as a week, counts the days before today that have a food record, also one of 0 kcal. An
+- **A range**, such as a week, counts the days before today that have a food record, also one of 0 kcal, or the mark that nothing was eaten. An
   average is the sum of their exact amounts divided by how many they are. Net is the sum, not the average, of
   the nets of those that have one. The percents of the food types add up to 100, the largest remainders rounded
   up. Exercise counts on every day before today, and the weight change up to and including today: from the last weigh-in before
@@ -261,9 +278,10 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change` and `split` but with `target_starts`, and none with `kcal_net`, `profile_name` or what is only for drawing. On a day without a food record the chat gets no zeros for what was eaten: its amounts in `totals` and `targets`, and `calories`, are null, as are those of such a day in `per_day`, and the sums when no day has one. A `summary` has no `totals` for the chat: the day's own are current |
+| `set_nothing_eaten` | Mark a day as one on which nothing was eaten, or take the mark off; `text` says what was done. `log_food` and `update_record` say in `nothing_eaten_removed` that they took one off |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change` and `split` but with `target_starts`, and none with `kcal_net`, `profile_name` or what is only for drawing. On a day without `eaten_known` the chat gets no zeros for what was eaten: its amounts in `totals` and `targets`, and `calories`, are null, as are those of such a day in `per_day`, and the sums when no day has one. A `summary` has no `totals` for the chat: the day's own are current |
 | `get_range` | A range as the dashboard API below gives it: a week, the past 7 days, a month or the past month; the current one, an earlier one or that of a date; without what is only for drawing, such as a `level` or a scale, and for a month without the types of each day |
-| `get_records` | How many foods or exercises of one type, or of all and of each, in up to 366 days, their sums, null when there is no such food, and the entries when they are at most 100 |
+| `get_records` | How many foods or exercises of one type, or of all and of each, in up to 366 days, their sums, null when there is no such food, unless nothing was eaten on each of the days, and the entries when they are at most 100; with foods also the days marked in `nothing_eaten` |
 | `set_targets` | Set targets with their rules from today or another day on, or with null none from then on; `saved` says in words what holds. With `eat_kcal` it takes calories to eat and says in `converted` which net target they became |
 | `delete_targets` | Remove the entries of targets that start on a day |
 | `set_resting_burn` | Set the base burn from today or another day on, or with null none from then on |
@@ -305,6 +323,7 @@ Every answer has `profile_name`, null without one, and `weight_unit`, `kg` or `l
 
 ```json
 {"date": "2026-03-10", "profile_name": null, "weight_unit": "kg", "weekday": "Tuesday", "has_records": true,
+ "nothing_eaten": false, "eaten_known": true,
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
             "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": true, "net": true}},
@@ -333,12 +352,13 @@ Every answer has `profile_name`, null without one, and `weight_unit`, `kg` or `l
  "summary": {"text": "…", "totals": {}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 ```
 
-`split`, `weight` and `summary` are null when there is nothing to show. `has_records` means
-a food or exercise record; a day without one can still have a weight or a summary.
+`split`, `weight` and `summary` are null when there is nothing to show. `nothing_eaten` is the person's mark that they ate
+nothing, and `eaten_known` whether the day has that or a food record: without it, show "no food record" and not the 0 of
+the amounts. `has_records` means `eaten_known` or an exercise record; a day without one can still have a weight or a summary.
 `energy` has the base burn that holds on the day and the start date of its entry, exercise, both
 together as `burned`, `net`, and the net target in force with its rule and whether the net meets it, also when there is
 no `kcal` row. Without a base burn `resting`, `burned` and `net` are null; `net` also
-is without a food record. `resting_since` is null only when no entry holds, not when the entry says none.
+is without `eaten_known`. `resting_since` is null only when no entry holds, not when the entry says none.
 `calories` has its slices in the order `protein`, `fat`, `carbs`, `other`, `left`, without those of
 0 kcal; `whole` is `eaten` without a `kcal` row in `targets` or past it. `split` is only for iPhone builds from
 before `calories`; the tools leave it out.
@@ -357,9 +377,9 @@ iPhone builds from before `title`.
 
 `flow` is the day's calories step by step, for a chart: `base`, the base burn, when there is one; each
 `food` (plus) and `exercise` (minus), starting where the step before ended; and `net`, from 0, when
-`energy.net` is not null. The last item ends at the net. Foods and exercises are in one order: by time,
+`energy.net` is not null. On a day with the mark, `nothing`, "Nothing eaten" with 0 kcal and no icon, follows the base burn. The last item ends at the net. Foods and exercises are in one order: by time,
 without a time last, among equals by creation, then food first. `low` and `high` are the lowest and
-highest level reached, 0 included. `steps` is empty on a day without a food or exercise record.
+highest level reached, 0 included. `steps` is empty on a day without `has_records`.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
 
@@ -375,7 +395,7 @@ rule `ge` and else `limit`, is only for iPhone builds from before `rule`.
 ```json
 {"profile_name": null, "weight_unit": "kg", "start": "2026-03-04", "end": "2026-03-10", "days": 7, "days_with_records": 2,
  "per_day": [{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
-              "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
+              "nothing_eaten": false, "eaten_known": true, "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
               "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
               "estimated": {"eaten": true, "burned": true, "net": true},
               "energy": {"resting": 1730, "resting_since": "2026-03-10", "exercise": 410, "burned": 2140, "net": -1670}}],
@@ -409,7 +429,7 @@ The answer has the same fields and the same arithmetic for every kind. For `last
 {"profile_name": "Test user", "weight_unit": "kg", "kind": "week", "length": 7, "start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31", "title": "Last week",
  "previous": "2026-12-20", "next": "2026-12-28", "empty": false, "counted": 6,
  "partial": "6 of 7 days counted: 1 without a food record.",
- "days": [{"date": "2026-12-21", "state": "counted", "label": null}],
+ "days": [{"date": "2026-12-21", "state": "counted", "nothing_eaten": false, "label": null}],
  "net": {"value": -1283, "unit": "kcal", "figure": "1283 kcal deficit", "days": 6, "detail": "6 of 7 days"},
  "weight": {"unit": "kg", "from": {"value": 82.8, "date": "2026-12-20"}, "to": {"value": 82.1, "date": "2026-12-27"},
             "change": -0.7, "way": "down", "detail": "Dec 20 to Dec 27"},
@@ -441,10 +461,12 @@ The answer has the same fields and the same arithmetic for every kind. For `last
 ```
 
 - `title` is null for every other range. `previous` is the day before `start` and `next` the day after `end`, null when
-  the range holds today or is later: asking for that day gives the range beside this one. `empty` means no food, exercise or
-  weigh-in. `partial` says which days are not counted, and is null when all are.
+  the range holds today or is later: asking for that day gives the range beside this one. `empty` means no food, mark that
+  nothing was eaten, exercise or weigh-in. `partial` says which days are not counted, and is null when all are.
 - `days`, those of `calories`, of its `net` and of a tracker, and the `points` of `weight_line` each have `length` entries, `start`
-  first. A day's `state` is `counted`; `empty`, before today and without a food record; `today`; or `future`. Sums,
+  first. A day's `state` is `counted`; `empty`, before today and without a food record or the mark; `today`; or `future`. `nothing_eaten`
+  is the mark: the amounts of such a day are 0, and like one with food it is counted once it is before today. A range with only a
+  marked today is not `empty` and has `calories` and `trackers`, but no counted day. Sums,
   averages and shares of food are over the counted days, and the totals of `exercise` over every day before today.
   Today has its amounts so far, and a future day only the goals of today: one that starts later is not used before its day.
 - A day's `label` is what stands under its column, on the 1st, 8th, 15th, 22nd and 29th day of a `month` ("1", "8") and
@@ -459,10 +481,11 @@ The answer has the same fields and the same arithmetic for every kind. For `last
 - `weight` goes from the last weigh-in before the range, or else the first in it, to the last. `way` is `down`, `up` or `level`. With a
   single weigh-in and none before it, `from`, `change` and `way` are null and `detail` is "Dec 27, first weigh-in". Without any, `to`
   and `weight_line` are null too, and it is "No weigh-in". The day of `from` has its year when that is not the year of `to`.
-- `calories` has each day's parts, and is null when no day up to today has food or exercise. `burned` is the
+- `calories` has each day's parts, and is null when no day up to today has food, the mark or exercise. `burned` is the
   day's base burn, then each type of exercise, and null without a base burn. `eaten` is each type of food, and null
-  without a food record. Their `parts` are in the order of the types and add up to `kcal`, and `high` is the largest
-  `burned` or `eaten`. `note` is "no record" on an `empty` day, to stand in the place of its `eaten`, and else null.
+  without a food record or the mark. Their `parts` are in the order of the types and add up to `kcal`, and `high` is the largest
+  `burned` or `eaten`. `note` is "no record" on an `empty` day and "0 kcal" on a marked one, whose `eaten` has 0 `kcal` and no parts, to stand in the
+  place of the bar of `eaten`, and else null.
   `line` is the figures of a day in words: also "No record", "No record · Burned 1740 kcal", with exercise that day "No
   food record · Burned 2040 kcal", "Eaten 450 kcal" and, for today, "Eaten 1673 · Burned 2129 · 456 kcal deficit so far". An exact 0 is "Net 0 kcal" there. It is
   null for a future day. For the month kinds it has the words of the `rows` and the base burn: "Eaten 1448 · Exercise 373 ·
@@ -497,8 +520,8 @@ The answer has the same fields and the same arithmetic for every kind. For `last
 - The `figure` of a day's net is "665 kcal deficit", today "456 kcal deficit so far", and null without a net. Its `detail` is "665 kcal
   deficit · goal 400 deficit", without a goal and today the `figure`, and else
   "no base burn, so no net" or the words of a tracker's day without food. It is null for one to come.
-- `trackers` has `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food. An
-  `amount` is null on a day without a food record, and 0 when the foods add up to 0. A `goal` with its `rule` is the target in force that
+- `trackers` has `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food or the mark. An
+  `amount` is null on a day without a food record, and 0 on a marked day or when the foods add up to 0. A `goal` with its `rule` is the target in force that
   day, or null; `target` is the one that held last up to today. `average` is null without a counted day. `high` is the end of the scale,
   and a day with `cut` lies beyond it. Today has its `pct` and `level`, but `met` is null. The `detail` of a day is "95.8 g · 74% of
   130 g", "62.5 g so far · 48% of 130 g", without a goal "95.8 g", "no record" or, with exercise that day, "no food record", the last two
@@ -526,6 +549,13 @@ either of them lacks. `unit` is null when no scan has a mass.
 `GET /v1/preferences` gives `{"weight_unit": "lb", "weight_units": ["kg", "lb"]}`: the unit set and those to
 choose from. `POST /v1/preferences` with `{"weight_unit": "kg"}` saves it and gives the same answer; any other
 value is 400. Every answer above follows it from then on.
+
+### Marking a day
+
+`POST /v1/nothing-eaten` with `{"date": "2026-12-11", "today": "2026-12-31", "marked": true}` marks the day as one on which
+nothing was eaten, and with `false` takes the mark off; `today` is the day on the person's device. It answers
+`{"date": "2026-12-11", "nothing_eaten": true}`, also when that was so already. A day with food records or after `today`
+is 400 with the words to show.
 
 ## Commands
 

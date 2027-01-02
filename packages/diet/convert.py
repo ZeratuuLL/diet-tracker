@@ -1,11 +1,12 @@
 """``bin/diet convert``: bring an older records file to this version, all of it or nothing.
 
-This is the only code that knows versions 1 to 3, and each goes through the next one in memory. What
+This is the only code that knows versions 1 to 4, and each goes through the next one in memory. What
 version 1 does not say, the type of a food and of some exercises, comes from a file that the person
 fills in: ``--list`` prints it with every ``type`` empty. Version 2 has weights and a scan's masses as
 entered, in kg or lb; version 3 has them in kilograms, and one unit to show them in. Version 3 has a target for the
 calories to eat before exercise; version 4 has the net target, which is that minus the base burn, a rule with every
-target, and the unit, the base burn and the targets in a profile. Each refusal comes before anything is written and
+target, and the unit, the base burn and the targets in a profile; version 5 has the days on which nothing was eaten, none at
+first. Each refusal comes before anything is written and
 names what is wrong.
 """
 import argparse
@@ -28,6 +29,7 @@ _EXERCISE_TYPES = {**{same: same for same in ("walking", "running", "cycling", "
 _LATER = ("type", "minutes", "distance", "distance_unit")   # an exercise from before them has none of them
 _PARTS = ("version", "next", *KINDS, "day_summary", "targets", "resting", "closes")   # of a file of version 1 or 2
 _PARTS_3 = (*_PARTS, "preferences")
+_PARTS_4 = ("version", "profile", "next", *KINDS, "day_summary", "closes")
 _UNIT, _MASS = schema.Choice(("kg", "lb")), schema.Amount(calc.HUNDREDTH, null=True)
 # Per kind, the fields of a version 2 record: those of now, but for a weight's and a scan's masses.
 _V2 = {**schema.RECORDS,
@@ -65,6 +67,10 @@ def _fault_2(document: dict) -> str | None:
 
 def _fault_3(document: dict) -> str | None:
     return schema.fault(document, 3, parts=_PARTS_3, targets=OLD_TARGET)
+
+
+def _fault_4(document: dict) -> str | None:
+    return schema.fault(document, 4, parts=_PARTS_4)
 
 
 def _faults_1(old: dict) -> Iterator[str]:
@@ -249,6 +255,17 @@ def _compare_targets(old: dict, new: dict) -> None:
             raise Refused(f"{part} would change.")
 
 
+def with_marks(old: dict) -> dict:
+    """The version 5 document of a version 4 one."""
+    return {**old, "version": 5, "nothing_eaten": []}
+
+
+def _compare_marks(old: dict, new: dict) -> None:
+    """Nothing is added but the empty list of days, so that no day becomes one on which nothing was eaten."""
+    if new != {**old, "version": 5, "nothing_eaten": []}:
+        raise Refused("Something else than the empty list of days on which nothing was eaten would change.")
+
+
 def _told(old: dict, new: dict) -> str:
     """What became of the calories to eat, without a value."""
     set_on, lost, without = _starts(old["targets"]["kcal"]), 0, False
@@ -286,10 +303,10 @@ def _old(raw: bytes) -> dict | None:
     except ValueError as error:
         raise Refused(f"The records file is not JSON ({error}).") from None
     version = document.get("version") if isinstance(document, dict) else None
-    if type(version) is not int or version not in (1, 2, 3):
+    if type(version) is not int or version not in (1, 2, 3, 4):
         checked(raw)
         return None
-    wrong = next(_faults_1(document), None) if version == 1 else {2: _fault_2, 3: _fault_3}[version](document)
+    wrong = next(_faults_1(document), None) if version == 1 else {2: _fault_2, 3: _fault_3, 4: _fault_4}[version](document)
     if wrong:
         raise Refused(f"The version {version} records are not valid: {wrong}")
     return document
@@ -309,14 +326,16 @@ def _result(raw: bytes, answers) -> tuple[int, dict, str] | None:
                       "list beside the records, fill in every type, and run `bin/diet convert --types FILE`.")
     types = chosen(old, answers) if answers is not None else {}
     steps = [(lambda document: typed(document, types), _compare, _fault_2), (in_kilograms, _compare_masses, _fault_3),
-             (with_profile, _compare_profile, schema.fault)]   # from version 1, 2 and 3 to the next
-    new = old
+             (with_profile, _compare_profile, _fault_4), (with_marks, _compare_marks, schema.fault)]   # from version 1 to 4 to the next
+    new, told = old, ""
     for step, compare, fault in steps[old["version"] - 1:]:
         before, new = copy.deepcopy(new), step(new)   # the result shares lists with what the step was given
         compare(before, new)
         if wrong := fault(new):
             raise Refused(f"The result would not be valid: {wrong}")
-    return old["version"], new, _told(before, new)
+        if step is with_profile:
+            told = f" {_told(before, new)}"
+    return old["version"], new, told
 
 
 def convert(folder: Path, answers) -> str:
@@ -346,7 +365,7 @@ def convert(folder: Path, answers) -> str:
                 raise Refused(f"The records file was not replaced: {error} The backup {backup.name} stays.") from None
     except Timeout:
         raise Refused("The server is running on these records. Stop it and run this again.") from None
-    return f"Converted {', '.join(f'{len(new[kind])} {kind}' for kind in KINDS)}. {told} The old file is {backup.name}, beside the new one."
+    return f"Converted {', '.join(f'{len(new[kind])} {kind}' for kind in KINDS)}.{told} The old file is {backup.name}, beside the new one."
 
 
 def main(argv: list[str]) -> int:

@@ -115,7 +115,7 @@ struct Totals: Decodable, Equatable {
 /// What a day's exercise burned, and eaten minus this and the base burn, computed by the server.
 struct Energy: Decodable, Equatable {
     let exercise: Double
-    let net: Double?  // not without food or without a base burn
+    let net: Double?  // not before what was eaten is known, or without a base burn
 }
 
 /// A day against its calorie budget or one of its targets, computed by the server.
@@ -135,6 +135,8 @@ struct TargetRow: Decodable, Equatable, Identifiable {
     var sum: String? { extra > 0 ? "\(figure(target)) + \(figure(extra)) exercise" : nil }
     /// The row as VoiceOver reads it: in short, and with what was eaten.
     var spokenShare: String { "\(title), \(figure(pct, "%")) \(ofBudget), \(rest)" }
+    /// The same on a day without a food record, whose 0 is not what was eaten.
+    var spokenUnknown: String { "\(title) \(ofBudget), no food record" }
     var spoken: String {
         "\(title): \(figure(eaten, unit)) eaten, \(figure(pct, "%")) \(ofBudget), \(rest)"
             + (extra > 0 ? ", \(figure(target)) plus \(figure(extra)) from exercise" : "")
@@ -245,7 +247,9 @@ struct DayRecords: Decodable, Equatable {
     let weightUnit: String  // the one set, also without any weight
     let profileName: String?  // none was given
     let date: Day
-    let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
+    let hasRecords: Bool  // food, exercise or the mark below; a day without them can still have a weight or a summary
+    let nothingEaten: Bool  // the person said so; never on a day with food
+    let eatenKnown: Bool  // it has food or that mark; else the 0 of what was eaten means nothing
     let totals: Totals
     let calories: CalorieParts
     let energy: Energy
@@ -262,7 +266,15 @@ struct DayRecords: Decodable, Equatable {
     var budget: TargetRow? { targets.first { $0.name == "kcal" } }
     var nutrientTargets: [TargetRow] { targets.filter { $0.name != "kcal" } }
 
-    /// "3 foods · 1 exercise"
+    /// Whether the person can say that they ate nothing, or take it back.
+    func takesMark(today: Day) -> Bool { (nothingEaten || !eatenKnown) && date.days(after: today) <= 0 }
+
+    /// The ring as VoiceOver reads it.
+    var caloriesSpoken: String {
+        eatenKnown ? budget?.spoken ?? "Calories eaten, \(figure(totals.kcalEaten, "kcal"))" : budget?.spokenUnknown ?? "Calories eaten, no food record"
+    }
+
+    /// "3 foods · 1 exercise"; empty when there is nothing to list
     var counts: String {
         [(food.count, "food"), (exercise.count, "exercise")].filter { $0.0 > 0 }
             .map { "\($0) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
@@ -295,9 +307,9 @@ struct DayRecords: Decodable, Equatable {
 /// each from where the one before it ended, and the net.
 struct Flow: Decodable, Equatable {
     struct Step: Decodable, Equatable {
-        let kind: String  // base, food, exercise or net
+        let kind: String  // base, nothing (was eaten), food, exercise or net
         let title: String  // under the column, as "Lunch"
-        let icon: String?  // the name of a `Drawing`; none for the net
+        let icon: String?  // the name of a `Drawing`; none for the net, and for nothing
         let detail: String  // what the chart does not show, as "5 km · 28 min"; can be empty, and is for the net
         var figure: String? = nil  // of the net, "665 kcal deficit"
         let kcal, from, to: Double
@@ -309,7 +321,7 @@ struct Flow: Decodable, Equatable {
     let low, high: Double  // of all the steps and zero
     let steps: [Step]
 
-    /// Where the day ended: no column, but a mark. Not without food or without a base burn.
+    /// Where the day ended: no column, but a mark. Not before what was eaten is known, or without a base burn.
     var net: Step? { steps.last { $0.kind == "net" } }
     var columns: [Step] { steps.filter { $0.kind != "net" } }
 }
@@ -374,9 +386,10 @@ struct FlowLayout {
         above + (flow.high > flow.low ? (flow.high - level) / (flow.high - flow.low) * plot : plot / 2)
     }
 
-    /// Upper and lower end of a bar. A small one is still drawn high enough to see; the next begins at its true end.
-    func ends(_ step: Flow.Step) -> (top: Double, bottom: Double)? {
-        guard step.kcal != 0 else { return nil }
+    /// Upper and lower end of a bar. A small one is still drawn high enough to see; the next begins at its true end. One of 0 is a
+    /// thin mark at its level.
+    func ends(_ step: Flow.Step) -> (top: Double, bottom: Double) {
+        guard step.kcal != 0 else { return (y(step.to) - Self.leastBar / 2, y(step.to) + Self.leastBar / 2) }
         let height = max(abs(y(step.to) - y(step.from)), Self.leastBar)
         return step.kcal > 0 ? (y(step.from) - height, y(step.from)) : (y(step.from), y(step.from) + height)
     }
@@ -388,7 +401,7 @@ struct FlowLayout {
     }
 
     /// Where a value stands on.
-    func foot(_ step: Flow.Step) -> Double { (ends(step)?.top ?? y(step.to)) - Self.valueGap }
+    func foot(_ step: Flow.Step) -> Double { ends(step).top - Self.valueGap }
 }
 
 struct Point: Decodable, Equatable {

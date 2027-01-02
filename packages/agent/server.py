@@ -17,6 +17,7 @@ Routes (JSON bodies; errors are ``{"error": {"code", "message"}}``):
 - ``POST /v1/conversations/{id}/cancel`` ``{turn?}`` -> 200 once the final record is written
 - ``GET /v1/dashboard/...`` -> the figures of the saved records (``packages/diet/http.py``)
 - ``GET /v1/preferences`` -> ``{weight_unit, weight_units}``; ``POST /v1/preferences`` ``{weight_unit}`` -> the same, saved
+- ``POST /v1/nothing-eaten`` ``{date, today, marked}`` -> ``{date, nothing_eaten}``: a day on which nothing was eaten, or not
 
 Metadata is ``{id, runtime, model, effort, created_at}``; ``model`` and ``effort``
 are the conversation's current settings, and ``preview`` is the start of its first
@@ -306,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(*diet_http.handle(parts[2:], store.root))
         if parts == ["v1", "preferences"] and method in ("GET", "POST"):
             return self._json(*diet_http.preferences(store.root, self._body() if method == "POST" else None))
+        if method == "POST" and parts == ["v1", "nothing-eaten"]:
+            return self._json(*diet_http.nothing_eaten(store.root, self._body()))
         if parts[:2] == ["v1", "conversations"] and len(parts) in (3, 4):
             meta = store.meta(parts[2])
             if method == "GET" and len(parts) == 3:

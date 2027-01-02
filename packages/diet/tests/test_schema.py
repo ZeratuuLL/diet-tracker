@@ -17,7 +17,7 @@ def valid():
     scan = {"id": "s1", "kind": "scan", **dict.fromkeys(schema.RECORDS["scan"]), "date": DAY, "total_mass_kg": 82.814, **STAMPS}
     return {**schema.empty(), "next": {"food": 3, "exercise": 2, "weight": 2, "scan": 2}, "food": [food], "exercise": [exercise],
             "weight": [{"id": "w1", "kind": "weight", "date": DAY, "time": "07:30", "kg": 82.451, **STAMPS}],
-            "scan": [scan],
+            "scan": [scan], "nothing_eaten": ["2026-03-01", "2026-03-09"],
             "profile": {
                 "name": "Sam", "weight_unit": "lb", "resting": [{"date": DAY, "kcal": 1700}],
                 "targets": {**schema.empty()["profile"]["targets"],
@@ -50,7 +50,7 @@ class Document(unittest.TestCase):
             return change
         food, exercise = ("food", 0), ("exercise", 0)
         for change, expected in (
-                (put(2, "version"), "version must be 4."), (put([], "drinks"), "the file: drinks is not a field it can have."),
+                (put(2, "version"), "version must be 5."), (put([], "drinks"), "the file: drinks is not a field it can have."),
                 (drop("profile", "resting"), "profile: resting is missing."), (put({}, "food"), "food must be a list."),
                 (put("x", *food), "food number 1 in the list must be an object."),
                 (put("lunch", *food, "meal"), "food f2: meal is not a field it can have."),
@@ -96,11 +96,16 @@ class Document(unittest.TestCase):
                 (put("le", "profile", "targets", "fat_g", 1, "rule"), "fat_g target of 2026-03-10: rule must be null without a value."),
                 (put("eq", "profile", "targets", "net_kcal", 1, "rule"), "net target of 2026-03-05: A net target of exactly 0 has no percent."),
                 (put("1700", "profile", "resting", 0, "kcal"), "base burn of 2026-03-10: kcal must be a whole number from 1"),
+                (put({}, "nothing_eaten"), "nothing_eaten must be a list."), (drop("nothing_eaten"), "the file: nothing_eaten is missing."),
+                (put(["2026-02-30"], "nothing_eaten"), "nothing_eaten of 2026-02-30: date must be a calendar date"),
+                (put(["2026-03-09", "2026-03-01"], "nothing_eaten"), "nothing_eaten of 2026-03-01: entries must stand in order"),
+                (put(["2026-03-09"] * 2, "nothing_eaten"), "nothing_eaten of 2026-03-09: entries must stand in order"),
+                (put([DAY], "nothing_eaten"), "nothing_eaten of 2026-03-10: the day has a food entry."),
                 (put("", "day_summary", 0, "text"), "day summary of 2026-03-10: text must be text"),
                 (drop("day_summary", 0, "totals", "fat_g"), "day summary of 2026-03-10: totals: fat_g is missing."),
                 (lambda d: d["day_summary"].append(d["day_summary"][0]), "day summary of 2026-03-10: there is another one."),
                 (drop("closes", DAY, "turn"), "open recap of 2026-03-10: turn is missing."),
-                (put(4.0, "version"), "version must be 4."), (put("soon", "closes", DAY), f"open recap of {DAY} must be an object."),
+                (put(5.0, "version"), "version must be 5."), (put("soon", "closes", DAY), f"open recap of {DAY} must be an object."),
                 (put({"turn": "chat:1", "digest": "0f", "date": DAY}, "closes", "someday"),
                  "open recap of someday: its date must be a calendar date"),
                 (put(DAY, "closes", DAY, "date"), f"open recap of {DAY}: date is not a field it can have."),

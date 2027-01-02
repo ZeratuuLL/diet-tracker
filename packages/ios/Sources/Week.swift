@@ -53,6 +53,9 @@ protocol Upright {
 /// Words under each other beside a scale, with their middle at a level of it or so much lower.
 struct Mark: Equatable { let words: [String]; let value, shift: Double }
 
+/// What stands at the end of a day's bar: how high it is drawn, the goal whose line can come near it, and whether it stands on its end.
+struct BarFigure: Equatable { let value: Double; let goal: Double?; let high: Double; var turned = false }
+
 extension Upright {
     /// Where a value stands, from 0 at the top of the drawing to 1 at its bottom. One beyond an end stands there.
     func place(_ value: Double) -> Double {
@@ -61,10 +64,10 @@ extension Upright {
     }
 
     /// The bar of a value from the zero line, in a drawing of this height. Its sign says which way it goes, also where the scale ends
-    /// at zero: there, as at any end, one that goes on beyond it is cut, and just long enough to see.
+    /// at zero: there, as at any end, one that goes on beyond it is cut, and just long enough to see. Of 0 there is a thin mark.
     func bar(_ value: Double, height: Double) -> (long: Double, down: Bool, cut: Bool) {
         let cut = value < low || value > high
-        return (max(abs(place(value) - place(0)) * height, cut ? 4 : 1), value != 0 && (value > 0) == (up == "negative"), cut)
+        return (max(abs(place(value) - place(0)) * height, cut ? 4 : value == 0 ? 2 : 1), value != 0 && (value > 0) == (up == "negative"), cut)
     }
 
     /// What stands beside its ticks when the drawing and each word are so high: the number of a net over its side, and the name of a
@@ -90,16 +93,31 @@ extension Upright {
         }
     }
 
+    /// The middle of a bar's figure, which is so high and stands directly beyond the bar's end, or beyond a goal's line
+    /// that it would meet there: with the line cut behind it, what is left of that reads as a minus. One on its end would stand too far
+    /// away there, and the line goes behind it.
+    func middle(of figure: BarFigure, height: Double) -> Double {
+        let bar = bar(figure.value, height: height), way = bar.down ? 1.0 : -1
+        let near = place(0) * height + way * (max(bar.long, 2) + 2)
+        let line = figure.goal.map { way * (place($0) * height - near) } ?? -.infinity  // from the near edge, and 1 to both sides
+        let more = !figure.turned && line > -2 && line < figure.high + 3 ? line + 2 : 0
+        return near + way * (more + figure.high / 2)
+    }
+
     /// How much lower the drawing begins, and higher it ends, so that its marks reach no further than `over` and `under` beyond the
-    /// height that it has.
-    func inset(_ marks: [Mark], height: Double, word: Double, over: Double, under: Double) -> (top: Double, bottom: Double) {
+    /// height that it has, and the figures of its bars not at all.
+    func inset(height: Double, word: Double, over: Double, under: Double, figures: [BarFigure] = [], marks: (Double) -> [Mark]) -> (top: Double, bottom: Double) {
         var top = 0.0, bottom = 0.0
-        for _ in 0..<5 {  // each of the two changes the other a little
-            let ends = marks.map { mark in
-                let middle = place(mark.value) * (height - top - bottom) + mark.shift, half = Double(mark.words.count) * word / 2
-                return (half - middle - over, middle + half - (height - top - bottom) - under)
+        for _ in 0..<20 {  // each of the two changes the other a little
+            let own = height - top - bottom
+            for mark in marks(own) {
+                let middle = place(mark.value) * own + mark.shift, half = Double(mark.words.count) * word / 2
+                (top, bottom) = (max(top, half - middle - over), max(bottom, middle + half - own - under))
             }
-            (top, bottom) = (max(ends.map(\.0).max() ?? 0, 0), max(ends.map(\.1).max() ?? 0, 0))
+            for figure in figures {
+                let middle = middle(of: figure, height: own), half = figure.high / 2
+                (top, bottom) = (max(top, half - middle), max(bottom, middle + half - own))
+            }
         }
         return (top, bottom)
     }
@@ -175,7 +193,7 @@ struct WeekRecords: Decodable, Equatable {
         struct Bar: Decodable, Equatable { let kcal: Double; let parts: [Part] }  // from the bottom
         struct Entry: Decodable, Equatable {
             let net: Double?
-            let note: String?  // in place of what was eaten
+            let note: String?  // in place of what was eaten: "no record", or "0 kcal" when nothing was
             let burned, eaten: Bar?
             let line: String?  // all it has to say in the breakdown, when it is chosen
         }
@@ -250,7 +268,7 @@ struct WeekRecords: Decodable, Equatable {
             guard row.name == "net" else { return (row.values[day].map { figure($0, "kcal") } ?? (row.name == "eaten" ? "no record" : "none")) + soFar }
             guard let net = net.chart?.days[day].figure else { return "—" }
             let base = days[day].burned?.parts.first { $0.type == "base" }
-            return net + (base.map { " · base burn \(figure($0.kcal))" } ?? "")
+            return net + (base.map { "\u{a0}· base\u{a0}burn\u{a0}\(figure($0.kcal))" } ?? "")
         }
     }
     struct Share: Decodable, Equatable, Identifiable {

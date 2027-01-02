@@ -18,6 +18,7 @@
   ],
   "steps": [
     {"id": "base", "name": "Base burn", "icon": "base"},
+    {"id": "nothing", "name": "Nothing eaten", "icon": null},
     {"id": "net", "name": "Net", "icon": null}
   ]
 }

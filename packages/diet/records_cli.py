@@ -44,6 +44,7 @@ def main(argv: list[str]) -> int:
     def shown(entries: list[dict]) -> list[dict]:
         return [entry for entry in entries if day in (None, entry["date"])]
     printed = {**{kind: [views.in_shown_unit(document, record) for record in shown(document[kind])] for kind in KINDS},
+               "nothing_eaten": [marked for marked in document["nothing_eaten"] if day in (None, marked)],
                "day_summary": shown(document["day_summary"]),
                "targets": {name: shown(entries) for name, entries in document["profile"]["targets"].items()},
                "resting": shown(document["profile"]["resting"])}

@@ -308,6 +308,12 @@ struct AgentAPI {
         _ = try await call("v1/preferences", body: ["weight_unit": unit], timeout: 15, as: Body.self)
     }
 
+    /// Marks a day as one on which nothing was eaten, or takes the mark off.
+    func save(nothingEaten marked: Bool, on day: Day, today: Day) async throws {
+        struct Body: Decodable { let nothingEaten: Bool }
+        _ = try await call("v1/nothing-eaten", body: ["date": day.iso, "today": today.iso, "marked": marked], timeout: 15, as: Body.self)
+    }
+
     func conversations() async throws -> ConversationList {
         try await call("v1/conversations", timeout: 15, as: ConversationList.self)
     }
