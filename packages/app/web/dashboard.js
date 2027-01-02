@@ -665,12 +665,13 @@ window.Dashboard = (() => {
   }
 
   function drawDay(day) {
-    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [none()];
-    const budget = day.targets.find(({ name }) => name === 'kcal');
-    const targets = day.targets.filter((row) => row !== budget);
     const weight = card('', { testid: 'dash-weight' }, unitHead('Weight'), el('div', { class: 'weight' }, day.weight
       ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)]
       : el('p', { class: 'none' }, 'No weigh-in'), weightLine(day.weight_trend)));
+    // The switch for the weight unit is on every page, also on one without anything to show.
+    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [weight, none()];
+    const budget = day.targets.find(({ name }) => name === 'kcal');
+    const targets = day.targets.filter((row) => row !== budget);
     return [
       el('div', { class: 'top' }, caloriesCard(day, budget), weight),
       targetsCard(targets),
@@ -680,7 +681,7 @@ window.Dashboard = (() => {
   }
 
   function weightTrend({ start, end, weight: { unit, points, change } }) {
-    return card('', { testid: 'dash-weight-trend' }, unitHead('Weight'), !points.length ? none() : [
+    return card('', { testid: 'dash-weight-trend' }, unitHead('Weight'), !points.length ? el('p', { class: 'none' }, 'No weigh-in') : [
       change !== null && el('p', { class: 'aside' },
         `Change from ${shortDate(points[0].date)} to ${shortDate(points.at(-1).date)}: `, amount(change, unit)),
       lineChart({ points, start, end, unit, label: 'Weight', height: 190 }),
@@ -691,7 +692,7 @@ window.Dashboard = (() => {
 
   function drawPeriod(period) {
     const { averages, days_with_records: counted, per_day: days } = period;
-    if (!counted && !period.weight.points.length) return [none()];
+    if (!counted && !period.weight.points.length) return [weightTrend(period), none()];
     // The columns are the figures with Net after the calories it is made of.
     const columns = FIGURES.toSpliced(2, 0, { name: 'net', label: 'Net', unit: 'kcal' });
     const cell = (day, { key, unit }) => (key ? amount(day[key], unit)

@@ -52,11 +52,11 @@ from that chat stay.
 last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `app.js` calls
 `Dashboard.show(container, saveUnit)` and `Dashboard.hide()` and knows nothing else about it.
 
-- "kg | lb" stands beside the title of the Weight card in Day, Week and Month and of Scans, also
-  without a record there. It and the chat change the unit of [`/v1/preferences`](../diet/README.md#preferences),
-  which the server keeps and already sends every weight in: the page converts nothing and keeps no
-  unit in the browser. The unit marked is the `weight_unit` of the answer whose figures are on
-  screen, never one read apart from them.
+- "kg | lb" stands beside the title of the Weight card in Day, Week and Month and of Scans. All of
+  them have it, also without a record at all. It and the chat change the one unit of
+  [`/v1/preferences`](../diet/README.md#preferences), which the server keeps and already sends every
+  weight in: the page converts nothing and keeps no unit in the browser. The unit marked is the
+  `weight_unit` of the answer whose figures are on screen, never one read apart from them.
 - A press takes no further one until the unit is saved and the view read again, whatever became of
   the save; the mark comes with the figures. When the server refuses, its sentence stands under the
   switch until the next choice or another view. When the save or the reading after it gets no
