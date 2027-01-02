@@ -266,12 +266,12 @@ class Records:
         eat = schema.EAT_KCAL.given("eat_kcal", changes["eat_kcal"]) if "eat_kcal" in changes else None
         if eat is not None and "net_kcal" in given:
             raise Invalid("eat_kcal", "Give net_kcal or eat_kcal, not both.")
-        if eat is None and not given:
-            raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)} or eat_kcal.")
         rules = {name: schema.RULE.given(f"{name}_rule", changes.get(f"{name}_rule")) for name in TARGETS}
         for name, rule in rules.items():
             if rule is not None and given.get(name, eat if name == "net_kcal" else None) is None:
                 raise Invalid(f"{name}_rule", f"Give {name}{' or eat_kcal' if name == 'net_kcal' else ''} with its rule.")
+        if eat is None and not given:
+            raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)} or eat_kcal.")
         with self._writing() as document:
             if eat is not None:
                 resting = (in_force(document["profile"]["resting"], day) or {}).get("kcal")

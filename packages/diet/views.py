@@ -323,12 +323,13 @@ def date_range(document: dict, kind: str, day: str, today: str) -> dict:
 
 
 def _day_in_range(document: dict, date_: str, today: str) -> dict:
-    """A day of a range: its records and figures. A day after ``today`` has its targets only."""
+    """A day of a range: its records and figures. A day after ``today`` has the targets
+    of ``today`` only: one that starts later is not used before its day."""
     future = date_ > today
     food, exercise = ([], []) if future else (_on(document, kind, date_) for kind in ("food", "exercise"))
     weight = None if future else _shown_weight(document, date_)
     totals = calc.totals(food, exercise)
-    energy, targets = _energy(document, date_, food, totals), {name: _target_on(document, name, date_) for name in schema.TARGETS}
+    energy, targets = _energy(document, date_, food, totals), {name: _target_on(document, name, min(date_, today)) for name in schema.TARGETS}
     return {"date": date_, "state": "future" if future else "today" if date_ == today else "counted" if food else "empty",
             "eaten": totals["kcal_eaten"] if food else None, "food": food, "exercise": exercise, "weight": weight and {"date": date_, "value": weight["value"]},
             "amounts": {name: totals[name] if food else None for name in _TRACKERS},
@@ -337,10 +338,8 @@ def _day_in_range(document: dict, date_: str, today: str) -> dict:
 
 
 def _last_target(name: str, days: list[dict]) -> dict:
-    """The target that held last up to today, or else the first one to come; of a None ``value`` when there is none."""
-    past, later = ([target for one in days if (one["state"] == "future") is future and (target := one["targets"][name])["value"] is not None]
-                   for future in (False, True))
-    return [*past[-1:], *later, {"value": None, "rule": None}][0]
+    """The target that held last; of a None ``value`` when there is none."""
+    return next((one["targets"][name] for one in reversed(days) if one["targets"][name]["value"] is not None), {"value": None, "rule": None})
 
 
 def _days(number: int) -> str:

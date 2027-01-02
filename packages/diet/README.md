@@ -235,7 +235,8 @@ point.
   | to be hit | `eq` | within a tenth of the target | 1 − the distance of s from 1 |
   | 0, for the net only | `le`, `ge` | net ≤ 0, net ≥ 0 | 1 when met, else 0; `pct` is null |
 
-  The calories of a day are met, and get their `level`, by its net against the net target, not by their percentage. `met` and `level` are null on a day without a food record. `level` is for drawing only, so the chat does not get it.
+  The calories of a day are met, and get their `level`, by its net against the net target, not by their percentage. `met`
+  and `level` are null on a day without a food record. `level` is for drawing only, so the chat does not get it.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
 - **A range**, such as a week, counts the days before today that have a food record, also one of 0 kcal. An
@@ -440,7 +441,7 @@ The answer has the same fields and the same arithmetic for every kind. For `last
 - `days`, those of `calories`, of its `net` and of a tracker, and the `points` of `weight_line` each have `length` entries, `start`
   first. A day's `state` is `counted`; `empty`, before today and without a food record; `today`; or `future`. Sums,
   averages and shares of food are over the counted days, and the totals of `exercise` over every day before today.
-  Today has its amounts so far, and a future day only its goals and their rules.
+  Today has its amounts so far, and a future day only the goals of today: one that starts later is not used before its day.
 - `net.value` is null when `net.days` is 0; `detail` is then the words to show in its place: "No base burn on the counted
   days", "No finished day yet" or, for an `empty` range, "—".
 - `weight` goes from the last weigh-in before the range, or else the first in it, to the last. `way` is `down`, `up` or `level`. With a

@@ -141,6 +141,20 @@ class AMonth(Views):
         self.assertEqual((net["up"], net["ticks"], net["headline"], net["notice"], net["days"][5]["detail"]), (
             "positive", [{"value": 0, "label": "0"}], None, "No net target set. You can set one in chat.", "Net −461 kcal"))
 
+    def test_a_target_that_starts_after_today_is_not_used(self):
+        for name in ("net_kcal", "protein_g"):
+            self.records.delete_targets("2026-11-30", [name])
+        self.records.set_targets("2026-12-25", {"net_kcal": -400, "protein_g": 130})
+        week = self.span("week", "2026-12-23", "2026-12-23")
+        net, protein = week["calories"]["net"], week["trackers"][PROTEIN]
+        self.assertEqual((net["up"], net["ticks"], net["notice"], of_days(net, "goal")), (
+            "positive", [{"value": 0, "label": "0"}], "No net target set. You can set one in chat.", [None] * 7))
+        self.assertEqual((protein["target"], of_days(protein, "goal")), (None, [None] * 7))
+        self.records.set_targets("2026-12-22", {"net_kcal": 300})   # the later one still waits
+        net = self.span("week", "2026-12-23", "2026-12-23")["calories"]["net"]
+        self.assertEqual((net["up"], net["ticks"][1]["label"], of_days(net, "goal")), ("positive", "+300", [None] + [300] * 6))
+        self.assertEqual(self.span("week", "2026-12-23", "2026-12-25")["calories"]["net"]["up"], "negative")
+
     def test_a_far_day_is_cut(self):
         self.records.add_many("food", [food("2026-12-24", "sweets", 5610, 400, 0, 0, 0)])
         week = self.week()

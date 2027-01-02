@@ -393,6 +393,7 @@ class Targets(Tools):
         self.assertEqual(self.data("set_targets", eat_kcal=1740, net_kcal_rule="ge", date=DAY)["targets"]["net_kcal"],
                          [{"date": DAY, "value": 0, "rule": "ge"}])
         for given, name, message in (
+                ({"carbs_g_rule": "ge"}, "carbs_g_rule", "Give carbs_g with its rule."),
                 ({"carbs_g_rule": "ge", "fat_g": 60}, "carbs_g_rule", "Give carbs_g with its rule."),
                 ({"carbs_g": None, "carbs_g_rule": "ge"}, "carbs_g_rule", "Give carbs_g with its rule."),
                 ({"net_kcal_rule": "le", "fat_g": 60}, "net_kcal_rule", "Give net_kcal or eat_kcal with its rule."),
@@ -401,7 +402,7 @@ class Targets(Tools):
             with self.subTest(given=given):
                 answer = self.answer("set_targets", **given)
                 self.assertEqual((answer["parameter"], answer["message"]), (name, message))
-        self.rejected("set_targets", [({"carbs_g": 150, "carbs_g_rule": ">"}, "carbs_g_rule"), ({"carbs_g_rule": "ge"}, "targets")])
+        self.rejected("set_targets", [({"carbs_g": 150, "carbs_g_rule": ">"}, "carbs_g_rule"), ({"carbs_g_rule": "ge"}, "carbs_g_rule")])
 
     def test_calories_to_eat(self):
         self.assertEqual(self.answer("set_targets", eat_kcal=1340, date="2026-03-01")["message"],
