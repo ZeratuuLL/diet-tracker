@@ -835,11 +835,11 @@ button.step-column { cursor: help; }
   /* Narrow enough for the line of the title, and still 44 px to press. */
   .top .unit-head { column-gap: 4px; }
 
-  .top .unit-switch button { min-width: 27px; padding: 0; }
+  .top .unit-switch button { min-width: 25px; padding: 0; }
 
-  .top .unit-switch button:first-child::after { left: -17px; }
+  .top .unit-switch button:first-child::after { left: -19px; }
 
-  .top .unit-switch button:last-child::after { right: -17px; }
+  .top .unit-switch button:last-child::after { right: -19px; }
 
   .weight-value { font-size: 27px; }
 
