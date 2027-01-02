@@ -10,7 +10,7 @@ import SwiftUI
         case scans
     }
 
-    enum Answer {
+    enum Answer: Equatable {
         case day(DayRecords)
         case period(PeriodRecords)
         case scans(ScanRecords)

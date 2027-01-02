@@ -8,6 +8,9 @@ enum Route: Hashable {
     case chat(String)
 }
 
+/// The tabs, from the left. A fresh launch begins with the first.
+enum Place { case dashboard, chats }
+
 struct CatalogState: Equatable {
     var status = "loading"  // or the server's: ok, unavailable, unsupported
     var reason: String?
@@ -94,7 +97,9 @@ struct ListNotice: Equatable {
     private(set) var listLoaded = false
     private(set) var listError: String?
     var listNotice: ListNotice?  // why a delete did not happen, or where a new chat went
-    var path: [Route] = []
+    var place = Place.dashboard
+    private(set) var pressesForTop = 0  // of Dashboard while it was open
+    var path: [Route] = []  // in the chats
     @ObservationIgnored private var loadingCatalogs: [String: UUID] = [:]  // the current read of each runtime
     @ObservationIgnored private var listEpoch = 0  // bumps when this app adds or removes a chat
     private var chats: [String: Chat] = [:]
@@ -102,6 +107,14 @@ struct ListNotice: Equatable {
     init() {
         server = UserDefaults.standard.string(forKey: "server").flatMap(URL.init)
     }
+
+    /// A press on the bar at the bottom.
+    func press(_ tab: Place) {
+        if tab == .dashboard, place == tab { pressesForTop += 1 }
+        place = tab
+    }
+
+    func startChat() { (place, path) = (.chats, [.new]) }
 
     var api: AgentAPI? { server.map(AgentAPI.init) }
 

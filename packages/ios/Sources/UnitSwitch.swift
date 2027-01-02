@@ -8,7 +8,7 @@ struct UnitHead<Name: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
-                HStack { name.fixedSize(); Spacer(minLength: 8); UnitSwitch() }
+                HStack(spacing: 0) { name.fixedSize(); Spacer(minLength: 4); UnitSwitch() }
                 VStack(alignment: .leading, spacing: 6) { name; UnitSwitch() }
             }
             UnitNote()
@@ -20,7 +20,7 @@ struct UnitHead<Name: View>: View {
 /// Small to look at, but each half takes a tap within 44 points.
 struct UnitSwitch: View {
     @Environment(DashboardModel.self) private var model
-    @ScaledMetric(relativeTo: .footnote) private var scaledWidth = 36.0
+    @ScaledMetric(relativeTo: .footnote) private var scaledWidth = 34.0
     @ScaledMetric(relativeTo: .footnote) private var scaledHeight = 28.0
 
     var body: some View {

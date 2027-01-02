@@ -365,8 +365,8 @@ check(!iconNames.isEmpty && iconNames.allSatisfy { drawings[$0] != nil }, "every
 
 let noEnergy = #""energy": {"resting": null, "resting_since": null, "exercise": 0, "burned": null, "net": null}"#
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
-func quietDay(_ weight: String, change: String = "null", trend: String = "null") throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"weight_unit": "kg", "date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "weight_trend": \#(trend), "summary": null}"#.utf8))
+func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"weight_unit": "kg", "date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
 }
 check(try quietDay("null").isEmpty && !quietDay(#"{"value": 180, "unit": "lb"}"#).isEmpty, "a day with only a weight is not empty")
 func weighed(_ value: String, _ since: String) throws -> DayRecords {
@@ -375,41 +375,29 @@ func weighed(_ value: String, _ since: String) throws -> DayRecords {
 func on(_ date: String, year: Bool = false) -> String { Day(date)!.text(year: year, weekday: false) }
 check(try weighed("-0.5", "2026-03-09").weightSpoken == "Weight, 82.4 kg, down 0.5 kg since \(on("2026-03-09"))"
       && weighed("0.4", "2026-02-27").weightSpoken == "Weight, 82.4 kg, up 0.4 kg since \(on("2026-02-27"))"
-      && weighed("0", "2026-03-09").weightSpoken == "Weight, 82.4 kg, no change, 0 kg since \(on("2026-03-09"))", "a weight change in words")
-check(try ["-0.5", "0.4", "0"].map { try weighed($0, "2026-03-09").weightChange?.symbol } == ["arrow.down", "arrow.up", "equal"], "and its mark")
+      && weighed("0", "2026-03-09").weightSpoken == "Weight, 82.4 kg, no change since \(on("2026-03-09"))", "a weight change in words")
+check(try ["-0.5", "0.4", "0"].map { try weighed($0, "2026-03-09").weightChange?.arrow } == ["↓", "↑", "="], "and its mark")
+check(try weighed("-0.5", "2026-03-09").weightChangeWords == "down 0.5 kg since \(on("2026-03-09"))" && quietDay("null").weightChangeWords == nil, "what a tap on it says")
+check(Day("2026-12-30")!.full == "Wed, Dec 30, 2026", "a date in full")
 check(try weighed("1", "2025-12-30").weightSince == "since \(on("2025-12-30"))"
       && weighed("1", "2025-03-10").weightSince == "since \(on("2025-03-10", year: true))", "with a year only from a year back")
-check(eaten.weightChange == nil && eaten.weightTrend == nil && eaten.weightSpoken == "Weight, 82.4 kg", "neither a change nor earlier weigh-ins, also from a server that sends none")
-
-func weighIns(_ points: [(String, Double)], weight: String = "null") throws -> DayRecords {
-    let list = points.map { #"{"date": "\#($0.0)", "value": \#($0.1)}"# }.joined(separator: ", ")
-    return try quietDay(weight, trend: #"{"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": \#(points.isEmpty ? "null" : #""kg""#), "points": [\#(list)]}"#)
-}
-let skipped = try weighIns([("2026-02-25", 83), ("2026-03-01", 82), ("2026-03-08", 82.5)])
-check(skipped.weightSpoken == "Weight, no weigh-in. 3 weigh-ins in the 14 days to \(on("2026-03-10")), from 83 kg on \(on("2026-02-25")) to 82.5 kg on \(on("2026-03-08"))",
-      "earlier weigh-ins, and none on the day")
-let once = try weighIns([("2026-03-10", 82.4)], weight: #"{"value": 82.4, "unit": "kg"}"#)
-check(once.weightSpoken == "Weight, 82.4 kg. 1 weigh-in in the 14 days to \(on("2026-03-10")), 82.4 kg on \(on("2026-03-10"))", "one weigh-in")
-check(try weighIns([]).weightSpoken == "Weight, no weigh-in", "no weigh-in at all")
-func line(_ day: DayRecords) -> [[Double]] {
-    places(day.weightTrend!.points, from: day.weightTrend!.start, to: day.weightTrend!.end, in: CGSize(width: 138, height: 36), edge: 4).map { [$0.x, $0.y] }
-}
-check(line(skipped) == [[4, 4], [44, 32], [114, 18]], "a line by date, its highest value on top")
-check(line(once) == [[134, 18]], "one point at the day itself, at half height")
+check(eaten.weightChange == nil && eaten.weightSpoken == "Weight, 82.4 kg", "no change without an earlier weigh-in")
+check(try quietDay("null").weightSpoken == "Weight, no weigh-in", "no weigh-in")
 
 func against(_ rows: String) throws -> DayRecords {
     try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"targets\": [\(rows)").utf8))
 }
 let measured = try against("""
-  {"name": "kcal", "unit": "kcal", "kind": "limit", "target": 1800, "extra": 399, "budget": 2199, "eaten": 1306, "pct": 59, "left": 893, "over": 0, "estimated": true},
-  {"name": "protein_g", "unit": "g", "kind": "reach", "target": 120, "extra": 0, "budget": 120, "eaten": 60, "pct": 50, "left": 60, "over": 0, "estimated": true},
-  {"name": "fat_g", "unit": "g", "kind": "limit", "target": 60, "extra": 0, "budget": 60, "eaten": 63.9, "pct": 107, "left": 0, "over": 3.9, "estimated": true}
+  {"name": "kcal", "unit": "kcal", "level": 0.9, "target": 1800, "extra": 399, "budget": 2199, "eaten": 1306, "pct": 59, "left": 893, "over": 0, "estimated": true},
+  {"name": "protein_g", "unit": "g", "level": 0.5, "target": 120, "extra": 0, "budget": 120, "eaten": 60, "pct": 50, "left": 60, "over": 0, "estimated": true},
+  {"name": "fat_g", "unit": "g", "level": null, "target": 60, "extra": 0, "budget": 60, "eaten": 63.9, "pct": 107, "left": 0, "over": 3.9, "estimated": true}
 """)
 check(measured.budget?.spoken == "Calorie budget: 1306 kcal eaten, 59% of 2199 kcal, 893 kcal left, 1800 plus 399 from exercise"
       && measured.budget?.sum == "1800 + 399 exercise" && measured.nutrientTargets.allSatisfy { $0.sum == nil }
       && measured.nutrientTargets.map(\.spoken) == ["Protein: 60 g eaten, 50% of 120 g, 60 g left", "Fat: 63.9 g eaten, 107% of 60 g, 3.9 g over"]
       && measured.nutrientTargets[0].spokenShare == "Protein, 50% of 120 g, 60 g left", "a day against its budget and targets")
 check(measured.nutrientTargets.map(\.fraction) == [0.5, 1], "a bar is never more than full")
+check(measured.targets.map(\.level) == [0.9, 0.5, nil], "how good each is, for its color")
 check(measured.otherNutrients == ["Carbs 50.1 g", "Fiber 8.1 g"], "what has a target is not listed again")
 check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients == ["Protein 33.9 g", "Fat 18 g", "Carbs 50.1 g", "Fiber 8.1 g"], "a day without targets")
 
@@ -468,11 +456,10 @@ check([-500, -30, 0, 30, 500].map { small.word($0).rounded() } == [90, 76, 56, 5
 check(try stepped.counts == "1 food · 1 exercise" && quietDay("null").otherNutrients.isEmpty, "the records in the fold's row")
 
 // Compared with the browser's color-mix in OKLCH, which the web page uses.
-func status(_ kind: String, _ fractions: [Double], dark: Bool = false) -> [Int] { fractions.map { Tone.status(kind, $0, dark: dark).hex } }
-check(status("limit", [0, 0.5, 0.6, 0.75, 0.9, 1]) == [0x2FA866, 0x2FA866, 0x85B03F, 0xE3B01C, 0xEE8130, 0xDC4A41], "a limit turns red")
-check(status("reach", [0, 0.25, 0.5, 0.75, 1]) == [0xDC4A41, 0xE96D33, 0xED901E, 0xCBB117, 0x2FA866], "a target to reach turns green")
-check(status("limit", [0, 0.6, 1], dark: true) == [0x3CB878, 0x8DBD53, 0xE85F55]
-      && status("reach", [0.25, 0.9], dark: true) == [0xEF7C47, 0x82BC59], "with its own tones in dark")
+func colors(_ levels: [Double], dark: Bool = false) -> [Int] { levels.map { Tone.level($0, dark: dark).hex } }
+check(colors([0, 1.0 / 3, 2.0 / 3, 1]) == [0xDC4A41, 0xEE8130, 0xE3B01C, 0x2FA866] && colors([-1, 2]) == colors([0, 1]), "from red to green, cut at both ends")
+check(colors([0.625 / 3, 4.0 / 9, 13.0 / 18]) == [0xE96D33, 0xED901E, 0xCBB117], "evenly mixed between")
+check(colors([0, 0.625 / 3, 8.0 / 9, 1], dark: true) == [0xE85F55, 0xEF7C47, 0x82BC59, 0x3CB878], "with its own tones in dark")
 
 let week = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
 {"weight_unit": "kg", "start": "2026-03-09", "end": "2026-03-10", "days": 2, "days_with_records": 1,

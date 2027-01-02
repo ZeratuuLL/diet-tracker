@@ -4,9 +4,10 @@ import SwiftUI
 
 struct DashboardScreen: View {
     @State private var model: DashboardModel
-    @State private var selected: String?  // a slice of the day's calories or a step of the day, until anything else is tapped
-    @State private var boxHeight = 0.0
+    @State private var selected: String?  // a slice of the day's calories, a step of the day or its weight, until anything else is tapped
     @Environment(\.scenePhase) private var phase
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(AppModel.self) private var app
 
     init(api: AgentAPI) { _model = State(initialValue: DashboardModel(api: api)) }
 
@@ -15,7 +16,7 @@ struct DashboardScreen: View {
             ScrollViewReader { page in
                 ScrollView {
                     VStack(spacing: 14) {
-                        header
+                        if isLow { bar }
                         if let problem = model.problem {
                             Label { Text(problem.message) } icon: {
                                 Image(systemName: problem.recordsRefused ? "exclamationmark.triangle" : "wifi.exclamationmark").foregroundStyle(.orange)
@@ -31,17 +32,21 @@ struct DashboardScreen: View {
                         case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
                         }
                     }
-                    .padding(.horizontal, 16).padding(.top, 8)
-                    .padding(.bottom, max(24, boxHeight))  // a long detail may reach below the last card
+                    .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
+                    .id("top")
                 }
-                .environment(model).environment(\.page, page).environment(\.boxHeight, $boxHeight)
-                .onChange(of: selected) { boxHeight = 0 }
+                .id(model.request)  // each view, and each period in it, opens at its top
+                // The system's own way to the top does nothing after the page was scrolled to the head of a card.
+                .onChange(of: app.pressesForTop) { withAnimation { page.scrollTo("top", anchor: .top) } }
+                .environment(model).environment(\.page, page)
+                .safeAreaInset(edge: .top, spacing: 0) { if !isLow { pinned } }
             }
             .background(Color(.systemGroupedBackground))
-            // What a slice, its name or a button does not take, also beside and below the cards.
-            .contentShape(Rectangle())
+            // What a slice, its name or a button does not take, also beside and below the cards. The shape goes on beyond the safe
+            // area, as the page does: nothing outside it takes a tap, such as a switch at the height of the floating tab bar.
+            .contentShape(Rectangle().inset(by: -200))
             .onTapGesture { selected = nil }
             // In a task of its own: redrawing during the pull would cancel the read.
             .refreshable { await Task { await model.load() }.value }
@@ -51,15 +56,18 @@ struct DashboardScreen: View {
                     Picker("View", selection: $model.page) {
                         ForEach(DashboardModel.Page.allCases, id: \.self) { Text($0.rawValue) }
                     }
-                    .pickerStyle(.segmented).frame(minWidth: 300)
+                    .pickerStyle(.segmented)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New chat", systemImage: "square.and.pencil") { app.startChat() }
                 }
             }
         }
         // On coming back from the chats, but not when the app returns to the front.
         .onAppear { model.moveToToday() }
-        .onDisappear { model.leaveUnitProblem() }
+        .onDisappear { selected = nil; model.leaveUnitProblem() }
         .onChange(of: model.request) { selected = nil; model.leaveUnitProblem() }
-        .onChange(of: model.answer == nil) { selected = nil }
+        .onChange(of: model.answer) { selected = nil }  // read again, a place in the order may be another one's
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
             if phase == .active { await model.load() }
@@ -71,16 +79,35 @@ struct DashboardScreen: View {
         let active: Bool
     }
 
+    private var isLow: Bool { height == .compact }  // an iPhone on its side
+
+    /// The days that are shown and the ways to others. They stay in place over the page, but on a low screen, of which they
+    /// would take half, they scroll away with it.
+    @ViewBuilder private var pinned: some View {
+        if model.page != .scans {
+            bar.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .top)
+                .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+
+    /// Like the system's bars it grows less than the page with the largest text, of which it would take half the screen.
+    private var bar: some View { header.dynamicTypeSize(...DynamicTypeSize.accessibility1) }
+
     @ViewBuilder private var header: some View {
         switch model.page {
         case .day:
             HStack {
-                step("Previous day", "chevron.left", -1)
+                step("Previous day", "chevron.left") { model.move(-1) }
                 Spacer()
-                let back = model.day == model.today ? "Today" : model.day == model.today.adding(-1) ? "Yesterday" : nil
-                Heading(title: back ?? model.day.text(), detail: back == nil ? nil : model.day.text())
+                if let title = model.day == model.today ? "Today" : model.day == model.today.adding(-1) ? "Yesterday" : nil {
+                    Heading(title: title, detail: model.day.full)
+                } else {
+                    WayBack(dates: model.day.full) { model.moveToToday() }
+                }
                 Spacer()
-                step("Next day", "chevron.right", 1).disabled(model.day == model.today)
+                step("Next day", "chevron.right") { model.move(1) }
             }
         case .week, .month:
             let days = model.page == .week ? 7 : 30
@@ -89,8 +116,8 @@ struct DashboardScreen: View {
         }
     }
 
-    private func step(_ name: String, _ symbol: String, _ days: Int) -> some View {
-        Button { model.move(days) } label: {
+    private func step(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(name)
@@ -100,8 +127,25 @@ struct DashboardScreen: View {
 private extension EnvironmentValues {
     /// Scrolls the page.
     @Entry var page: ScrollViewProxy?
-    /// Of the chart's open detail. Its place would not do: that depends on the page, which depends on this.
-    @Entry var boxHeight: Binding<Double> = .constant(0)
+}
+
+/// The date of another day over the way back to today.
+private struct WayBack: View {
+    let dates: String
+    let back: () -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(dates).font(.headline).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader).accessibilitySortPriority(1)  // the way back reaches higher
+            Button(action: back) {
+                // 44 points high, over the dates and not over what is below.
+                Text("Today").padding(.top, 24).padding(.bottom, 2).padding(.horizontal, 20).contentShape(Rectangle())
+            }
+            .font(.subheadline).padding(.top, -24).padding(.bottom, -2).padding(.horizontal, -20)
+        }
+        .frame(minHeight: 48).accessibilityElement(children: .contain)
+    }
 }
 
 private struct Heading: View {
@@ -113,6 +157,7 @@ private struct Heading: View {
             Text(title).font(.title3.bold())
             if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
         }
+        .multilineTextAlignment(.center)
         .frame(minHeight: 48)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
@@ -126,13 +171,14 @@ private struct DayPage: View {
 
     var body: some View {
         if day.isEmpty && day.targets.isEmpty {
-            WeightCard(day: day, alone: true)  // for its switch
+            WeightCard(day: day, selected: $selected, alone: true)  // for its switch
             NoRecords()
         } else {
             TopRow {
                 CaloriesCard(day: day, selected: $selected)
-                WeightCard(day: day).id(day.date).simultaneousGesture(deselect)
+                WeightCard(day: day, selected: $selected)
             }
+            .zIndex(1)  // what a tap says may reach over the next card
             rest
         }
     }
@@ -242,6 +288,7 @@ private struct Card<Content: View>: View {
     var detail: String?
     var value: String?
     var fills = false  // as high as offered
+    var side = 16.0
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -255,7 +302,7 @@ private struct Card<Content: View>: View {
             }
             content
         }
-        .padding(16)
+        .padding(.horizontal, side).padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
     }
@@ -358,20 +405,23 @@ private struct Nutrients: View {
     }
 }
 
-/// The calories, wider, and the weight side by side and equally high; below each other when the text is very large.
+/// The calories, wider, above all on an iPad, and the weight side by side and equally high; below each other when the text is very large.
 private struct TopRow<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(ThreeToTwo())
+        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(SideBySide())
         row { content }
     }
 
-    private struct ThreeToTwo: Layout {
+    private struct SideBySide: Layout {
         private let gap = 12.0
 
-        private func widths(_ whole: CGFloat) -> [CGFloat] { [(whole - gap) * 0.6, (whole - gap) * 0.4] }
+        private func widths(_ whole: CGFloat) -> [CGFloat] {
+            let first = whole < 480 ? 11.0 / 21 : 0.6
+            return [(whole - gap) * first, (whole - gap) * (1 - first)]
+        }
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
             let whole = proposal.replacingUnspecifiedDimensions().width
@@ -401,12 +451,12 @@ private struct CaloriesCard: View {
 
     var body: some View {
         let large = textSize.isAccessibilitySize
-        Card(fills: true) {
-            VStack(spacing: 10) {
-                Text(day.budget?.title ?? "Calories eaten").font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+        Card(fills: true, side: large ? 16 : 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(day.budget?.title ?? "Calories eaten").font(.headline).lineLimit(1).minimumScaleFactor(0.7).accessibilityHidden(true)
+                    .frame(minHeight: textSize > .large ? 0 : 28)  // on one line with the weight's, which has the switch beside it
                 Donut(parts: day.calories, selected: $selected, thickness: large ? 34 : 22) { middle }
-                    .frame(maxWidth: large ? 280 : ringSize)
+                    .frame(maxWidth: large ? 280 : ringSize).frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(day.budget?.spoken ?? "Calories eaten, \(figure(day.totals.kcalEaten, "kcal"))")
                 if let budget = day.budget { status(budget).accessibilityHidden(true) }
@@ -434,22 +484,23 @@ private struct CaloriesCard: View {
         .dynamicTypeSize(...(slice == nil ? .accessibility3 : large ? .accessibility1 : .xLarge))
     }
 
+    /// Both lines begin behind the dot.
     private func status(_ budget: TargetRow) -> some View {
-        VStack(spacing: 2) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) { share(budget); whole(budget) }
-                VStack(spacing: 2) { share(budget); whole(budget) }
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Circle().fill(Color.level(budget.level)).frame(width: dot + 1, height: dot + 1).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+            VStack(alignment: .leading, spacing: 2) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) { share(budget); whole(budget) }
+                    VStack(alignment: .leading, spacing: 2) { share(budget); whole(budget) }
+                }
+                quiet(budget.rest).font(.footnote).minimumScaleFactor(0.5)
             }
-            Text(budget.rest).font(.subheadline).foregroundStyle(.secondary).minimumScaleFactor(0.5)
         }
         .lineLimit(1)
     }
 
     private func share(_ budget: TargetRow) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(Color.status(budget)).frame(width: dot + 1, height: dot + 1)
-            Text(figure(budget.pct, "%")).font(.system(.subheadline, design: .rounded).weight(.bold))
-        }
+        Text(figure(budget.pct, "%")).font(.system(.title3, design: .rounded).weight(.bold))
     }
 
     /// The budget; if exercise added to it, dots below it say that a tap shows how much.
@@ -465,55 +516,28 @@ private struct CaloriesCard: View {
             }
     }
 
+    /// In two columns, the first under the dot above.
     private var legend: some View {
-        BalancedLines {
-            ForEach(day.calories.slices) { slice in
-                Button { selected = selected == slice.name ? nil : slice.name } label: {
-                    HStack(spacing: 5) {
-                        Circle().fill(Color.part(slice.name)).frame(width: dot, height: dot)
-                        Text(slice.title).font(.caption).lineLimit(1)
-                            .foregroundStyle(selected == slice.name ? .primary : .secondary)
-                    }
-                    .padding(.vertical, 9).padding(.horizontal, 6).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(day.calories.spoken(slice))
-                .accessibilityAddTraits(selected == slice.name ? .isSelected : [])
+        let slices = day.calories.slices
+        return Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(Array(stride(from: 0, to: slices.count, by: 2)), id: \.self) { first in
+                GridRow { ForEach(slices[first..<min(first + 2, slices.count)]) { key($0).frame(maxWidth: .infinity, alignment: .leading) } }
             }
         }
         .padding(.vertical, -6)
     }
-}
 
-/// On as few lines as possible, about equally many on each, in the middle.
-private struct BalancedLines: Layout {
-    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [[(view: LayoutSubview, size: CGSize)]] {
-        let all = subviews.map { (view: $0, size: $0.sizeThatFits(.unspecified)) }
-        func split(_ count: Int) -> [[(view: LayoutSubview, size: CGSize)]] {
-            stride(from: 0, to: all.count, by: count).map { Array(all[$0..<min($0 + count, all.count)]) }
-        }
-        let most = stride(from: all.count, to: 1, by: -1).first { split($0).allSatisfy { self.width($0) <= width } } ?? 1
-        return split((all.count + split(most).count - 1) / split(most).count)
-    }
-
-    private func width(_ line: [(view: LayoutSubview, size: CGSize)]) -> CGFloat { line.map(\.size.width).reduce(0, +) }
-    private func height(_ line: [(view: LayoutSubview, size: CGSize)]) -> CGFloat { line.map(\.size.height).max() ?? 0 }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let lines = lines(proposal.width ?? .infinity, subviews)
-        return CGSize(width: proposal.width ?? lines.map(width).max() ?? 0, height: lines.map(height).reduce(0, +))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for line in lines(bounds.width, subviews) {
-            var x = bounds.midX - width(line) / 2
-            for (view, size) in line {
-                view.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
-                x += size.width
+    private func key(_ slice: CalorieParts.Slice) -> some View {
+        Button { selected = selected == slice.name ? nil : slice.name } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Color.part(slice.name)).frame(width: dot + 1, height: dot + 1)
+                Text(slice.title).font(.footnote).lineLimit(1).minimumScaleFactor(0.7).fontWeight(selected == slice.name ? .semibold : .regular)
             }
-            y += height(line)
+            .padding(.vertical, 9).padding(.trailing, 6).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(day.calories.spoken(slice))
+        .accessibilityAddTraits(selected == slice.name ? .isSelected : [])
     }
 }
 
@@ -648,7 +672,7 @@ private struct TargetBar: View {
         Capsule().fill(Color.track).frame(height: height).overlay(alignment: .leading) {
             GeometryReader { box in
                 if row.eaten > 0 {
-                    Capsule().fill(Color.status(row)).frame(width: max(box.size.width * row.fraction, height))
+                    Capsule().fill(Color.level(row.level)).frame(width: max(box.size.width * row.fraction, height))
                 }
             }
         }
@@ -669,11 +693,11 @@ private struct EnergyCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 0) { title; Spacer(minLength: 12); net }
                     VStack(alignment: .leading, spacing: 2) { title; net }
                 }
+                .opacity(day.flow.flatMap { FlowChart.shown(selected, in: $0) } == nil ? 1 : 0)  // what a tap says stands in its place
                 if let flow = day.flow, !flow.steps.isEmpty {
                     FlowChart(flow: flow, selected: $selected).id(day.date)  // each day from its start
                 }
             }
-            .zIndex(1)  // a detail may reach over the lists
             Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
                 HStack {
                     Text(day.counts).font(.subheadline)
@@ -720,18 +744,15 @@ private struct FlowChart: View {
     @Binding var selected: String?
     @State private var offset = 0.0
     @State private var opened: Double?  // where it stood with the detail open
-    @State private var seen = false  // the open detail was brought into view
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.page) private var page
-    @Environment(\.boxHeight) private var boxHeight
 
     /// How much larger than usual the values' font is. A scaled 1 would be rounded to thirds.
     private var scale: Double {
         UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))).pointSize / 12
     }
 
-    private var shown: Int? { shown(in: flow) }
-    private func shown(in flow: Flow) -> Int? { flow.columns.indices.first { Self.id($0) == selected } }
+    private var shown: Int? { Self.shown(selected, in: flow) }
+    static func shown(_ selected: String?, in flow: Flow) -> Int? { flow.columns.indices.first { id($0) == selected } }
     private static func id(_ at: Int) -> String { "step \(at)" }
 
     var body: some View {
@@ -770,19 +791,8 @@ private struct FlowChart: View {
                 }
                 .overlay {
                     if let shown {
-                        Over(middle: layout.column(shown) + layout.share / 2 - offset, top: box.size.height + FlowLayout.boxGap) {
-                            detail(flow.columns[shown].detail)
-                                .padding(.bottom, 8).id("detail \(shown)")
-                                .onGeometryChange(for: Double.self) { $0.size.height } action: { boxHeight.wrappedValue = $0 }
-                                .onGeometryChange(for: Bool.self) {
-                                    $0.frame(in: .scrollView(axis: .vertical)).maxY > ($0.bounds(of: .scrollView(axis: .vertical))?.height ?? .infinity)
-                                } action: { hidden in
-                                    // Once, or the page could not be scrolled away from it.
-                                    guard !seen else { return }
-                                    seen = true
-                                    // In a task of its own, after the page has made room for it.
-                                    if hidden { Task { withAnimation { page?.scrollTo("detail \(shown)", anchor: .bottom) } } }
-                                }
+                        Over(middle: layout.column(shown) + layout.share / 2 - offset) {
+                            Said(text: tied(flow.columns[shown].detail)).id("detail \(shown)")
                         }
                         .allowsHitTesting(false).accessibilityHidden(true)
                     }
@@ -791,8 +801,6 @@ private struct FlowChart: View {
             }
             type(nil, "A").hidden()  // as high as every type
         }
-        // Read again with other records, a place in the order may be another one's.
-        .onChange(of: flow) { before, _ in if shown(in: before) != nil { selected = nil } }
     }
 
     private func after(_ at: Int, _ layout: FlowLayout) -> Double {
@@ -802,7 +810,6 @@ private struct FlowChart: View {
     /// Brings a column into view first, because scrolling closes its detail.
     private func show(_ at: Int, _ chart: ScrollViewProxy, _ cut: FlowLayout.Side?) {
         opened = nil
-        seen = false
         if shown == at { selected = nil } else {
             if let cut { chart.scrollTo(Self.id(at), anchor: cut == .before ? .leading : .trailing) }
             selected = Self.id(at)
@@ -813,12 +820,6 @@ private struct FlowChart: View {
         offset = place
         guard shown != nil else { return }
         if let opened, abs(place - opened) > 1 { selected = nil } else if opened == nil { opened = place }
-    }
-
-    private func detail(_ text: String) -> some View {
-        Text(tied(text)).font(.footnote).padding(.horizontal, 10).padding(.vertical, 6)
-            .foregroundStyle(Color(.systemBackground))
-            .background(Color(.label), in: RoundedRectangle(cornerRadius: 8))
     }
 
     /// Of the word beside the mark, in its font.
@@ -896,9 +897,10 @@ private struct FlowChart: View {
         }
     }
 
-    /// Under the words, as near the middle of its column as the card allows: all of the chart stays in view.
+    /// Over the chart, in place of the card's title, as near the middle of its column as the card allows: all of the chart stays in
+    /// view, and nothing is covered that takes a tap.
     private struct Over: Layout {
-        let middle, top: CGFloat
+        let middle: CGFloat
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
 
@@ -906,7 +908,7 @@ private struct FlowChart: View {
             let size = subviews[0].sizeThatFits(.init(width: bounds.width, height: nil))
             let aside = FlowLayout.boxAside  // into the margin of the card
             let left = max(-aside, min(middle - size.width / 2, bounds.width + aside - size.width))
-            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + top), proposal: .init(size))
+            subviews[0].place(at: CGPoint(x: bounds.minX + left, y: bounds.minY - FlowLayout.boxGap), anchor: .bottomLeading, proposal: .init(size))
         }
     }
 
@@ -940,69 +942,70 @@ private struct LineOrStack<Name: View, Value: View>: View {
     }
 }
 
-/// The weight, how it changed and its last two weeks under the unit's switch; a tap shows since when it changed.
-private struct WeightCard: View {
-    let day: DayRecords
-    var alone = false  // without the ring beside it
-    @State private var showsSince = false
-    @Environment(\.dynamicTypeSize) private var textSize
+/// What a tap on a part of a card says, over the page, which scrolls as far as it has to for it to be seen.
+private struct Said: View {
+    let text: String
+    @Environment(\.page) private var page
+    @Namespace private var place
 
     var body: some View {
-        let stacked = alone || textSize.isAccessibilitySize
-        Card(fills: true) {
+        Text(text).font(.footnote).padding(.horizontal, 10).padding(.vertical, 6)
+            .foregroundStyle(Color(.systemBackground))
+            .background(Color(.label), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.vertical, 2).id(place)
+            .onAppear { Task { withAnimation { page?.scrollTo(place) } } }
+    }
+}
+
+/// The weight and how it changed under the unit's switch: in one row, and with larger text on two lines where it has no room. A
+/// tap says since when.
+private struct WeightCard: View {
+    let day: DayRecords
+    @Binding var selected: String?
+    var alone = false  // without the ring beside it
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var large: Bool { alone || textSize.isAccessibilitySize }
+    private let since = "weight change"
+
+    var body: some View {
+        Card(fills: true, side: large ? 16 : 12) {
             VStack(spacing: 10) {
-                UnitHead { Text("Weight").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true) }
-                VStack(alignment: stacked ? .leading : .center, spacing: 10) { figures }
-                    .frame(maxWidth: .infinity, minHeight: stacked ? nil : ringSize, alignment: stacked ? .leading : .center)
+                UnitHead { Text("Weight").font(.headline).accessibilityHidden(true) }
+                figures
+                    .frame(maxWidth: .infinity, alignment: large ? .leading : .center)
+                    // Under the row, which stays where it is.
+                    .overlay(alignment: .bottom) {
+                        if selected == since, let words = day.weightChangeWords {
+                            Color.clear.frame(height: 0).overlay(alignment: large ? .topLeading : .top) {
+                                Said(text: words.prefix(1).uppercased() + words.dropFirst()).multilineTextAlignment(large ? .leading : .center)
+                                    .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: large ? nil : .infinity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(day.weightSpoken)
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { showsSince.toggle() }
+        .onTapGesture { selected = selected == since || day.weightChange == nil ? nil : since }
     }
 
     @ViewBuilder private var figures: some View {
         if let weight = day.weight {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(figure(weight.value)).font(.system(.title, design: .rounded).weight(.bold))
-                Text(weight.unit).font(.subheadline).foregroundStyle(.secondary)
-            }
-            .lineLimit(1).minimumScaleFactor(0.5)
+            let value = quiet(figure(weight.value, weight.unit), unit: large ? .subheadline : .footnote).font(.system(large ? .title : .title3, design: .rounded).weight(.bold))
             if let change = day.weightChange {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: change.symbol)
-                    Text(figure(abs(change.value), weight.unit))
+                let change = Text("\(change.arrow)\u{a0}\(quiet(figure(abs(change.value), weight.unit), unit: large ? .footnote : .caption))")
+                    .font(.system(large ? .body : .callout, design: .rounded).weight(.bold))
+                let row = Text("\(value)\u{a0} \(change)").lineLimit(1)
+                if textSize <= .large { row.minimumScaleFactor(0.5) } else {
+                    ViewThatFits(in: .horizontal) {
+                        row
+                        VStack(alignment: large ? .leading : .center, spacing: 6) { value; change }.lineLimit(1).minimumScaleFactor(0.5)
+                    }
                 }
-                .font(.system(.body, design: .rounded).weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(Color(.tertiarySystemFill), in: Capsule())
-            }
-            if showsSince, let since = day.weightSince { Text(since).font(.footnote).foregroundStyle(.secondary) }
-        } else {
-            Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary)
-        }
-        if let trend = day.weightTrend, !trend.points.isEmpty { WeightLine(trend: trend) }
-    }
-}
-
-/// The last weigh-ins in the color of quiet text, which judges nothing. The days are evenly apart, so a day without one is a gap.
-private struct WeightLine: View {
-    let trend: DayRecords.WeightTrend
-
-    var body: some View {
-        GeometryReader { box in
-            let places = places(trend.points, from: trend.start, to: trend.end, in: box.size, edge: 4)
-            // One see-through color over all of it, which does not get darker where a dot lies on the line.
-            Color.secondary.mask {
-                ZStack {
-                    Path { $0.addLines(places) }.stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                    ForEach(places.indices, id: \.self) { Circle().frame(width: 4, height: 4).position(places[$0]) }
-                }
-            }
-            if trend.points.last?.date == trend.end { Circle().fill(.primary).frame(width: 6, height: 6).position(places.last!) }
-        }
-        .frame(maxWidth: 220).frame(height: 36)
+            } else { value.lineLimit(1).minimumScaleFactor(0.5) }
+        } else { Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary) }
     }
 }
 
@@ -1243,6 +1246,14 @@ private struct LineChart: View {
     }
 }
 
+/// A figure in the server's words with its unit small and gray: "433 kcal left".
+private func quiet(_ figure: String, unit: Font? = nil) -> Text {
+    let parts = figure.split(separator: " ", maxSplits: 2)
+    guard parts.count > 1 else { return Text(figure) }
+    let name = (unit.map { Text(parts[1]).font($0) } ?? Text(parts[1])).fontWeight(.regular).foregroundStyle(.secondary)
+    return Text("\(parts[0])\u{a0}\(name)\(parts.count > 2 ? " \(parts[2])" : "")")
+}
+
 private struct NoRecords: View {
     var body: some View {
         ContentUnavailableView("No records", systemImage: "fork.knife", description: Text("What you log in a chat appears here."))
@@ -1283,9 +1294,12 @@ private extension Color {
     static let track = pair(0xE4E6EB, 0x363842)
     static let trend = pair(0x257DE0, 0x338CED)
 
-    static func status(_ row: TargetRow) -> Color {
-        Color(UIColor {
-            let tone = Tone.status(row.kind, row.fraction, dark: $0.userInterfaceStyle == .dark)
+    static let aimless = pair(0xA9ACB7, 0x6D707C)  // before anything was eaten
+    /// The server's `level` of a day against its budget or a target.
+    static func level(_ level: Double?) -> Color {
+        guard let level else { return aimless }
+        return Color(UIColor {
+            let tone = Tone.level(level, dark: $0.userInterfaceStyle == .dark)
             return UIColor(red: tone.red, green: tone.green, blue: tone.blue, alpha: 1)
         })
     }
