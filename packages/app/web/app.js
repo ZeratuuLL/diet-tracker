@@ -1880,7 +1880,7 @@ if (typeof document !== 'undefined') (() => {
     ui.app.dataset.route = route.name;
     if (route.name === 'dashboard') {
       ui.dashboardLink.setAttribute('aria-current', 'page');
-      window.Dashboard.show(ui.dashboard, saveWeightUnit, ui.dashboardName);
+      window.Dashboard.show(ui.dashboard, { weightUnit: saveWeightUnit, nothingEaten: saveNothingEaten }, ui.dashboardName);
     } else {
       ui.dashboardLink.removeAttribute('aria-current');
       window.Dashboard.hide();
@@ -1913,13 +1913,16 @@ if (typeof document !== 'undefined') (() => {
     if (!coarse.matches && (route.name === 'new' || route.name === 'conv')) ui.composer.focus();
   }
 
-  // Saves the unit that weights are shown in, for the dashboard's switch. An error with `refused` is
-  // the server's own no; after any other the unit may have been saved.
-  async function saveWeightUnit(unit) {
+  // What the dashboard saves. An error with `refused` is the server's own no; after any other it may
+  // have been saved.
+  const saveWeightUnit = (unit) => save('v1/preferences', { weight_unit: unit });
+  const saveNothingEaten = (date, today, marked) => save('v1/nothing-eaten', { date, today, marked });
+
+  async function save(path, body) {
     const controller = new AbortController();
     const silence = watchSilence(controller);
     try {
-      const response = await request('v1/preferences', { weight_unit: unit }, controller.signal);
+      const response = await request(path, body, controller.signal);
       if (!response.ok) throw await errorFrom(response);
     } catch (error) {
       throw Object.assign(error, { refused: error.status > 0 && !error.code.startsWith('http_') });

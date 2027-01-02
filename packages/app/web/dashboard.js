@@ -1,9 +1,10 @@
 // The dashboard: the saved records of a day, a week, a month and the scans, as the server
 // computed them. Plain script, no dependencies; app.js shows it through
 //
-//   Dashboard.show(container, saveUnit, name)   draw into `container` and read the records
-//       `name` takes the name of the profile, when it has one; saveUnit(unit) saves the weight unit; its error has
-//       `refused` when the server said no
+//   Dashboard.show(container, saves, name)   draw into `container` and read the records
+//       `name` takes the name of the profile, when it has one; saves.weightUnit(unit) saves the weight unit and
+//       saves.nothingEaten(date, today, marked) that nothing was eaten on a day, or takes that back; their errors
+//       have `refused` when the server said no
 //   Dashboard.hide()            empty it and stop
 //
 // Every number is printed as the server sent it: nothing here adds, rounds or converts.
@@ -66,12 +67,18 @@ window.Dashboard = (() => {
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
   let markUnit = null;  // shows the state of `weight` in the switch on screen
-  let saveUnit = null;
+  let save = null;    // what the page can save: `weightUnit` and `nothingEaten`
   // `unit` is that of the figures on screen and came with them: nothing else is ever marked. `note`
   // says why the last choice does not hold, until the next one or another view, or until figures
   // come in the unit `awaited`, which was chosen and not refused.
   const weight = { unit: '', note: '', awaited: '', saving: false };
   const unconfirmed = (unit) => `${unit} is not confirmed. Choose again.`;
+  let markEaten = null;  // shows the state of `eaten` in the line on screen
+  // What became of the last press that said of `date` that nothing was eaten, or took that back. `note`
+  // stands until the next press or another view. A refusal speaks of the day as it was then: it goes too
+  // when the day is read again after the read that follows the press. What is not confirmed goes when the
+  // day reads as `awaited`, or with food.
+  const eaten = { date: '', note: '', awaited: null, saving: false };
   let drawings = new Map();  // the symbols of icons.svg by name, once it is read
   let told = null;    // the button whose description shows; one at a time
   let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
@@ -129,7 +136,7 @@ window.Dashboard = (() => {
     Object.assign(weight, { saving: true, note: '', awaited: '' });
     markUnit();
     try {
-      await saveUnit(unit);
+      await save.weightUnit(unit);
       weight.awaited = unit;
     } catch (error) {
       if (!error.refused) weight.awaited = unit;
@@ -139,6 +146,38 @@ window.Dashboard = (() => {
     await refresh();
     weight.saving = false;
     markUnit?.();
+  }
+
+  // On a day without a food record the person can say that they ate nothing, and take it back. It is one
+  // write for the day it stands on. A refusal shows also when the day turns out to have food.
+  function eatenLine({ date, nothing_eaten: nothing, eaten_known: known }, words) {
+    const fed = known && !nothing;
+    if (fed && !(eaten.note && eaten.date === date)) return null;
+    const button = !fed && date <= today() && el('button', { type: 'button', class: 'button', testid: 'dash-nothing',
+      'aria-label': nothing && 'Undo nothing eaten', onclick: () => sayEaten(date, !nothing) }, nothing ? 'Undo' : 'I ate nothing');
+    const note = el('p', { class: 'eaten-note', role: 'status', testid: 'dash-nothing-note' });
+    markEaten = () => {
+      if (button) button.setAttribute('aria-disabled', String(eaten.saving));  // not `disabled`, which would drop the focus
+      const said = eaten.date === date ? eaten.note : '';
+      if (note.textContent !== said) note.textContent = said;
+    };
+    return el('div', { class: 'eaten-line', testid: 'dash-eaten' }, !fed && words && el('p', {}, words), button, note);
+  }
+
+  // Whatever became of it, the day is read again and says what is saved.
+  async function sayEaten(date, nothing) {
+    if (eaten.saving) return;
+    Object.assign(eaten, { date, saving: true, note: '', awaited: null });
+    markEaten();
+    try {
+      await save.nothingEaten(date, today(), nothing);
+    } catch (error) {
+      if (!error.refused) eaten.awaited = nothing;
+      eaten.note = error.refused ? error.message : 'Not confirmed. Try again.';
+    }
+    await refresh();
+    eaten.saving = false;
+    markEaten?.();
   }
 
   // The drawing of a type, or nothing for a name that the file does not have.
@@ -256,8 +295,11 @@ window.Dashboard = (() => {
 
   const ofBudget = ({ budget, unit }) => ['of ', amount(budget, unit)];
 
-  const spoken = ({ pct, budget, left, over, unit }) =>
-    `${pct}% of ${budget} ${unit}, ${over > 0 ? `${over} ${unit} over` : `${left} ${unit} left`}`;
+  // Of what is eaten on a day without a food record, no share is known.
+  const shareOf = ({ pct }, known) => (known ? `${pct}%` : '\u2014');
+
+  const spoken = ({ pct, budget, left, over, unit }, known) =>
+    `${known ? `${pct}% of ${budget} ${unit}` : 'no food record'}, ${over > 0 ? `${over} ${unit} over` : `${left} ${unit} left`}`;
 
   // The bar's frame rounds its ends; the first square of it is a circle, so a small amount is a dot.
   function levelBar(row) {
@@ -294,8 +336,9 @@ window.Dashboard = (() => {
   // What the budget, or without one what was eaten, is made of. A slice shows its name, calories
   // and share in the place of the day's own figures while it is pointed at or picked, on the ring
   // or in the legend. Both have their place all the time, so nothing moves. What is read aloud is
-  // on the ring and on the buttons.
-  function caloriesCard({ calories: { whole, total, slices }, totals }, budget) {
+  // on the ring and on the buttons. Without a food record it is not known what was eaten.
+  function caloriesCard(day, budget) {
+    const { calories: { whole, total, slices }, totals, eaten_known: known } = day;
     // What can be eaten at most is a budget; at least or exactly so much is a target.
     const heading = !budget ? 'Calories eaten' : budget.rule === 'le' ? 'Calorie budget' : 'Calorie target';
     const ofWhole = whole === 'budget' ? 'of budget' : 'of calories eaten';
@@ -305,13 +348,13 @@ window.Dashboard = (() => {
 
     const name = svg('text', { x: 60, y: 39.5, class: 'donut-name' });
     const figure = svg('text', { x: 60, y: 64 });
-    const unit = svg('text', { x: 60, y: 78, class: 'donut-unit' }, 'kcal');
+    const unit = svg('text', { x: 60, y: 78, class: 'donut-unit' });
     const share = el('strong', {}, '0%');
     const sliceDot = el('span', {});
     const ofSlice = el('p', { 'aria-hidden': 'true' }, sliceDot, el('span', { class: 'donut-share' }, share), el('span', {}, ofWhole));
     const ofDay = budget && el('p', {},
       svg('svg', { width: 10, height: 10, 'aria-hidden': 'true' }, svg('circle', { cx: 5, cy: 5, r: 5, fill: levelColor(budget.level) })),
-      el('span', { class: 'donut-share' }, el('strong', { 'aria-hidden': 'true' }, `${budget.pct}%`), ' ', budget.extra
+      el('span', { class: 'donut-share' }, el('strong', { 'aria-hidden': 'true' }, shareOf(budget, known)), ' ', budget.extra
         ? describing({ class: 'donut-budget', testid: 'dash-budget',
           'aria-label': `of ${budget.budget} kcal, ${budget.target} plus ${budget.extra} from exercise` },
           ofBudget(budget), el('span', { class: 'description' }, `${budget.target} + ${budget.extra} exercise`))
@@ -321,9 +364,10 @@ window.Dashboard = (() => {
 
     function draw() {
       const slice = slices.find((one) => one.name === (pointed || picked));
-      const value = String(slice ? slice.kcal : totals.kcal_eaten);
+      const value = slice || known ? String(slice ? slice.kcal : totals.kcal_eaten) : '\u2014';
       name.textContent = slice ? SLICES[slice.name] : '';
       figure.textContent = value;
+      unit.textContent = slice || known ? 'kcal' : '';
       figure.setAttribute('class', value.length > 4 ? 'donut-figure long' : 'donut-figure');
       if (slice) {
         if (ofDay?.contains(told)) tell(null, false);
@@ -348,8 +392,8 @@ window.Dashboard = (() => {
     };
 
     const ring = svg('svg', { class: 'donut', viewBox: '0 0 120 120', role: 'img',
-      'aria-label': !budget ? `${totals.kcal_eaten} kcal eaten`
-        : `${heading}: ${totals.kcal_eaten} kcal eaten, ${spoken(budget)}`
+      'aria-label': !budget ? known ? `${totals.kcal_eaten} kcal eaten` : 'No food record'
+        : `${heading}: ${known ? `${totals.kcal_eaten} kcal eaten, ` : ''}${spoken(budget, known)}`
           + (budget.extra ? `, ${budget.target} plus ${budget.extra} from exercise` : '') });
     if (!slices.length) ring.append(svg('path', { class: 'slice left', d: arc(0, 1) }));
     const places = segments(slices, total);
@@ -366,20 +410,20 @@ window.Dashboard = (() => {
     draw();
     unpick = () => { if (picked) { picked = null; draw(); } };
     return card(heading, { testid: 'dash-calories' },
-      el('div', { class: budget ? 'calories' : 'calories free' }, ring, slices.length > 0 && [detail,
+      el('div', { class: budget ? 'calories' : 'calories free' }, ring, eatenLine(day, day.nothing_eaten ? 'Nothing eaten' : 'No food record'), slices.length > 0 && [detail,
         el('div', { class: 'donut-legend', role: 'group', 'aria-label': 'Calories by part' },
           [...parts.values()].map(({ button }) => button))]));
   }
 
-  function targetsCard(rows) {
+  function targetsCard(rows, known) {
     if (!rows.length) return null;
     return card('Daily targets', { testid: 'dash-targets' }, el('ul', { class: 'targets' }, rows.map((row) => {
       const { label } = NUTRIENTS.find(({ key }) => key === row.name);
       return el('li', { testid: `dash-target-${row.name}` },
-        el('span', { class: 'sr-only' }, `${label}, ${spoken(row)}`),
+        el('span', { class: 'sr-only' }, `${label}, ${spoken(row, known)}`),
         el('div', { 'aria-hidden': 'true' }, el('span', { class: 'target-name' }, label), ' ',
           el('span', { class: 'target-share' },
-            el('span', { class: 'target-pct' }, amount(row.pct, '%')), ' ', el('span', { class: 'target-of' }, ofBudget(row))),
+            el('span', { class: 'target-pct' }, shareOf(row, known)), ' ', el('span', { class: 'target-of' }, ofBudget(row))),
           levelBar(row)));
     })));
   }
@@ -398,7 +442,7 @@ window.Dashboard = (() => {
     if (!steps.length) return null;
     const columns = steps.filter(({ kind }) => kind !== 'net').map((step) => {
       const { kind, kcal, title, icon, detail } = step;
-      const bar = kcal !== 0 && svg('rect', { class: `bar ${kind}`, rx: 3 });
+      const bar = svg('rect', { class: `bar ${kind}`, rx: kcal ? 3 : 1 });
       const value = svg('text', { x: '50%' }, sign(kcal));
       const plot = svg('svg', { class: 'step-plot', 'aria-hidden': 'true' }, bar, value);
       const props = { class: 'step-column', testid: 'dash-step', 'data-kind': kind,
@@ -485,11 +529,11 @@ window.Dashboard = (() => {
       else scroller.tabIndex = 0;
       for (const { bar, value, plot, button, from, to } of columns) {
         const size = Math.max(Math.abs(y(from) - y(to)), 2);
-        const top = to > from ? y(from) - size : y(from);
+        const top = to > from ? y(from) - size : to < from ? y(from) : y(from) - 1;
         button.style.width = `${share}px`;
         plot.setAttribute('height', room + height);
-        if (bar) make(bar, { x: (share - thick) / 2, y: top, width: thick, height: size }, []);
-        value.setAttribute('y', (bar ? top : y(to)) - 5);
+        make(bar, { x: (share - thick) / 2, y: top, width: thick, height: size }, []);
+        value.setAttribute('y', top - 5);
       }
       if (net) {
         const level = on(net.to);
@@ -501,12 +545,11 @@ window.Dashboard = (() => {
         make(word, { x: start - count * share + long + gap, y: middle + 0.36 * text }, []);
       }
       const connector = (x1, x2, level) => svg('line', { class: 'connector', x1, x2, y1: on(level), y2: on(level) });
-      const from = (index) => edge(index, columns[index].bar ? 1 : -1);
       lines.setAttribute('height', room + height);
       lines.replaceChildren(
         svg('line', { class: 'zero', x1: -aside, x2: whole + aside, y1: on(0), y2: on(0) }),
-        ...columns.slice(1).map((_, index) => connector(from(index), edge(index + 1, -1), columns[index].to)),
-        ...(net ? [connector(from(count - 1), start, net.to)] : []));
+        ...columns.slice(1).map((_, index) => connector(edge(index, 1), edge(index + 1, -1), columns[index].to)),
+        ...(net ? [connector(edge(count - 1, 1), start, net.to)] : []));
       edges();
     };
     resizes.observe(root);
@@ -527,6 +570,7 @@ window.Dashboard = (() => {
         [index > 0 && ' \u00b7 ', el('span', { class: 'amount' }, `${label} ${totals[key]} ${unit}`)])),
       panel('food', 'Food', NUTRIENTS, food, totals.kcal_eaten),
       panel('exercise', 'Exercise', [], exercise, -totals.kcal_burned));
+    const listed = counts && [button, lists];  // there is nothing to list on a day on which nothing was eaten
 
     let open = recall(LISTS_KEY) === 'open';
     const draw = () => {
@@ -542,7 +586,7 @@ window.Dashboard = (() => {
     const net = flow.steps.find(({ kind }) => kind === 'net');
     return card(null, { testid: 'dash-burned' }, el('div', { class: 'flow-head' }, el('h3', {}, 'Eaten and burned'),
       net && el('p', { testid: 'dash-net' }, el('span', { class: 'sr-only' }, 'Net '),
-        el('strong', {}, numberOf(net.figure)), net.figure.slice(numberOf(net.figure).length))), flowChart(flow), button, lists);
+        el('strong', {}, numberOf(net.figure)), net.figure.slice(numberOf(net.figure).length))), flowChart(flow), listed);
   }
 
   // ---------- line chart ----------
@@ -696,12 +740,14 @@ window.Dashboard = (() => {
         weightChange(day.date, day.weight.unit, day.weight_change))
       : el('p', { class: 'none' }, 'No weigh-in')));
     // The switch for the weight unit is on every page, also on one without anything to show.
-    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [weight, none()];
+    if (!day.has_records && !day.weight && !day.summary && !day.targets.length) {
+      return [weight, el('div', { class: 'no-records' }, none(), eatenLine(day))];
+    }
     const budget = day.targets.find(({ name }) => name === 'kcal');
     const targets = day.targets.filter((row) => row !== budget);
     return [
       el('div', { class: 'top' }, caloriesCard(day, budget), weight),
-      targetsCard(targets),
+      targetsCard(targets, day.eaten_known),
       day.has_records && burnedCard(day, targets),
       day.summary && summaryCard(day.summary),
     ];
@@ -1147,7 +1193,8 @@ window.Dashboard = (() => {
       return view;
     };
 
-    const stack = (day, side) => el('div', { class: `week-stack ${side}` }, day[side]?.parts.filter(({ kcal }) => kcal).map(({ type, icon, kcal, detail }) => {
+    // What was eaten can be known and 0: a thin mark, where a day without a record has none.
+    const stack = (day, side) => el('div', { class: `week-stack ${side}` }, day[side]?.kcal === 0 && el('span', { class: 'week-fill zero' }), day[side]?.parts.filter(({ kcal }) => kcal).map(({ type, icon, kcal, detail }) => {
       const part = describing({ class: type === 'base' ? 'week-part base' : 'week-part', 'data-type': type,
         'aria-label': `${weekday(day.date, 'long')}, ${detail}` },
         el('span', { class: 'week-fill' }, typeIcon(icon)), el('span', { class: 'description' }, detail));
@@ -1171,7 +1218,7 @@ window.Dashboard = (() => {
       const upTo = ({ up, low: from, high: to }, value) => 100 * (up === 'negative' ? to - value : value - from) / (to - from);
       const columns = all.map((day, index) => thinColumn(day, rows.map((row) => {
         const value = row.values[index];
-        const bar = value ? barOf(value, row) : null;  // today can go beyond the scale, which is that of the finished days
+        const bar = value === null ? null : barOf(value, row);  // today can go beyond the scale, which is that of the finished days
         if (bar && row.name === 'net') bar.style.background = levelColor(net.days[index].level);
         return el('span', { class: `week-row ${row.name}` }, bar);
       })));
@@ -1393,7 +1440,11 @@ window.Dashboard = (() => {
     markKinds();
     barred = tab;
     page.body.setAttribute('aria-busy', 'true');
-    if (key !== drawn) Object.assign(weight, { note: '', awaited: '' });
+    if (key !== drawn) {
+      Object.assign(weight, { note: '', awaited: '' });
+      Object.assign(eaten, { note: '', awaited: null });
+    }
+    page.content.inert = key !== drawn;  // nothing is pressed in one day or view on the way to another
     let nodes = null;
     let failure = '';
     let unreadable = false;  // the records themselves, so nothing drawn from them stands any more
@@ -1420,11 +1471,13 @@ window.Dashboard = (() => {
       page.name.textContent = data.profile_name ?? '';
       weight.unit = data.weight_unit;
       if (weight.awaited === weight.unit) Object.assign(weight, { note: '', awaited: '' });
+      if (data.date === eaten.date && (eaten.awaited === null ? !eaten.saving
+        : data.nothing_eaten === eaten.awaited || data.food.length > 0)) eaten.note = '';
       // The same again, as on coming back to the page: what is open or pressed there stays.
       const answer = JSON.stringify([drawings.size, data]);
       if (key !== drawn || answer !== source) {
         resizes.disconnect();
-        unpick = picked = markUnit = null;
+        unpick = picked = markUnit = markEaten = null;
         nodes = { day: drawDay, week: drawRange, month: drawRange, scans: drawScans }[tab](data);
         source = answer;
       }
@@ -1440,15 +1493,18 @@ window.Dashboard = (() => {
       }
     }
     page.body.removeAttribute('aria-busy');
+    page.content.inert = false;
     page.failure.textContent = failure && key === drawn && !unreadable ? `${failure} The figures below may be out of date.` : failure;
     page.notice.hidden = !failure;
     // Figures of another view or day never stay under the name of this one.
     if (nodes || key !== drawn || unreadable) {
       const flow = () => page.content.querySelector('.flow');
       const across = key === drawn && flow()?.scrollLeft;
-      const held = page.content.contains(document.activeElement) && document.activeElement.dataset.unit;
+      // The unit switch and the line about a day without food keep the focus through a press.
+      const held = page.content.contains(document.activeElement) && document.activeElement.hasAttribute('aria-disabled')
+        && document.activeElement.dataset.testid;
       page.content.replaceChildren(...(nodes || []).filter(Boolean));
-      if (held) page.content.querySelector(`[data-unit="${held}"]`)?.focus({ preventScroll: true });
+      if (held) page.content.querySelector(`[data-testid="${held}"]`)?.focus({ preventScroll: true });
       if (across && flow()) {
         flow().parentNode.redraw(flow().clientWidth);  // it needs its width to be scrolled
         flow().scrollLeft = across;
@@ -1458,6 +1514,7 @@ window.Dashboard = (() => {
       drawn = nodes ? key : '';
     }
     markUnit?.();
+    markEaten?.();
   }
 
   function go(to) {
@@ -1505,9 +1562,9 @@ window.Dashboard = (() => {
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 
-  function show(container, save, name) {
+  function show(container, saves, name) {
     hide();
-    saveUnit = save;
+    save = saves;
     resizes = new ResizeObserver((changes) => {
       for (const { target, contentRect } of changes) if (contentRect.width) target.redraw(contentRect.width);
     });
@@ -1557,7 +1614,7 @@ window.Dashboard = (() => {
     drawn = barred = '';
     range = null;
     ahead = 0;
-    unpick = picked = markUnit = null;
+    unpick = picked = markUnit = markEaten = null;
   }
 
   return { show, hide };
