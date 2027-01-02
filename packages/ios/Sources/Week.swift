@@ -61,10 +61,10 @@ extension Upright {
     }
 
     /// The bar of a value from the zero line, in a drawing of this height. Its sign says which way it goes, also where the scale ends
-    /// at zero: there, as at any end, one that goes on beyond it is cut, and just long enough to see.
+    /// at zero: there, as at any end, one that goes on beyond it is cut, and just long enough to see. Of 0 there is a thin mark.
     func bar(_ value: Double, height: Double) -> (long: Double, down: Bool, cut: Bool) {
         let cut = value < low || value > high
-        return (max(abs(place(value) - place(0)) * height, cut ? 4 : 1), value != 0 && (value > 0) == (up == "negative"), cut)
+        return (max(abs(place(value) - place(0)) * height, cut ? 4 : value == 0 ? 2 : 1), value != 0 && (value > 0) == (up == "negative"), cut)
     }
 
     /// What stands beside its ticks when the drawing and each word are so high: the number of a net over its side, and the name of a
@@ -175,7 +175,7 @@ struct WeekRecords: Decodable, Equatable {
         struct Bar: Decodable, Equatable { let kcal: Double; let parts: [Part] }  // from the bottom
         struct Entry: Decodable, Equatable {
             let net: Double?
-            let note: String?  // in place of what was eaten
+            let note: String?  // in place of what was eaten: "no record", or "0 kcal" when nothing was
             let burned, eaten: Bar?
             let line: String?  // all it has to say in the breakdown, when it is chosen
         }

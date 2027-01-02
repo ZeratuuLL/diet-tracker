@@ -302,7 +302,7 @@ check(Day("2027-01-01")?.adding(-1).iso == "2026-12-31" && Day("2026-03-07")?.ad
 check(Day("soon") == nil && Day("2026-03") == nil, "not a day")
 
 let dayBody = """
-{"weight_unit": "kg", "date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
+{"weight_unit": "kg", "date": "2026-03-10", "weekday": "Tuesday", "has_records": true, "nothing_eaten": false, "eaten_known": true,
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": false, "net": true}},
  "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40, "protein_kcal": 128, "fat_kcal": 153, "carbs_kcal": 189},
@@ -366,7 +366,7 @@ check(!iconNames.isEmpty && iconNames.allSatisfy { drawings[$0] != nil }, "every
 let noEnergy = #""energy": {"resting": null, "resting_since": null, "exercise": 0, "burned": null, "net": null}"#
 let nothing = #""kcal_eaten": 0, "kcal_burned": 0, "kcal_net": 0, "protein_g": 0, "fat_g": 0, "carbs_g": 0, "fiber_g": 0, "estimated": {"eaten": false, "burned": false, "net": false}"#
 func quietDay(_ weight: String, change: String = "null") throws -> DayRecords {
-    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"weight_unit": "kg", "date": "2026-03-10", "has_records": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
+    try AgentAPI.decoder.decode(DayRecords.self, from: Data(#"{"weight_unit": "kg", "date": "2026-03-10", "has_records": false, "nothing_eaten": false, "eaten_known": false, "totals": {\#(nothing)}, "split": null, "calories": {"whole": "eaten", "total": 0, "slices": []}, \#(noEnergy), "targets": [], "food": [], "exercise": [], "weight": \#(weight), "weight_change": \#(change), "summary": null}"#.utf8))
 }
 check(try quietDay("null").isEmpty && !quietDay(#"{"value": 82.4, "unit": "kg"}"#).isEmpty, "a day with only a weight is not empty")
 func weighed(_ value: String, _ since: String) throws -> DayRecords {
@@ -416,10 +416,40 @@ check(steps.map(\.icon) == ["base", "breakfast", "running", nil], "the icons of 
 check(steps.map(\.spoken) == ["Base burn, 1730 a day since Mar 7, \u{2212}1730 kcal", "Breakfast, two boiled eggs, +1306 kcal", "Running, 5 km, \u{2212}399 kcal", "Net, 823 kcal deficit"],
       "and what is read of each")
 check(tied("5.2 km · 9.1 kg pack · hard") == "5.2\u{A0}km\u{A0}· 9.1\u{A0}kg pack\u{A0}· hard", "no line begins with a dot or a unit")
+func ends(_ layout: FlowLayout, _ step: Flow.Step) -> [Double] { [layout.ends(step).top, layout.ends(step).bottom].map { $0.rounded() } }
 func step(_ kcal: Double) -> Flow.Step {
     .init(kind: "exercise", title: "Other", icon: "other", detail: "garden work", kcal: kcal, from: 0, to: kcal)
 }
 check(Flow(low: 0, high: 249, steps: [step(249)]).net == nil, "no net")
+
+// What the server answers for a day that the person marked, and for the same one before.
+let fastTargets = """
+  {"name": "kcal", "unit": "kcal", "rule": "le", "target": 1340, "extra": 0, "budget": 1340, "eaten": 0, "pct": 0, "left": 1340, "over": 0, "level": 1},
+  {"name": "protein_g", "unit": "g", "rule": "ge", "target": 130, "extra": 0, "budget": 130, "eaten": 0, "pct": 0, "left": 130, "over": 0, "level": 0}
+"""
+func fast(_ marked: Bool, targets: String = fastTargets) throws -> DayRecords {
+    let steps = marked ? """
+      {"kind": "base", "title": "Base burn", "icon": "base", "detail": "1740 a day since Nov 30", "kcal": -1740, "from": 0, "to": -1740},
+      {"kind": "nothing", "title": "Nothing eaten", "icon": null, "detail": "", "kcal": 0, "from": -1740, "to": -1740},
+      {"kind": "net", "title": "Net", "icon": null, "detail": "", "figure": "1740 kcal deficit", "kcal": -1740, "from": 0, "to": -1740}
+    """ : ""
+    return try AgentAPI.decoder.decode(DayRecords.self, from: Data("""
+      {"weight_unit": "kg", "profile_name": null, "date": "2026-12-11", "has_records": \(marked), "nothing_eaten": \(marked), "eaten_known": \(marked),
+       "totals": {\(nothing)}, "split": null, "energy": {"exercise": 0, "net": \(marked ? "-1740" : "null")},
+       "calories": {"whole": "budget", "total": 1340, "slices": [{"name": "left", "kcal": 1340, "pct": 100}]}, "targets": [\(targets)],
+       "flow": {"low": \(marked ? -1740 : 0), "high": 0, "steps": [\(steps)]}, "food": [], "exercise": [], "weight": null, "weight_change": null, "summary": null}
+    """.utf8))
+}
+let marked = try fast(true), unknown = try fast(false), lastDay = Day("2026-12-31")!
+check(!marked.isEmpty && marked.counts.isEmpty && marked.caloriesSpoken == "Calorie budget: 0 kcal eaten, 0% of 1340 kcal, 1340 kcal left", "a day on which nothing was eaten")
+check(unknown.isEmpty && unknown.caloriesSpoken == "Calorie budget of 1340 kcal, no food record"
+      && unknown.nutrientTargets[0].spokenUnknown == "Protein of 130 g, no food record", "its 0 is not read where nothing is known")
+check(try fast(true, targets: "").caloriesSpoken == "Calories eaten, 0 kcal" && fast(false, targets: "").caloriesSpoken == "Calories eaten, no food record", "also without a budget")
+check([marked, unknown].allSatisfy { $0.takesMark(today: lastDay) && $0.takesMark(today: $0.date) } && !unknown.takesMark(today: Day("2026-12-10")!)
+      && !eaten.takesMark(today: lastDay), "it can be said of a day without food up to today")
+let fasted = FlowLayout(marked.flow!, width: 340)
+check(marked.flow!.columns.map(\.spoken) == ["Base burn, 1740 a day since Nov 30, \u{2212}1740 kcal", "Nothing eaten, 0 kcal"]
+      && marked.flow!.columns.map { ends(fasted, $0) } == [[18, 114], [113, 115]] && marked.flow?.net?.spoken == "Net, 1740 kcal deficit", "its steps, with a thin mark for nothing")
 
 /// The steps of a day with this many columns, all the same, and a net or none.
 func day(_ count: Int, net: Double? = nil) -> Flow {
@@ -445,11 +475,10 @@ check(cut(0) == [nil, nil, nil, nil, .after, .after] && cut(113.3) == [.before, 
 check((0..<3).allSatisfy { FlowLayout(day(3), width: 340).cut($0, in: 340, scrolled: 0) == nil }, "none where all fit")
 
 let placed = FlowLayout(stepped.flow!, width: 340)
-func ends(_ layout: FlowLayout, _ step: Flow.Step) -> [Double] { layout.ends(step).map { [$0.top, $0.bottom].map { $0.rounded() } } ?? [] }
 check(stepped.flow!.columns.map { ends(placed, $0) } == [[18, 114], [42, 114], [42, 64]], "each bar from where the one before it ended")
 check(placed.foot(steps[0]) == 13 && placed.foot(steps[2]).rounded() == 37, "a value above its bar, also when that runs down")
 let small = FlowLayout(Flow(low: -1000, high: 1000, steps: []), width: 340)
-check(ends(small, step(1)) == [64, 66] && ends(small, step(-1)) == [66, 68] && ends(small, step(0)) == [] && small.foot(step(0)) == 61, "a small bar, and none")
+check(ends(small, step(1)) == [64, 66] && ends(small, step(-1)) == [66, 68] && ends(small, step(0)) == [65, 67] && small.foot(step(0)) == 60, "a small bar, and the mark of none")
 check(FlowLayout(Flow(low: 0, high: 0, steps: [step(0)]), width: 340).y(0) == 66, "nothing but zero")
 check([-500, -30, 0, 30, 500].map { small.word($0).rounded() } == [90, 76, 56, 56, 42], "the word beside the mark, off the zero line")
 
@@ -583,8 +612,8 @@ func early(_ up: String, _ low: Double, _ high: Double) throws -> WeekRecords.Ca
 func netBars(_ row: WeekRecords.Calories.Row, _ values: [Double]) -> [[Double]] {
     values.map { row.bar($0, height: 50) }.map { [$0.long.rounded(), $0.down ? 1 : 0, $0.cut ? 1 : 0] }
 }
-check(try netBars(early("negative", -500, 0), [-446, -256, 46, -600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [1, 0, 0]], "a bar goes the way of its sign, also where the scale has no room for it")
-check(try netBars(early("positive", 0, 500), [446, 256, -46, 600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [1, 0, 0]], "and with a goal above zero")
+check(try netBars(early("negative", -500, 0), [-446, -256, 46, -600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [2, 0, 0]], "a bar goes the way of its sign, also where the scale has no room for it")
+check(try netBars(early("positive", 0, 500), [446, 256, -46, 600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [2, 0, 0]], "and with a goal above zero")
 func overRows(_ day: Int, isToday: Bool = false) -> [String] { rows.map { monthly.words(of: $0, on: day, isToday: isToday) } }
 check(overRows(0) == ["1681 kcal", "387 kcal", "446 kcal deficit · base burn 1740"] && overRows(1) == ["no record", "none", "—"]
       && overRows(2, isToday: true) == ["1919 kcal so far", "none", "179 kcal surplus so far"] && overRows(1, isToday: true) == ["no record so far", "none", "—"], "a chosen day over them")

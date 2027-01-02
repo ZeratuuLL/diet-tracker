@@ -903,6 +903,11 @@ private struct CaloriesCard: View {
                     .opacity((days[place.day].isToday ? 0.5 : 1) * (!chosen || place.id == selected ? 1 : 0.45))
             }
             ForEach(calories.days.indices, id: \.self) { day in
+                // Nothing eaten is not the same as no record.
+                if calories.days[day].eaten?.kcal == 0 {
+                    Rectangle().fill(Color.flow("food")).frame(width: width, height: 2).position(x: columns.middle(day) + 0.5 + width / 2, y: height - 1)
+                        .opacity(days[day].isToday ? 0.5 : 1)
+                }
                 if let note = calories.days[day].note {
                     Words(text: note, width: width, height: height, alignment: .bottom).position(x: columns.middle(day) + 0.5 + width / 2, y: height / 2 - 6)
                 }
@@ -927,7 +932,7 @@ private struct CaloriesCard: View {
                 }
                 columns.level(zero).stroke(Color.aimless, lineWidth: 1)
                 ForEach(row.values.indices, id: \.self) { day in
-                    if let value = row.values[day], value != 0 {
+                    if let value = row.values[day] {  // a thin mark for 0
                         let bar = row.bar(value, height: tall)
                         BarShape(cut: bar.cut, down: bar.down).fill(color(row, day))
                             .frame(width: columns.bar, height: bar.long).position(x: columns.middle(day), y: zero + (bar.down ? bar.long : -bar.long) / 2)

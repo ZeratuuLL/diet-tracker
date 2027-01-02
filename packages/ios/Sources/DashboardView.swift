@@ -65,8 +65,8 @@ struct DashboardScreen: View {
         }
         // On coming back from the chats, but not when the app returns to the front.
         .onAppear { model.moveToToday() }
-        .onDisappear { selected = nil; model.leaveUnitProblem() }
-        .onChange(of: model.request) { selected = nil; model.leaveUnitProblem() }
+        .onDisappear { selected = nil; model.leaveProblems() }
+        .onChange(of: model.request) { selected = nil; model.leaveProblems() }
         .onChange(of: model.answer) { selected = nil }  // read again, a place in the order may be another one's
         // Read on opening a view, and on coming back to this tab or to the app.
         .task(id: Watching(request: model.request, active: phase == .active)) {
@@ -229,6 +229,7 @@ private struct DayPage: View {
         if day.isEmpty && day.targets.isEmpty {
             WeightCard(day: day, selected: $selected, alone: true)  // for its switch
             NoRecords()
+            NothingEaten(day: day, alone: true)
         } else {
             TopRow {
                 CaloriesCard(day: day, selected: $selected)
@@ -243,7 +244,7 @@ private struct DayPage: View {
     private var deselect: some Gesture { TapGesture().onEnded { selected = nil } }
 
     @ViewBuilder private var rest: some View {
-        if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets).simultaneousGesture(deselect) }
+        if !day.nutrientTargets.isEmpty { TargetsCard(rows: day.nutrientTargets, known: day.eatenKnown).simultaneousGesture(deselect) }
         if day.hasRecords { EnergyCard(day: day, selected: $selected) }
         if let summary = day.summary {
             Card(title: "Day summary") {
@@ -391,7 +392,8 @@ private struct CaloriesCard: View {
                 Donut(parts: day.calories, selected: $selected, thickness: large ? 34 : 22) { middle }
                     .frame(maxWidth: large ? 280 : ringSize).frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(day.budget?.spoken ?? "Calories eaten, \(figure(day.totals.kcalEaten, "kcal"))")
+                    .accessibilityLabel(day.caloriesSpoken)
+                NothingEaten(day: day)
                 if let budget = day.budget { status(budget).accessibilityHidden(true) }
                 if !day.calories.slices.isEmpty { legend }
             }
@@ -408,8 +410,8 @@ private struct CaloriesCard: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     .padding(.horizontal, day.calories.whole == "eaten" ? 10 : 0)  // two lines reach where the ring is narrower
             } else {
-                Text(figure(day.totals.kcalEaten)).font(.system(.title, design: .rounded).weight(.bold))
-                Text("kcal").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Text(day.eatenKnown ? figure(day.totals.kcalEaten) : "—").font(.system(.title, design: .rounded).weight(.bold))
+                if day.eatenKnown { Text("kcal").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4) }
             }
         }
         .lineLimit(1).minimumScaleFactor(0.4).multilineTextAlignment(.center)
@@ -433,7 +435,7 @@ private struct CaloriesCard: View {
     }
 
     private func share(_ budget: TargetRow) -> some View {
-        Text(figure(budget.pct, "%")).font(.system(.title3, design: .rounded).weight(.bold))
+        Text(day.eatenKnown ? figure(budget.pct, "%") : "—").font(.system(.title3, design: .rounded).weight(.bold))
     }
 
     /// The budget; if exercise added to it, dots below it say that a tap shows how much.
@@ -471,6 +473,54 @@ private struct CaloriesCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(day.calories.spoken(slice))
         .accessibilityAddTraits(selected == slice.name ? .isSelected : [])
+    }
+}
+
+/// Whether nothing was eaten, or nothing is known of it, and the one press that says so or takes it back. Alone it is for a page
+/// that says already that there are no records.
+private struct NothingEaten: View {
+    let day: DayRecords
+    var alone = false
+    @Environment(DashboardModel.self) private var model
+
+    var body: some View {
+        if applies || model.markProblem(on: day.date) != nil { content }
+    }
+
+    private var applies: Bool { day.nothingEaten || !day.eatenKnown }
+
+    private var content: some View {
+        VStack(alignment: alone ? .center : .leading, spacing: 6) {
+            if applies {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { words.fixedSize(); button }
+                    VStack(alignment: .leading, spacing: 6) { words; button }
+                }
+            }
+            if let problem = model.markProblem(on: day.date) {
+                Text(problem).font(.footnote).foregroundStyle(.red)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)  // or the button, which may shrink to the width, gives its height to the words
+        .frame(maxWidth: .infinity, alignment: alone ? .center : .leading)
+    }
+
+    @ViewBuilder private var words: some View {
+        if !alone { Text(day.nothingEaten ? "Nothing eaten" : "No food record").font(.footnote.weight(.medium)) }
+    }
+
+    /// It has the day it stands for and what it does, also when another day is on its way.
+    @ViewBuilder private var button: some View {
+        if day.takesMark(today: model.today) {
+            let (date, marked) = (day.date, !day.nothingEaten)
+            Button { Task { await model.mark(nothingEaten: marked, on: date) } } label: {
+                Text(marked ? "I ate nothing" : "Undo").font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 12).padding(.vertical, 6).background(Color(.tertiarySystemFill), in: Capsule())
+                    .contentShape(Rectangle().inset(by: -8))
+            }
+            .buttonStyle(.plain).foregroundStyle(.tint).opacity(model.savesMark ? 0.5 : 1).disabled(model.savesMark)
+            .accessibilityLabel(marked ? "I ate nothing" : "Undo, nothing eaten")
+        }
     }
 }
 
@@ -546,6 +596,7 @@ private struct RingPiece: Shape {
 /// The targets for nutrients, each with its share, what it is a share of, and a bar.
 private struct TargetsCard: View {
     let rows: [TargetRow]
+    let known: Bool  // what was eaten
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -556,7 +607,7 @@ private struct TargetsCard: View {
                     share(rows[0], beside: true)
                     TargetBar(row: rows[0], height: 8).padding(.leading, 6)
                 }
-                .accessibilityElement(children: .ignore).accessibilityLabel(rows[0].spokenShare)
+                .accessibilityElement(children: .ignore).accessibilityLabel(spoken(rows[0]))
             } else {
                 grid(columns: textSize > .xLarge ? 2 : 4)
             }
@@ -574,12 +625,14 @@ private struct TargetsCard: View {
                             TargetBar(row: row, height: textSize.isAccessibilitySize ? 12 : 8).padding(.top, 3)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .ignore).accessibilityLabel(row.spokenShare)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(spoken(row))
                     }
                 }
             }
         }
     }
+
+    private func spoken(_ row: TargetRow) -> String { known ? row.spokenShare : row.spokenUnknown }
 
     private func name(_ row: TargetRow) -> some View {
         Text(row.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
@@ -587,7 +640,7 @@ private struct TargetsCard: View {
 
     /// "50% of 130 g", beside each other as one text, which shrinks evenly.
     @ViewBuilder private func share(_ row: TargetRow, beside: Bool) -> some View {
-        let percentage = Text(figure(row.pct, "%")).font(.system(.body, design: .rounded).weight(.bold))
+        let percentage = Text(known ? figure(row.pct, "%") : "—").font(.system(.body, design: .rounded).weight(.bold))
         let target = Text(row.ofBudget).font(.caption).foregroundStyle(.secondary)
         Group {
             if beside { Text("\(percentage) \(target)") } else { VStack(alignment: .leading, spacing: 0) { percentage; target } }
@@ -631,19 +684,21 @@ private struct EnergyCard: View {
                     FlowChart(flow: flow, selected: $selected).id(day.date)  // each day from its start
                 }
             }
-            Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
-                HStack {
-                    Text(day.counts).font(.subheadline)
-                    Spacer(minLength: 12)
-                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
+            if !day.counts.isEmpty {
+                Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
+                    HStack {
+                        Text(day.counts).font(.subheadline)
+                        Spacer(minLength: 12)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .foregroundStyle(.secondary).padding(.vertical, 12).contentShape(Rectangle())
                 }
-                .foregroundStyle(.secondary).padding(.vertical, 12).contentShape(Rectangle())
+                .buttonStyle(.plain).padding(.vertical, -8).simultaneousGesture(deselect)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(day.counts).accessibilityValue(open ? "Expanded" : "Collapsed")
+                .accessibilityAddTraits(.isButton)
+                if open { records }
             }
-            .buttonStyle(.plain).padding(.vertical, -8).simultaneousGesture(deselect)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(day.counts).accessibilityValue(open ? "Expanded" : "Collapsed")
-            .accessibilityAddTraits(.isButton)
-            if open { records }
         }
     }
 
@@ -774,19 +829,17 @@ private struct FlowChart: View {
                     line(0, from: 0, to: end).stroke(lineWidth: 1).opacity(0.5)
                     ForEach(steps.indices, id: \.self) { at in
                         if at + 1 < steps.count || flow.net != nil {
-                            // On through a column without a bar.
-                            line(steps[at].to, from: layout.edge(at) + (steps[at].kcal == 0 ? 0 : layout.bar), to: at + 1 < steps.count ? layout.edge(at + 1) : layout.markStart)
+                            line(steps[at].to, from: layout.edge(at) + layout.bar, to: at + 1 < steps.count ? layout.edge(at + 1) : layout.markStart)
                                 .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                         }
                     }
                 }
             }
             ForEach(steps.indices, id: \.self) { at in
-                if let (top, bottom) = layout.ends(steps[at]) {
-                    Path(roundedRect: CGRect(x: layout.edge(at), y: top, width: layout.bar, height: bottom - top), cornerRadius: FlowLayout.corner)
-                        .fill(Color.flow(steps[at].kind))
-                        .opacity(shown == nil || shown == at ? 1 : 0.35)
-                }
+                let (top, bottom) = layout.ends(steps[at])
+                Path(roundedRect: CGRect(x: layout.edge(at), y: top, width: layout.bar, height: bottom - top), cornerRadius: min(FlowLayout.corner, (bottom - top) / 2))
+                    .fill(Color.flow(steps[at].kind))
+                    .opacity(shown == nil || shown == at ? 1 : 0.35)
             }
             if let net = flow.net {
                 RoundedRectangle(cornerRadius: FlowLayout.markRound).frame(width: layout.mark, height: FlowLayout.markHeight)
@@ -1164,7 +1217,7 @@ extension Color {
     /// Of the steps of a day; none of a part's or of a target's.
     static func flow(_ kind: String) -> Color {
         switch kind {
-        case "food": pair(0x27989A, 0x28A09E)
+        case "food", "nothing": pair(0x27989A, 0x28A09E)
         default: pair(0xEA9891, 0xE8A3A0)
         }
     }
