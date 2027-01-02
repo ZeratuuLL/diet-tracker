@@ -1,4 +1,4 @@
-// The dashboard's answers but the week's, as packages/diet/README.md describes them, and how their figures are written.
+// The dashboard's answers but Week's and Month's, as packages/diet/README.md describes them, and how their figures are written.
 // Every figure is final: nothing here adds, rounds or converts.
 // Foundation only, so it also compiles into the macOS checks.
 import Foundation
@@ -44,6 +44,9 @@ struct Day: Decodable, Hashable {
         return Day(noon: calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12))!)
     }
 
+    /// "December 2026"
+    var month: String { noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).month(.wide).year()) }
+
     /// "Wed, Dec 30, 2026"
     var full: String { noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day().year()) }
 
@@ -55,6 +58,13 @@ struct Day: Decodable, Hashable {
     /// How many days it is after another, or after the Monday of its week.
     func days(after day: Day) -> Int { Int((noon.timeIntervalSince(day.noon) / 86400).rounded()) }
     var daysAfterMonday: Int { (Self.calendar.component(.weekday, from: noon) + 5) % 7 }
+
+    /// The day with this number in the same month, or the last of a shorter one.
+    func on(_ number: Int) -> Day {
+        let days = Self.calendar.range(of: .day, in: .month, for: noon)!.count
+        return adding(min(number, days) - self.number)
+    }
+    var number: Int { Self.calendar.component(.day, from: noon) }
 
     func adding(_ days: Int) -> Day { Day(noon: Self.calendar.date(byAdding: .day, value: days, to: noon)!) }
 
@@ -81,7 +91,7 @@ func figure(_ value: Double, _ unit: String = "") -> String {
     return number + (unit.isEmpty || unit == "%" ? unit : " " + unit)
 }
 
-/// The same with its sign: "+120 kcal", or "−826 kcal" with a minus as wide as the plus.
+/// The same with its sign, as a step of a day: "+120 kcal", or "−826 kcal" with a minus as wide as the plus.
 func signed(_ value: Double, _ unit: String = "") -> String {
     (value < 0 ? "\u{2212}" : value > 0 ? "+" : "") + figure(abs(value), unit)
 }
@@ -289,10 +299,11 @@ struct Flow: Decodable, Equatable {
         let title: String  // under the column, as "Lunch"
         let icon: String?  // the name of a `Drawing`; none for the net
         let detail: String  // what the chart does not show, as "5 km · 28 min"; can be empty, and is for the net
+        var figure: String? = nil  // of the net, "665 kcal deficit"
         let kcal, from, to: Double
 
-        /// VoiceOver reads all of it: "Running, 5 km · 28 min, −399 kcal".
-        var spoken: String { [title, detail, signed(kcal, "kcal")].filter { !$0.isEmpty }.joined(separator: ", ") }
+        /// VoiceOver reads all of it: "Running, 5 km · 28 min, −399 kcal", and "Net, 665 kcal deficit".
+        var spoken: String { [title, detail, figure ?? signed(kcal, "kcal")].filter { !$0.isEmpty }.joined(separator: ", ") }
     }
 
     let low, high: Double  // of all the steps and zero
@@ -395,36 +406,6 @@ func places(_ points: [Point], from start: Day, to end: Day, in size: CGSize, ed
     }
 }
 
-struct PeriodRecords: Decodable, Equatable {
-    struct Entry: Decodable, Equatable {
-        let date: Day
-        let hasRecords: Bool
-        let totals: Totals
-        let energy: Energy
-
-        private enum Keys: CodingKey { case date, hasRecords, energy }
-        init(from decoder: Decoder) throws {
-            let own = try decoder.container(keyedBy: Keys.self)
-            date = try own.decode(Day.self, forKey: .date)
-            hasRecords = try own.decode(Bool.self, forKey: .hasRecords)
-            energy = try own.decode(Energy.self, forKey: .energy)
-            totals = try Totals(from: decoder)  // beside them, not nested
-        }
-    }
-    struct Averages: Decodable, Equatable { let kcalEaten, kcalBurned, proteinG, fatG, carbsG, fiberG: Double }
-    struct Trend: Decodable, Equatable { let unit: String?; let points: [Point]; let change: Double? }
-
-    let weightUnit: String
-    let profileName: String?
-    let start, end: Day
-    let daysWithRecords: Int
-    let perDay: [Entry]  // every day, oldest first
-    let averages: Averages?
-    let weight: Trend
-
-    var isEmpty: Bool { averages == nil && weight.points.isEmpty }
-}
-
 struct ScanRecords: Decodable, Equatable {
     /// What a scan may measure; a scan, or the change between two, can lack any of it.
     struct Measures: Decodable, Equatable {
@@ -482,10 +463,6 @@ struct ScanRecords: Decodable, Equatable {
 extension AgentAPI {
     func day(_ day: Day) async throws -> DayRecords {
         try await call("v1/dashboard/day/\(day.iso)", timeout: 15, as: DayRecords.self)
-    }
-
-    func period(_ end: Day, days: Int) async throws -> PeriodRecords {
-        try await call("v1/dashboard/period/\(end.iso)/\(days)", timeout: 15, as: PeriodRecords.self)
     }
 
     func scans() async throws -> ScanRecords {

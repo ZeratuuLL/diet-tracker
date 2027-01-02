@@ -3,31 +3,122 @@
 // Foundation only, so it also compiles into the macOS checks.
 import Foundation
 
-/// The ways to choose the days of Week.
-enum WeekKind: String, Decodable, CaseIterable {
-    case week, last7
+/// The ways to choose the days of Week and of Month.
+enum WeekKind: String, Decodable {
+    case week, last7, month, pastMonth = "past-month"
 
-    var name: String { self == .week ? "Mon–Sun" : "Last 7 days" }
-    var current: String { self == .week ? "This week" : "Last 7 days" }  // the one with today
-    var step: String { self == .week ? "week" : "7 days" }               // what an arrow goes by
+    static let weeks = [week, last7], months = [month, pastMonth]
+
+    var isMonth: Bool { Self.months.contains(self) }
+    var name: String { ["Mon–Sun", "Past 7 days", "Calendar month", "Past month"][at] }
+    var current: String { ["This week", "Past 7 days", "This month", "Past month"][at] }  // the one with today
+    var step: String { ["week", "7 days", "month", "month"][at] }                         // what an arrow goes by
+    private var at: Int { (Self.weeks + Self.months).firstIndex(of: self)! }
 
     /// The first and the last day of the range that holds a day up to today, as the server has it, for when it cannot say.
     func range(with day: Day, today: Day) -> (start: Day, end: Day) {
-        let start = self == .week ? day.adding(-day.daysAfterMonday) : today.adding(-today.days(after: day) / 7 * 7 - 6)
-        return (start, start.adding(6))
+        switch self {
+        case .week:
+            let start = day.adding(-day.daysAfterMonday)
+            return (start, start.adding(6))
+        case .last7:
+            let end = today.adding(-today.days(after: day) / 7 * 7)
+            return (end.adding(-6), end)
+        case .month: return (day.on(1), day.on(31))
+        case .pastMonth:
+            // It ends on today's number, or on the last day of a shorter month, and starts after the one before it ends.
+            let end = day.on(today.number), last = day.days(after: end) > 0 ? day.on(1).adding(31).on(today.number) : end
+            return (last.on(1).adding(-1).on(today.number).adding(1), last)
+        }
+    }
+
+    /// A day of the range before, or after, the one that holds a day; none when today is in it.
+    func beside(_ way: Int, _ day: Day, today: Day) -> Day? {
+        let own = range(with: day, today: today), next = way < 0 ? own.start.adding(-1) : own.end.adding(1)
+        return today.days(after: range(with: next, today: today).end) > 0 ? next : nil
+    }
+
+    /// "Dec 21 – 27", or "December 2026" for a calendar month.
+    func dates(from start: Day, to end: Day, seen today: Day) -> String { self == .month ? start.month : start.text(to: end, seen: today) }
+}
+
+/// A vertical scale, on which one of the signs is drawn upward.
+protocol Upright {
+    var up: String { get }  // positive or negative
+    var low: Double { get }
+    var high: Double { get }
+    var ticks: [WeekRecords.Tick] { get }
+}
+
+/// Words under each other beside a scale, with their middle at a level of it or so much lower.
+struct Mark: Equatable { let words: [String]; let value, shift: Double }
+
+extension Upright {
+    /// Where a value stands, from 0 at the top of the drawing to 1 at its bottom. One beyond an end stands there.
+    func place(_ value: Double) -> Double {
+        let held = min(max(value, low), high)
+        return (up == "negative" ? held - low : high - held) / (high - low)
+    }
+
+    /// The bar of a value from the zero line, in a drawing of this height. Its sign says which way it goes, also where the scale ends
+    /// at zero: there, as at any end, one that goes on beyond it is cut, and just long enough to see.
+    func bar(_ value: Double, height: Double) -> (long: Double, down: Bool, cut: Bool) {
+        let cut = value < low || value > high
+        return (max(abs(place(value) - place(0)) * height, cut ? 4 : 1), value != 0 && (value > 0) == (up == "negative"), cut)
+    }
+
+    /// What stands beside its ticks when the drawing and each word are so high: the number of a net over its side, and the name of a
+    /// goal over both. Where that would touch the zero it stands beyond its line, and at zero its number is the zero.
+    func marks(height: Double, word: Double) -> [Mark] {
+        ticks.map { tick in
+            let words = tick.words
+            let half = Double(words.count) * word / 2, away = (place(tick.value) - place(0)) * height
+            let shift = tick.value == 0 ? word / 2 - half : abs(away) < half + word / 2 + 4 ? (half + 1) * (away > 0 ? 1 : -1) : 0
+            return Mark(words: words, value: tick.value, shift: shift)
+        }
+    }
+
+    /// The same in a low drawing, which keeps its height: no mark reaches further below it than `under`, and one that would touch the
+    /// mark under it stands so much higher than its line.
+    func marks(height: Double, word: Double, under: Double) -> [Mark] {
+        var floor = height + under
+        return ticks.sorted { place($0.value) > place($1.value) }.map { tick in
+            let high = Double(tick.words.count) * word, line = place(tick.value) * height, middle = min(line, floor - high / 2)
+            floor = middle - high / 2
+            return Mark(words: tick.words, value: tick.value, shift: middle - line)
+        }
+    }
+
+    /// How much lower the drawing begins, and higher it ends, so that its marks reach no further than `over` and `under` beyond the
+    /// height that it has.
+    func inset(_ marks: [Mark], height: Double, word: Double, over: Double, under: Double) -> (top: Double, bottom: Double) {
+        var top = 0.0, bottom = 0.0
+        for _ in 0..<5 {  // each of the two changes the other a little
+            let ends = marks.map { mark in
+                let middle = place(mark.value) * (height - top - bottom) + mark.shift, half = Double(mark.words.count) * word / 2
+                return (half - middle - over, middle + half - (height - top - bottom) - under)
+            }
+            (top, bottom) = (max(ends.map(\.0).max() ?? 0, 0), max(ends.map(\.1).max() ?? 0, 0))
+        }
+        return (top, bottom)
     }
 }
 
+/// The number of a server's figure such as "665 kcal deficit", where it stands without its words.
+func number(of figure: String) -> String { String(figure.prefix { $0 != " " }) }
+
+/// A week, or a month, which is the same with more days.
 struct WeekRecords: Decodable, Equatable {
     struct Entry: Decodable, Equatable {
         let date: Day
         let state: String  // counted, empty, today or future
+        let label: String?  // under some columns of a month
 
         var isToday: Bool { state == "today" }
-        /// What stands in place of a bar; a counted day without one has a dash.
+        /// What stands in place of a bar of a week; a counted day without one has a dash.
         var without: String? { ["today": "open", "empty": "no record"][state] }
     }
-    struct Net: Decodable, Equatable { let value: Double?; let unit, detail: String }
+    struct Net: Decodable, Equatable { let figure: String?; let detail: String }  // "1283 kcal deficit", if there is one
     /// From the last weigh-in before the range, or else the first in it, to the last in it.
     struct Weight: Decodable, Equatable {
         struct Point: Decodable, Equatable { let value: Double; let date: Day }
@@ -38,8 +129,15 @@ struct WeekRecords: Decodable, Equatable {
         let way: Way?
         let detail: String?
     }
-    /// A level of a scale.
-    struct Tick: Decodable, Equatable { let value: Double; let label: String; let goal: Bool? }
+    /// A level of a scale. That of a net has the name of its side.
+    struct Tick: Decodable, Equatable {
+        let value: Double
+        let label: String
+        let side: String?
+        let goal: Bool?
+        /// What stands beside it, under each other.
+        var words: [String] { (goal == true ? ["goal"] : []) + [label] + (side.map { [$0] } ?? []) }
+    }
     struct WeightLine: Decodable, Equatable {
         struct Point: Decodable, Equatable { let value: Double; let label: String }
 
@@ -47,6 +145,8 @@ struct WeekRecords: Decodable, Equatable {
         let ticks: [Tick]
         let points: [Point?]  // one for each day
     }
+    /// For a range in which a goal changes: which one held when, and the places of the days on which another one begins.
+    struct Goals: Decodable, Equatable { let caption: String; let starts: [Int] }
     /// What was eaten of one nutrient, day by day, against the goal of each day.
     struct Tracker: Decodable, Equatable, Identifiable {
         struct Target: Decodable, Equatable { let label: String }  // "≥ 130 g"
@@ -60,6 +160,7 @@ struct WeekRecords: Decodable, Equatable {
         let name, title, unit: String
         let average: Double?
         let target: Target?
+        let goals: Goals?
         let high: Double  // the top of the bars, which begin at 0
         let days: [Entry]
 
@@ -82,21 +183,20 @@ struct WeekRecords: Decodable, Equatable {
             struct Headline: Decodable, Equatable { let note: String }
             struct Entry: Decodable, Equatable {
                 let value, goal: Double?
+                let figure: String?  // the net in words
                 let level: Double?   // for `Color.level`; none without a goal
                 let cut: Bool        // it goes beyond the drawing
                 let detail: String?  // what a tap says; none on a day to come
             }
-            struct Chart: Decodable, Equatable {
-                let up: String  // the sign that is drawn upward: positive or negative
+            struct Chart: Decodable, Equatable, Upright {
+                /// The names of the sides above and below the zero line; none where a goal's tick has it or nothing is drawn.
+                struct Sides: Decodable, Equatable { let up, down: String? }
+
+                let up: String
                 let low, high: Double
                 let ticks: [Tick]
+                let sides: Sides
                 let days: [Entry]
-
-                /// Where a value stands, from 0 at the top of the drawing to 1 at its bottom.
-                func place(_ value: Double) -> Double {
-                    let held = min(max(value, low), high)
-                    return (up == "negative" ? held - low : high - held) / (high - low)
-                }
 
                 /// Where the words of a day without a bar have room in a drawing of this height: over the zero line and below the
                 /// day's goal, or over a goal that leaves none, or else they hang from the zero line.
@@ -105,31 +205,52 @@ struct WeekRecords: Decodable, Equatable {
                     return zero - line >= least ? (line, zero, false) : line >= least ? (0, line, false) : (zero, height, true)
                 }
 
-                /// On which side of its line the name of a goal stands: beside it, or beyond it where the zero is too near,
-                /// above (-1) or below (1).
-                func aside(_ goal: Double) -> Int {
-                    let line = place(goal), zero = place(0)
-                    return abs(line - zero) >= 0.16 ? 0 : line > zero ? 1 : -1
+                /// The names of the sides, each directly beyond what stands at zero.
+                func sideMarks(word: Double) -> [Mark] {
+                    let above = ticks.contains { $0.value == 0 && $0.goal == true } ? 2.0 : 1
+                    return [(sides.up, -above), (sides.down, 1)].compactMap { name, words in name.map { Mark(words: [$0], value: 0, shift: words * word) } }
                 }
             }
 
             let headline: Headline?  // none before a day can be compared
             let notice: String?      // why there is no goal, or no net at all
+            let goals: Goals?
             let chart: Chart?        // none without a base burn
 
-            private enum Keys: CodingKey { case headline, notice, days }
+            private enum Keys: CodingKey { case headline, notice, goals, days }
             init(from decoder: Decoder) throws {
                 let own = try decoder.container(keyedBy: Keys.self)
                 headline = try own.decodeIfPresent(Headline.self, forKey: .headline)
                 notice = try own.decodeIfPresent(String.self, forKey: .notice)
+                goals = try own.decodeIfPresent(Goals.self, forKey: .goals)
                 let none = try !own.contains(.days) || own.decodeNil(forKey: .days)
                 chart = none ? nil : try Chart(from: decoder)  // beside them, not nested
             }
         }
 
-        let high: Double  // the top of the breakdown
+        /// One of the three rows of a month's breakdown: eaten, exercise and net.
+        struct Row: Decodable, Equatable, Upright {
+            let name, title: String
+            let figure: String?  // of the whole month
+            let up: String
+            let low, high: Double
+            let ticks: [Tick]
+            let values: [Double?]  // one for each day
+        }
+
+        let high: Double  // the top of a week's breakdown
         let net: Net
         let days: [Entry]
+        let rows: [Row]?  // only of a month
+
+        /// What stands over a row when a day is chosen, in place of the figure of the month.
+        func words(of row: Row, on day: Int, isToday: Bool) -> String {
+            let soFar = row.name != "exercise" && isToday ? " so far" : ""
+            guard row.name == "net" else { return (row.values[day].map { figure($0, "kcal") } ?? (row.name == "eaten" ? "no record" : "none")) + soFar }
+            guard let net = net.chart?.days[day].figure else { return "—" }
+            let base = days[day].burned?.parts.first { $0.type == "base" }
+            return net + (base.map { " · base burn \(figure($0.kcal))" } ?? "")
+        }
     }
     struct Share: Decodable, Equatable, Identifiable {
         let type, title: String
@@ -146,10 +267,11 @@ struct WeekRecords: Decodable, Equatable {
 
     let weightUnit: String
     let profileName: String?
+    let kind: WeekKind
     let start, end: Day
     let previous: Day  // a day of the range before
     let next: Day?     // and of the one after; none when today is in this one
-    let title: String?  // "This week", "Last week" and so on
+    let title: String?  // "This week", "Last month" and so on
     let empty: Bool
     let days: [Entry]
     let net: Net
@@ -163,10 +285,8 @@ struct WeekRecords: Decodable, Equatable {
     /// A day of the range before, or after.
     func beside(_ way: Int) -> Day? { way < 0 ? previous : next }
 
-    /// "Net calories, down 1283 kcal, 6 of 7 days"
-    var netSpoken: String {
-        (["Net calories"] + [net.value.map { Way($0).words(net.unit, $0) }, net.detail].compactMap { $0 }).joined(separator: ", ")
-    }
+    /// "Net calories, 1283 kcal deficit, 6 of 7 days"
+    var netSpoken: String { ["Net calories", net.figure, net.detail].compactMap { $0 }.joined(separator: ", ") }
 
     /// "Weight, from 82.8 to 82.1 kg, down 0.7 kg, Dec 20 to Dec 27"
     var weightSpoken: String {
@@ -185,6 +305,8 @@ struct Columns {
     let count: Int
 
     var each: Double { (width - margin) / Double(count) }
+    /// How high a word of a scale is: all of them have the size in which "surplus" has room in the margin, 11 points in one of 45.
+    var word: Double { (margin - 5) * 13 / 40 }
     func middle(_ day: Int) -> Double { margin + (Double(day) + 0.5) * each }
 
     /// The day whose column is there.
@@ -192,6 +314,9 @@ struct Columns {
 }
 
 extension [WeekRecords.Entry] {
+    /// Of a month each column is too narrow for words.
+    var isMonth: Bool { count > 7 }
+
     /// How many of them can be chosen: all up to today.
     var reached: Int { (lastIndex { $0.state != "future" } ?? -1) + 1 }
 }

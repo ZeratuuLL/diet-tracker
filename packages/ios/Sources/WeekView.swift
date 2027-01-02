@@ -1,5 +1,5 @@
-// The dashboard's week: what it came to, then day by day, then what it was made of. The charts take their columns from
-// `Columns`, however many there are; only the words in and under them need the width of a week's.
+// The dashboard's week and month: what they came to, then day by day, then what they were made of. The charts take their
+// columns from `Columns`, however many there are. A month's are too narrow for words, which only a tap says there.
 import SwiftUI
 
 struct WeekPage: View {
@@ -29,7 +29,7 @@ struct WeekPage: View {
 
 // MARK: the summary
 
-/// The net of the week, and the weight from its first to its last. Which days they are of, a tap says.
+/// The net of the range, and the weight from its first to its last. Which days they are of, a tap says.
 private struct SummaryCard: View {
     let week: WeekRecords
     @Binding var selected: String?
@@ -40,11 +40,11 @@ private struct SummaryCard: View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         Card {
             layout {
-                half("net", said: week.net.value == nil ? nil : week.net.detail, spoken: week.netSpoken) {
+                half("net", said: week.net.figure == nil ? nil : week.net.detail, spoken: week.netSpoken) {
                     Text("Net calories").font(.headline).lineLimit(2).minimumScaleFactor(0.6).frame(minHeight: 28).accessibilityHidden(true)  // as high as the switch
                 } figures: {
-                    if let net = week.net.value {
-                        Pill(text: Text("\(Image(systemName: Way(net).symbol))\u{a0}\(number(abs(net), week.net.unit))"))
+                    if let net = week.net.figure {
+                        Pill(text: quiet(net: net, unit: .footnote), lines: 2)
                     } else { nothing(week.net.detail) }
                 }
                 Divider()
@@ -93,9 +93,10 @@ private struct SummaryCard: View {
 
     private struct Pill: View {
         let text: Text
+        var lines = 1
 
         var body: some View {
-            text.font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
+            text.font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit().lineLimit(lines).minimumScaleFactor(0.4)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
         }
@@ -104,10 +105,10 @@ private struct SummaryCard: View {
 
 // MARK: day by day
 
-/// The width of the margin, which grows with the text in it.
+/// The width of the margin, which grows with the text in it. It has room for "surplus".
 struct Margin: DynamicProperty {
-    @ScaledMetric(relativeTo: .caption2) private var scaled = 34.0
-    var width: Double { min(scaled, 56) }
+    @ScaledMetric(relativeTo: .caption2) private var scaled = 45.0
+    var width: Double { min(scaled, 60) }
 }
 
 /// Of the names and figures in a chart: a column of a narrow screen has no room for larger ones.
@@ -124,38 +125,68 @@ private struct WeekPlot<Content: View>: View {
     var body: some View {
         VStack(spacing: 4) {
             GeometryReader { box in content(Columns(margin: margin.width, width: box.size.width, count: days.count)) }.frame(height: height)
-            HStack(spacing: 0) {
-                ForEach(days, id: \.date) { day in
-                    Text(day.date.weekday(textSize.isAccessibilitySize ? .narrow : .abbreviated))
-                        .fontWeight(day.isToday ? .semibold : .regular).foregroundStyle(day.isToday ? .primary : .secondary)
-                        .lineLimit(1).minimumScaleFactor(0.6).frame(minWidth: 0, maxWidth: .infinity)
+            if days.isMonth { Labels(days: days).font(.caption2) } else {
+                HStack(spacing: 0) {
+                    ForEach(days, id: \.date) { day in
+                        Text(day.date.weekday(textSize.isAccessibilitySize ? .narrow : .abbreviated))
+                            .fontWeight(day.isToday ? .semibold : .regular).foregroundStyle(day.isToday ? .primary : .secondary)
+                            .lineLimit(1).minimumScaleFactor(0.6).frame(minWidth: 0, maxWidth: .infinity)
+                    }
                 }
+                .font(.caption2).padding(.leading, margin.width).accessibilityHidden(true)
             }
-            .font(.caption2).padding(.leading, margin.width).accessibilityHidden(true)
         }
         .dynamicTypeSize(...largest)
     }
 }
 
-/// A card's name with its figure; what a tapped day says stands in the figure's place, above that day, so that it covers
-/// no day and no name. Where the longest has no room beside the name, it has a line of its own from the start, so that a
-/// tap moves nothing.
+/// The server's labels under a month, one for seven days, each wider than its column.
+private struct Labels: View {
+    let days: [WeekRecords.Entry]
+    private let margin = Margin()
+
+    var body: some View {
+        Text("0").hidden().frame(maxWidth: .infinity).overlay {
+            GeometryReader { box in
+                let columns = Columns(margin: margin.width, width: box.size.width, count: days.count)
+                ForEach(days.indices.filter { days[$0].label != nil }, id: \.self) { day in
+                    Text(days[day].label!).fontWeight(days[day].isToday ? .semibold : .regular).foregroundStyle(days[day].isToday ? .primary : .secondary)
+                        .lineLimit(1).minimumScaleFactor(0.5).frame(width: 7 * columns.each - 4)
+                        .position(x: columns.middle(day), y: box.size.height / 2)
+                }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)  // room for the one with its month
+        .accessibilityHidden(true)
+    }
+}
+
+/// A card's name with its figure; what a tapped day says stands in the figure's place, in a week above that day, in a month with
+/// its date at the right, so that it covers no day and no name. Where the longest has no room beside the name, it has a line of
+/// its own from the start, so that a tap moves nothing.
 private struct CardHead<Name: View, Figure: View>: View {
     let id: String
     let days: [WeekRecords.Entry]
     let chosen: Int?
     let words: (Int) -> String
+    let open: (Day) -> Void
     @ViewBuilder let name: Name
     @ViewBuilder let figure: Figure  // one view, if only an empty text
     private let margin = Margin()
     @Environment(\.page) private var page
 
     var body: some View {
-        Places(margin: margin.width, count: days.count, day: chosen) {
+        let all = days.indices.map(words)
+        Places(margin: margin.width, count: days.count, day: chosen, above: !days.isMonth) {
             name
             figure.opacity(chosen == nil ? 1 : 0)
-            DetailBox(text: days.indices.map(words).max { $0.count < $1.count } ?? "").hidden()
-            if let chosen { DetailBox(text: words(chosen)) }  // the plot says it
+            if days.isMonth {
+                DayFigures(longest: days, words: all).hidden()
+                if let chosen { DayFigures(date: days[chosen].date, words: words(chosen), open: open) }
+            } else {
+                DetailBox(text: all.max { $0.count < $1.count } ?? "").hidden()
+                if let chosen { DetailBox(text: words(chosen)) }
+            }
         }
         .id("head of \(id)")
         // The box is seen also when only the lower part of the card was.
@@ -167,6 +198,7 @@ private struct CardHead<Name: View, Figure: View>: View {
         let margin: CGFloat
         let count: Int
         let day: Int?
+        let above: Bool  // the day, and else at the right
         private let gap = 8.0
 
         private func lines(_ width: CGFloat, _ views: Subviews) -> (figure: Int, detail: Int) {
@@ -189,14 +221,16 @@ private struct CardHead<Name: View, Figure: View>: View {
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             let lines = lines(bounds.width, subviews), heights = heights(bounds.width, subviews, lines), whole = ProposedViewSize(width: bounds.width, height: nil)
             func middle(_ line: Int) -> CGFloat { bounds.minY + heights.prefix(line).reduce(0, +) + heights[line] / 2 }
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: middle(0)), anchor: .leading, proposal: whole)
-            subviews[1].place(at: CGPoint(x: lines.figure == 0 ? bounds.maxX : bounds.minX, y: middle(lines.figure)),
+            // The name and a figure beside it stay at the top of a higher text.
+            let top = above ? middle(0) : bounds.minY + subviews.prefix(lines.figure == 0 ? 2 : 1).map { $0.sizeThatFits(whole).height }.max()! / 2
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: top), anchor: .leading, proposal: whole)
+            subviews[1].place(at: CGPoint(x: lines.figure == 0 ? bounds.maxX : bounds.minX, y: lines.figure == 0 ? top : middle(lines.figure)),
                               anchor: lines.figure == 0 ? .trailing : .leading, proposal: whole)
             subviews[2].place(at: bounds.origin, proposal: .zero)  // only for its size
             guard let day, subviews.count > 3 else { return }
             let left = bounds.minX + (lines.detail == 0 ? subviews[0].sizeThatFits(whole).width + gap : 0)
             let box = subviews[3].sizeThatFits(.init(width: bounds.maxX - left, height: nil))
-            let x = bounds.minX + Columns(margin: margin, width: bounds.width, count: count).middle(day) - box.width / 2
+            let x = above ? bounds.minX + Columns(margin: margin, width: bounds.width, count: count).middle(day) - box.width / 2 : .infinity
             subviews[3].place(at: CGPoint(x: min(max(x, left), bounds.maxX - box.width), y: middle(lines.detail)), anchor: .leading,
                               proposal: .init(box))
         }
@@ -215,6 +249,95 @@ private struct DetailBox: View {
             .foregroundStyle(Color(.systemBackground))
             .background(Color(.label), in: RoundedRectangle(cornerRadius: 7))
             .accessibilityHidden(true)
+    }
+}
+
+/// The chosen day of a month, in the head of its card: its date, which opens it, and under it its figures, in the calories
+/// after what was eaten, by type. VoiceOver finds the date here, and the rest in the plot.
+private struct DayFigures: View {
+    let date: Day
+    let words: String
+    var meals: [WeekRecords.Calories.Part]?
+    var open: (Day) -> Void = { _ in }
+    @ScaledMetric(relativeTo: .footnote) private var icon = 14.0
+
+    /// Invisible, for its size: with the longest of each.
+    init(longest days: [WeekRecords.Entry], words: [String], meals: [[WeekRecords.Calories.Part]]? = nil) {
+        date = days.map(\.date).max { $0.text().count < $1.text().count }!
+        self.words = words.max { $0.count < $1.count } ?? ""
+        self.meals = meals.map { $0.max { Self.length($0) < Self.length($1) } ?? [] }
+    }
+
+    init(date: Day, words: String, meals: [WeekRecords.Calories.Part]? = nil, open: @escaping (Day) -> Void) {
+        (self.date, self.words, self.meals, self.open) = (date, words, meals, open)
+    }
+
+    private static func length(_ meals: [WeekRecords.Calories.Part]) -> Int { meals.map { 4 + figure($0.kcal).count }.reduce(0, +) }
+
+    var body: some View {
+        let says = Text(unbroken(words)).fontWeight(.semibold).accessibilityHidden(true)
+        Group {
+            if let meals {
+                VStack(alignment: .leading, spacing: 2) {
+                    Flow {
+                        link(above: 4, below: 20)  // not over the switch
+                        ForEach(meals.indices, id: \.self) { index in
+                            HStack(spacing: 2) {
+                                TypeIcon(name: meals[index].icon).foregroundStyle(Color.ink("food")).frame(width: icon, height: icon)
+                                Text(figure(meals[index].kcal)).foregroundStyle(.secondary)
+                            }
+                            .font(.caption).accessibilityHidden(true)
+                        }
+                    }
+                    if !words.isEmpty { says }
+                }
+            } else {
+                VStack(alignment: .trailing, spacing: 2) { link(above: 16, below: 4); says.multilineTextAlignment(.trailing) }
+            }
+        }
+        .font(.footnote).monospacedDigit().dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .contentShape(Rectangle()).onTapGesture {}  // a tap beside the date keeps the day
+    }
+
+    private func link(above: Double, below: Double) -> some View {
+        Button { open(date) } label: {
+            HStack(spacing: 4) {
+                Text(date.text())
+                Image(systemName: "chevron.right").font(.caption2)
+            }
+            .fontWeight(.semibold).lineLimit(1).foregroundStyle(.tint)
+            .padding(.top, above).padding(.bottom, below).padding(.horizontal, 8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("Open \(date.text())").padding(.top, -above).padding(.bottom, -below).padding(.horizontal, -8)
+    }
+
+    /// Beside each other, and on further lines where there is no room.
+    private struct Flow: Layout {
+        private let gap = 6.0, between = 2.0
+
+        private func frames(_ width: CGFloat?, _ subviews: Subviews) -> [CGRect] {
+            var x = 0.0, y = 0.0, high = 0.0
+            return subviews.map { view in
+                var size = view.sizeThatFits(.unspecified)
+                if let width {
+                    if x > 0, x + size.width > width { (x, y, high) = (0, y + high + between, 0) }
+                    if size.width > width { size = view.sizeThatFits(.init(width: width, height: nil)) }
+                }
+                defer { (x, high) = (x + size.width + gap, max(high, size.height)) }
+                return CGRect(origin: CGPoint(x: x, y: y), size: size)
+            }
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let all = frames(proposal.width, subviews)
+            return CGSize(width: all.map(\.maxX).max() ?? 0, height: all.map(\.maxY).max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for (view, frame) in zip(subviews, frames(bounds.width + 0.5, subviews)) {
+                view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .init(frame.size))
+            }
+        }
     }
 }
 
@@ -301,7 +424,7 @@ private struct WeightCard: View {
             if let line = week.weightLine {
                 let chosen = line.points.indices.first { selected == id($0) }, words = { line.points[$0]?.label ?? "No weigh-in" }
                 VStack(alignment: .leading, spacing: 4) {
-                    CardHead(id: title, days: week.days, chosen: chosen, words: words) { name } figure: { Text("") }
+                    CardHead(id: title, days: week.days, chosen: chosen, words: words, open: open) { name } figure: { Text("") }
                     WeekPlot(days: week.days, height: height) { columns in
                         ZStack {
                             PointsPlot(line: line, columns: columns, height: height)
@@ -351,6 +474,18 @@ private extension Columns {
     /// A line over all of them.
     func level(_ y: CGFloat) -> Path { Path { $0.move(to: CGPoint(x: margin, y: y)); $0.addLine(to: CGPoint(x: width, y: y)) } }
 
+    /// A thin line before each day on which another goal begins.
+    func starts(_ goals: WeekRecords.Goals?, _ height: CGFloat) -> some View {
+        Path { path in
+            for day in goals?.starts ?? [] {
+                let x = margin + Double(day) * each
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: height))
+            }
+        }
+        .stroke(.secondary, lineWidth: 1)
+    }
+
     /// Of one bar in each.
     var bar: Double { min(each * 0.56, 36) }
 }
@@ -362,31 +497,46 @@ private func size(of texts: [String], in room: Double, upTo size: Double, _ weig
     return longest <= room || room <= 0 ? size : size * room / longest
 }
 
-/// Words under each other, all in the size in which the longest has room.
-private struct Lines: View {
-    let words: [String]
-    let width: Double
-    var alignment = HorizontalAlignment.center
-    @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
+/// Which goal held when, where it changes in the range.
+private struct GoalWords: View {
+    let goals: WeekRecords.Goals
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        VStack(alignment: alignment, spacing: -1) {
-            ForEach(words, id: \.self) { Text($0).lineLimit(1).minimumScaleFactor(0.5) }
-        }
-        .font(.system(size: size(of: words, in: width - 1, upTo: caption2))).foregroundStyle(.secondary).monospacedDigit()
+        // At the largest text sizes one of them is longer than a line.
+        Text(textSize.isAccessibilitySize ? goals.caption : unbroken(goals.caption)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
-/// What stands in the margin at a level of the drawing.
+/// Words under each other, all in the size in which the longest has room, of them or of others that stand near.
+private struct Lines: View {
+    let words: [String]
+    var near: [String] = []
+    let width: Double
+    @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
+
+    var body: some View {
+        VStack(spacing: -1) {
+            ForEach(words, id: \.self) { Text($0).lineLimit(1).minimumScaleFactor(0.5) }
+        }
+        .font(.system(size: size(of: words + near, in: width - 1, upTo: caption2))).foregroundStyle(.secondary).monospacedDigit()
+    }
+}
+
+/// What stands in the margin at a level of the drawing, in one size in all charts.
 private struct Scale: View {
     let words: [String]
     let columns: Columns
     let at: Double
 
     var body: some View {
-        let high = 13.0 * Double(words.count)
-        Lines(words: words, width: columns.margin - 5, alignment: .trailing)
-            .frame(width: columns.margin - 5, height: high, alignment: .trailing).offset(y: at - high / 2).accessibilityHidden(true)
+        let high = columns.word * Double(words.count)
+        VStack(alignment: .trailing, spacing: 0) {
+            ForEach(words, id: \.self) { Text($0).lineLimit(1).minimumScaleFactor(0.5).frame(height: columns.word) }
+        }
+        .font(.system(size: columns.word * 11 / 13)).foregroundStyle(.secondary).monospacedDigit()
+        .frame(width: columns.margin - 5, alignment: .trailing).offset(y: at - high / 2).accessibilityHidden(true)
     }
 }
 
@@ -398,21 +548,21 @@ private struct BarShape: Shape {
     func path(in box: CGRect) -> Path {
         var path = Path()
         if cut {
-            let tooth = min(5, box.width * 0.3, box.height)
+            let tooth = min(5, box.height * 0.6)
             path.addLines([CGPoint(x: box.minX, y: box.maxY)] + (0...4).map {
                 CGPoint(x: box.minX + box.width * Double($0) / 4, y: box.minY + ($0 % 2 == 0 ? tooth : 0))
             } + [CGPoint(x: box.maxX, y: box.maxY)])
             path.closeSubpath()
         } else {
-            let round = min(4, box.width / 4, box.height)
+            let round = min(4, box.width / 3, box.height)
             path = UnevenRoundedRectangle(topLeadingRadius: round, topTrailingRadius: round).path(in: box)
         }
         return down ? path.applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: box.minY + box.maxY)) : path
     }
 }
 
-/// On a day without a bar: why, over the line from which the bars go or hanging from it, level or with very large text upright,
-/// or a dash.
+/// On a day of a week without a bar: why, over the line from which the bars go or hanging from it, level or with very large text
+/// upright, or a dash.
 private struct Instead: View {
     let day: WeekRecords.Entry
     let at: Int
@@ -423,11 +573,11 @@ private struct Instead: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let room = max(to - from - 4, 0), alignment = hangs ? Alignment.top : .bottom
-        if let words = day.without {
+        let room = max(to - from - 4, 0), alignment = hangs ? Alignment.top : .bottom, all = ["open", "no record"]  // in one size
+        if columns.count > 7 {} else if let words = day.without {
             Group {
-                if textSize.isAccessibilitySize { Words(text: words, width: columns.each, height: room, alignment: alignment) } else {
-                    Lines(words: words.components(separatedBy: " "), width: columns.each - 2).fixedSize(horizontal: false, vertical: true)
+                if textSize.isAccessibilitySize { Words(text: words, near: all, width: columns.each, height: room, alignment: alignment) } else {
+                    Lines(words: words.components(separatedBy: " "), near: all.flatMap { $0.components(separatedBy: " ") }, width: columns.each - 2).fixedSize(horizontal: false, vertical: true)
                         .frame(width: columns.each - 2, height: room, alignment: alignment)
                 }
             }
@@ -441,19 +591,29 @@ private struct Instead: View {
 /// Each day's net from a real zero line, with the sign of the goal upward, and the goal as a line that steps where it changed.
 private struct NetPlot: View {
     let chart: WeekRecords.Calories.Net.Chart
+    let goals: WeekRecords.Goals?
     let days: [WeekRecords.Entry]
     let columns: Columns
     let height: Double
+    let over, under: Double  // the room above and below for what stands beside the ends of the scale
 
     var body: some View {
+        let scale = chart.marks(height: height, word: columns.word) + chart.sideMarks(word: columns.word)
+        let free = chart.inset(scale, height: height, word: columns.word, over: over, under: under), own = height - free.top - free.bottom
+        drawing(scale, height: own).frame(height: own).padding(.top, free.top).padding(.bottom, free.bottom)
+            .accessibilityHidden(true)
+    }
+
+    private func drawing(_ scale: [Mark], height: Double) -> some View {
         let y = { (value: Double) in chart.place(value) * height }, zero = y(0)
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
+            columns.starts(goals, height)
             columns.level(zero).stroke(Color.aimless, lineWidth: 1)
             ForEach(chart.days.indices, id: \.self) { day in
                 if days[day].state == "counted", let value = chart.days[day].value {
-                    let down = y(value) > zero, tall = max(abs(y(value) - zero), 2)
-                    BarShape(cut: chart.days[day].cut, down: down).fill(Color.level(chart.days[day].level))
-                        .frame(width: columns.bar, height: tall).position(x: columns.middle(day), y: zero + (down ? tall : -tall) / 2)
+                    let bar = chart.bar(value, height: height), tall = max(bar.long, 2)
+                    BarShape(cut: chart.days[day].cut, down: bar.down).fill(Color.level(chart.days[day].level))
+                        .frame(width: columns.bar, height: tall).position(x: columns.middle(day), y: zero + (bar.down ? tall : -tall) / 2)
                 } else {
                     let room = chart.room(goal: chart.days[day].goal, height: height)
                     Instead(day: days[day], at: day, columns: columns, from: room.from, to: room.to, hangs: room.hangs)
@@ -462,25 +622,22 @@ private struct NetPlot: View {
             ForEach(Array(steps(chart.days.map { $0.goal.map(y) }).enumerated()), id: \.offset) { _, run in
                 Path { $0.addLines(run.map { CGPoint(x: columns.margin + $0.x * columns.each, y: $0.y) }) }.stroke(Color.goal, lineWidth: 2)
             }
-            ForEach(chart.ticks, id: \.value) { tick in
-                if tick.goal == true {
-                    Scale(words: ["goal", tick.label], columns: columns, at: y(tick.value) + Double(chart.aside(tick.value)) * 14)
-                } else { Scale(words: [tick.label], columns: columns, at: y(tick.value)) }
-            }
+            ForEach(scale, id: \.words) { Scale(words: $0.words, columns: columns, at: y($0.value) + $0.shift) }
         }
-        .accessibilityHidden(true)
     }
 }
 
 /// Words in place of a bar that is too narrow for them, on their end.
 private struct Words: View {
     let text: String
+    var near: [String] = []
     let width, height: CGFloat
     let alignment: Alignment
+    @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
 
     var body: some View {
         Turned { Text(text).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5).rotationEffect(.degrees(-90)) }
-            .font(.caption2).dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: width, height: height, alignment: alignment).accessibilityHidden(true)
+            .font(.system(size: size(of: near + [text], in: height - 1, upTo: min(caption2, 20)))).frame(width: width, height: height, alignment: alignment).accessibilityHidden(true)
     }
 }
 
@@ -498,8 +655,8 @@ private struct Turned: Layout {
 // MARK: calories
 
 /// Two views that take the same room, so that nothing moves between them. Net: each day's net against its goal. Breakdown:
-/// two bars a day, what was burned, the base burn with the exercise on it, and what was eaten, by type. The day's net stands
-/// above both. Without a base burn there is no net, and only the breakdown.
+/// two bars a day, what was burned, the base burn with the exercise on it, and what was eaten, by type, or for a month three rows
+/// of thin bars. In a week the day's net stands above both. Without a base burn there is no net, and only the breakdown.
 private struct CaloriesCard: View {
     let calories: WeekRecords.Calories
     let days: [WeekRecords.Entry]
@@ -508,14 +665,18 @@ private struct CaloriesCard: View {
     @AppStorage("weekShowsBreakdown") private var wanted = false
     private let margin = Margin()
     private let height = 150.0  // of a plot
+    private let air = 14.0  // between a month's rows, whose plots are so much higher in both views
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.page) private var page
     @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
+    @ScaledMetric(relativeTo: .caption2) private var scaledCaption = 18.0
     @State private var figuresWidth = 0.0
 
     private struct Place { let id: String, day: Int, kind: String, part: WeekRecords.Calories.Part, frame: CGRect }
 
     private var chart: WeekRecords.Calories.Net.Chart? { calories.net.chart }
+    private var caption: Double { min(scaledCaption, 44) }  // over each of a month's rows
+    private var word: Double { Columns(margin: margin.width, width: 0, count: 1).word }  // on a scale; two of them need room beside a row
     private var breakdown: Bool { wanted || chart == nil }
     private var chosen: Int? { days.indices.first { selected == id($0) } }
 
@@ -524,33 +685,78 @@ private struct CaloriesCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 head.id("head of Calories")
                 if chart == nil, let notice = calories.net.notice { self.notice(notice) }
-                VStack(alignment: .leading, spacing: 6) {
-                    line
-                    figures
-                    GeometryReader { box in
-                        let columns = Columns(margin: margin.width, width: box.size.width, count: days.count)
-                        if !breakdown, let chart {
-                            ZStack { NetPlot(chart: chart, days: days, columns: columns, height: height); choice(columns) }
-                        } else {
-                            let places = places(columns)
-                            ZStack {
-                                parts(columns, places)
-                                choice(columns) { point in
-                                    guard let near = nearest(point, in: places.map(\.frame), of: columns) else { return false }
-                                    selected = places[near].id
-                                    return true
-                                }
-                            }
-                        }
-                    }
-                    .frame(height: height)
-                    row { day in name(day) }
-                }
-                .dynamicTypeSize(...largest).font(.caption2)
+                Group { if days.isMonth { month } else { week } }.dynamicTypeSize(...largest).font(.caption2)
             }
         }
         // What a tap says is seen also when only the lower part of the card was.
         .onChange(of: detail == nil ? nil : selected) { if $1 != nil { withAnimation { page?.scrollTo("head of Calories") } } }
+    }
+
+    private var week: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            line
+            goals.opacity(breakdown ? 0 : 1).accessibilityHidden(breakdown)
+            figures
+            plot { columns, height in
+                if !breakdown, let chart {
+                    ZStack { NetPlot(chart: chart, goals: calories.net.goals, days: days, columns: columns, height: height, over: 18, under: 30); choice(columns) }  // the row of nets
+                } else {
+                    let places = places(columns)
+                    ZStack {
+                        parts(columns, places)
+                        choice(columns) { point in
+                            guard let near = nearest(point, in: places.map(\.frame), of: columns) else { return false }
+                            selected = places[near].id
+                            return true
+                        }
+                    }
+                }
+            }
+            .frame(height: height)
+            row { day in name(day) }
+        }
+    }
+
+    /// The chosen day stands in the place of the headline. In Breakdown that is only its date and what was eaten, by type, as all
+    /// else of it stands over the rows, which so have more of the height that both views share.
+    private var month: some View {
+        let meals = calories.days.map { $0.eaten?.parts ?? [] }
+        let netHead = DayFigures(longest: days, words: chart?.days.compactMap(\.detail) ?? [], meals: meals)
+        let rowsHead = DayFigures(longest: days, words: [], meals: meals)
+        return VStack(alignment: .leading, spacing: 6) {
+            ZStack {
+                if let chart { VStack(spacing: 6) { ZStack { netHead; headline(chart) }; goals; Color.clear.frame(height: height + 2 * air) } }
+                VStack(spacing: 4) { rowsHead; Color.clear.frame(height: max(height, 3 * (caption + 2.45 * word)) + 2 * air) }
+            }
+            .hidden()
+            .overlay {
+                VStack(alignment: .leading, spacing: breakdown ? 4 : 6) {
+                    ZStack(alignment: .topLeading) {
+                        if !breakdown, let chart {
+                            ZStack { netHead; headline(chart) }.hidden()
+                            if chosen == nil { headline(chart) }
+                        } else { rowsHead.hidden() }
+                        if let chosen {
+                            DayFigures(date: days[chosen].date, words: breakdown ? "" : line(chosen), meals: meals[chosen], open: open)
+                        }
+                    }
+                    if !breakdown { goals }
+                    plot { columns, height in
+                        ZStack {
+                            if !breakdown, let chart { NetPlot(chart: chart, goals: calories.net.goals, days: days, columns: columns, height: height, over: 4, under: 6) } else { rows(columns, height) }
+                            choice(columns)
+                        }
+                    }
+                }
+            }
+            Labels(days: days)
+        }
+    }
+
+    @ViewBuilder private var goals: some View { if let goals = calories.net.goals { GoalWords(goals: goals) } }
+
+    private func plot(@ViewBuilder _ content: @escaping (Columns, Double) -> some View) -> some View {
+        GeometryReader { box in content(Columns(margin: margin.width, width: box.size.width, count: days.count), box.size.height) }
     }
 
     private var head: some View {
@@ -607,17 +813,18 @@ private struct CaloriesCard: View {
         }
     }
 
-    /// The net that stands above a day; in Net only where there is a bar.
-    private func net(_ day: Int) -> Double? { breakdown || days[day].state == "counted" ? calories.days[day].net : nil }
+    /// The size of the net, which stands above a day; in Net only where there is a bar.
+    private func net(_ day: Int) -> String? { breakdown || days[day].state == "counted" ? netSize(day) : nil }
+    private func netSize(_ day: Int) -> String? { chart?.days[day].figure.map(number) }
 
     /// The nets in a row above the bars, all in the size in which the longest leaves a gap beside it.
     private var figures: some View {
         let columns = Columns(margin: margin.width, width: figuresWidth, count: days.count)
-        let size = size(of: calories.days.compactMap(\.net).map { signed($0) }, in: columns.each - 7, upTo: caption2, .semibold)
+        let size = size(of: days.indices.compactMap(netSize), in: columns.each - 7, upTo: caption2, .semibold)
         return ZStack(alignment: .bottomLeading) {
             row(.bottom) { day in
                 upright {
-                    Text(net(day).map { signed($0) } ?? " ").font(textSize.isAccessibilitySize ? .caption2 : .system(size: size)).fontWeight(.semibold).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                    Text(net(day) ?? " ").font(textSize.isAccessibilitySize ? .caption2 : .system(size: size)).fontWeight(.semibold).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
                 }
             }
             if breakdown, chart != nil {
@@ -641,12 +848,12 @@ private struct CaloriesCard: View {
         return nil
     }
 
-    /// All that a day has to say in the view that shows; VoiceOver also reads its parts.
+    /// All that a day has to say in the view that shows; VoiceOver also reads its parts, of a month what was eaten.
     private func line(_ day: Int) -> String {
         (breakdown ? calories.days[day].line : chart?.days[day].detail) ?? ""
     }
     private func spoken(_ day: Int) -> String {
-        let entry = calories.days[day], parts = breakdown ? [entry.burned, entry.eaten].flatMap { $0?.parts ?? [] } : []
+        let entry = calories.days[day], parts = days.isMonth ? entry.eaten?.parts ?? [] : breakdown ? [entry.burned, entry.eaten].flatMap { $0?.parts ?? [] } : []
         return ([line(day)] + parts.map(\.detail)).joined(separator: ", ")
     }
 
@@ -703,6 +910,38 @@ private struct CaloriesCard: View {
         }
     }
 
+    /// A month's breakdown, under each other on the same days: over its bars the name of each row and its figure, or what the chosen
+    /// day has there. The net has the scale and the colors of the other view.
+    private func rows(_ columns: Columns, _ height: Double) -> some View {
+        let rows = calories.rows ?? [], each = (height + air) / Double(max(rows.count, 1)), tall = each - air - caption
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(rows.enumerated()), id: \.element.name) { index, row in
+                let top = each * Double(index), y = { (value: Double) in top + caption + row.place(value) * tall }, zero = y(0)
+                let said = chosen.map { calories.words(of: row, on: $0, isToday: days[$0].isToday) } ?? row.figure ?? ""
+                Text("\(Text(row.title).fontWeight(.semibold).foregroundStyle(.primary)) \(said)").foregroundStyle(chosen == nil ? .secondary : .primary).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .frame(width: columns.width - columns.margin, height: caption, alignment: .leading).offset(x: columns.margin, y: top)
+                ForEach(row.marks(height: tall, word: columns.word, under: 6), id: \.value) { mark in
+                    columns.level(y(mark.value)).stroke(Color.track, lineWidth: 1)
+                    Scale(words: mark.words, columns: columns, at: y(mark.value) + mark.shift)
+                }
+                columns.level(zero).stroke(Color.aimless, lineWidth: 1)
+                ForEach(row.values.indices, id: \.self) { day in
+                    if let value = row.values[day], value != 0 {
+                        let bar = row.bar(value, height: tall)
+                        BarShape(cut: bar.cut, down: bar.down).fill(color(row, day))
+                            .frame(width: columns.bar, height: bar.long).position(x: columns.middle(day), y: zero + (bar.down ? bar.long : -bar.long) / 2)
+                            .opacity(days[day].isToday ? 0.5 : 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func color(_ row: WeekRecords.Calories.Row, _ day: Int) -> Color {
+        row.name == "net" ? .level(chart?.days[day].level) : .flow(row.name == "eaten" ? "food" : "exercise")
+    }
+
     private func name(_ day: Int) -> some View {
         let date = days[day].date, name = Text(date.weekday(textSize.isAccessibilitySize ? .narrow : .abbreviated))
         return Group {
@@ -751,15 +990,15 @@ private struct TrackerCard: View {
         let average = tracker.average.map { figure($0, tracker.unit) }
         Card {
             VStack(alignment: .leading, spacing: 6) {
-                CardHead(id: tracker.name, days: days, chosen: chosen, words: words) {
+                CardHead(id: tracker.name, days: days, chosen: chosen, words: words, open: open) {
                     Text("\(Text(tracker.title).font(.headline)) \(Text(tracker.target?.label ?? "").font(.subheadline).foregroundStyle(.secondary))").lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityLabel([tracker.title, tracker.target?.label, average.map { "\($0) a day" }].compactMap { $0 }.joined(separator: ", "))
+                        .accessibilityAddTraits(.isHeader)
                 } figure: {
                     Text("\(quiet(average ?? "—", unit: .subheadline).font(.headline))\(Text(average == nil ? "" : " a day").font(.subheadline).foregroundStyle(.secondary))")
-                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .lineLimit(1).minimumScaleFactor(0.6).accessibilityHidden(true)  // the name says it
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel([tracker.title, tracker.target?.label, average.map { "\($0) a day" }].compactMap { $0 }.joined(separator: ", "))
-                .accessibilityAddTraits(.isHeader)
+                if let goals = tracker.goals { GoalWords(goals: goals) }
                 WeekPlot(days: days, height: height) { columns in
                     ZStack {
                         TrackPlot(tracker: tracker, days: days, columns: columns, height: height)
@@ -782,6 +1021,7 @@ private struct TrackPlot: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            columns.starts(tracker.goals, height)
             columns.level(height).stroke(Color.aimless, lineWidth: 1)
             ForEach(tracker.days.indices, id: \.self) { day in
                 let entry = tracker.days[day]
