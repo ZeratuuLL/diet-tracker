@@ -131,7 +131,9 @@ takes no room without one.
 - The color of a bar, and of the dot beside the calories' percentage, comes from the
   server's `level`: `levelColor` goes from 0 for red over orange and yellow to 1 for green, mixing the
   `--level-…` colors between those in OKLCH. Without a `level` the color is gray. Never work out a
-  color from a percentage here. The percentage always stands beside it.
+  color from a percentage here. In Day the percentage always stands beside it. In Week a day's net
+  stands above its bar, and a nutrient's amount and percentage show on hover, tap or focus; every bar
+  there has its figures in the text for assistive technology.
 - The bar with the views and the dates is arranged by the width of the dashboard, not of the window,
   because the chat list takes some of it (`@container dash`, in em for enlarged text). In Day and
   Week the name of the day or week stands over its date, between the arrows; "Today" under another
@@ -147,8 +149,9 @@ takes no room without one.
   Nothing is updated while it is only on screen. When a read fails, the page says so: the figures
   of the same view stay, marked as possibly out of date, and those of another view are cleared. When
   the records themselves cannot be read (`records_invalid`, `records_unconverted`), all are cleared.
-- Charts are SVG built with attributes, because of the page policy above. Each value in a chart
-  is also in text beside it.
+- Because of the page policy above, the charts of Day, Month and Scans are SVG built with attributes.
+  Those of Week are HTML elements with CSS, whose heights and colors the script sets on each element's
+  `style`, which the policy allows.
 
 ### Week
 
