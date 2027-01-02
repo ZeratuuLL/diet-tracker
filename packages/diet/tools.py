@@ -200,7 +200,8 @@ DEFINITIONS: list[dict] = [
           f"The food or the exercise records of up to {views.MOST_RECORD_DAYS} days, of one type or of all: how many, their calories, "
           "the sums of a food's nutrients or of an exercise's minutes, distance_km, steps and elevation_gain_m, each with how "
           "many records state it, and the records with their ids, oldest first. Without a type it gives the same sums for "
-          f"each type in by_type. records is null when there are more than {views.MOST_RECORDS}; the sums cover all of them.",
+          f"each type in by_type. records is null when there are more than {views.MOST_RECORDS}; the sums cover all of them. "
+          "Without any such food its sums are null.",
           {"kind": {"type": "string", "enum": ["food", "exercise"], "description": "Which records."},
            "type": {**_CHANGES["properties"]["type"], "description": "Only records of this type of that kind: a food's or an "
                                                                      "exercise's, as in log_food and log_exercise."},
@@ -441,7 +442,7 @@ def _get_records(arguments: dict, records: Records, zone: str | None, turn: str)
     kind = schema.Choice(("food", "exercise")).given("kind", arguments["kind"])
     to_date = arguments["to_date"] if "to_date" in arguments else _day({}, zone)
     found = views.records(records.read(), kind, arguments["from_date"], to_date, arguments.get("type"))
-    return _not_known(found) if kind == "food" and arguments.get("type") is None and not found["count"] else found
+    return _not_known(found) if kind == "food" and not found["count"] else found
 
 
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:

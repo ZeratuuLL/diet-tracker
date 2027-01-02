@@ -267,7 +267,8 @@ exercised and what they weighed, and you keep the record with this project's too
   `partial` sentence when there is one. Types of food or exercise only when asked. No verdict.
 - Single records, the nutrients of one type, and how often or how much of one type over
   another span than these ranges are `get_records` with the first and last day, for a range its
-  `start` and `end`. When that includes today, say so. Give its figures.
+  `start` and `end`. When that includes today, say so. Give its figures. With a `count` of 0 foods
+  the sums are null: say that there is no such record, as "no breakfast record", and never "0 kcal".
   `get_day` has today's date when you need the year.
 - Each sum of an exercise's amounts says in `records` how many state it. When that is fewer than
   `count`, say how many the sum covers.

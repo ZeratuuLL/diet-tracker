@@ -357,13 +357,16 @@ class Reading(Tools):
             self.assertEqual({key: amounts[key] for key in unknown}, unknown)
         self.assertEqual(period["sums"]["kcal_burned"], 410)
         self.assertIsNone(self.data("get_range", kind="week", date=DAY)["food_types"]["kcal"])
-        self.assertIsNone(self.data("get_records", kind="food", from_date=DAY, to_date=DAY)["kcal"])
+        for asked in ({}, {"type": "breakfast"}):
+            listed = self.data("get_records", kind="food", from_date=DAY, to_date=DAY, **asked)
+            self.assertEqual([listed[key] for key in ("count", "records", "kcal", "protein_g", "fat_g", "carbs_g", "fiber_g")], [0, [], *[None] * 5])
         self.data("log_food", items=[{**EGGS, "kcal": 0}], date=DAY)
         day, period = self.data("get_day", date=DAY), self.data("get_period", days=2, end_date=DAY)
         self.assertEqual([one["kcal_eaten"] for one in (day["totals"], *period["per_day"], period["sums"])], [0, None, 0, 0])
         self.assertNotIn("totals", day["summary"])
         self.assertEqual(self.data("get_range", kind="week", date=DAY)["food_types"]["kcal"], 0)
-        self.assertEqual(self.data("get_records", kind="food", from_date=DAY, to_date=DAY)["kcal"], 0)
+        self.assertEqual([self.data("get_records", kind="food", from_date=DAY, to_date=DAY, **asked)["kcal"] for asked in
+                          ({}, {"type": EGGS["type"]}, {"type": "drink"})], [0, 0, None])
 
     def test_rejected_input(self):
         self.rejected("get_period", [({"days": 31}, "days"), ({}, "days"), ({"days": 7, "end_date": "today"}, "end_date"),
