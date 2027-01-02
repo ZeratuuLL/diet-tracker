@@ -32,5 +32,5 @@ def main(argv: list[str]) -> int:
                "day_summary": shown(document["day_summary"]),
                "targets": {name: shown(entries) for name, entries in document["targets"].items()},
                "resting": shown(document["resting"])}
-    print(json.dumps(views.without_old_net(printed), ensure_ascii=False, indent=2))
+    print(json.dumps(views.without_app_fields(printed), ensure_ascii=False, indent=2))
     return 0

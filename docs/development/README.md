@@ -22,11 +22,11 @@ that does, and reaches the service through its tool registry, its instructions a
 1. **It only tracks.** A person may state a daily budget for calories and daily targets for protein,
    fat, carbs and fiber, and a day is shown against them. The app never suggests a number, derives
    one from another, checks them against each other or judges a day in words. A color does say how
-   much of a number is used: the dot beside the calories' percentage and the bar of each target,
-   from green to red for calories, fat and carbs and from red to green for protein and fiber. That
-   is intended. The colors of the day's chart only tell what adds from what takes away, and net has
-   one neutral color whatever its sign. A person may also state their base burn, for the total
-   burned and net of a day. It is never estimated from a weight, a scan or their basics, and net is
+   good a day's amount is against its number, from red to green: protein and fiber by how much of the
+   target is reached, fat and carbs by how much of it is left, calories by the net against the expected
+   net. The server's `level` is the only source of these colors. That is intended. The colors of
+   the day's chart only tell what adds from what takes away, and net has one neutral color whatever its
+   sign. A person may also state their base burn, for the total burned and net of a day. It is never estimated from a weight, a scan or their basics, and net is
    not called a deficit or a surplus. No other goals, no plans, recommendations or coaching, and no
    questions about a person's basics, in the app or in what the assistant is told. Food photos,
    barcode scanning, Apple Health and scan files are out of scope.

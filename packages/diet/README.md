@@ -202,6 +202,11 @@ point.
 - **Budget and targets**: what was eaten is compared with the number the person set and, for
   calories, that day's exercise as extra. `pct`, `left` and `over` are all against that
   sum. `pct` can pass 100, and one of `left` and `over` is 0.
+- **The `level` of a target** says from 0, bad, to 1, good, which color the day's amount gets. For protein and fiber it is
+  amount / target, for fat and carbs 1 - amount / target, and for calories the net against the expected net, which is the
+  number set for calories minus the base burn: cut at 0 and 1, from the exact values, with four decimals. At an expected
+  net of 0 it is 1 when the net is 0 or less, else 0. Without a base burn the calories get 1 - eaten / budget. It is null
+  on a day without food. It is for drawing only, so the chat does not get it.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
 - **Weight** is shown with one decimal in the unit set in `preferences`. A day's
@@ -217,7 +222,7 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change`, `weight_trend` and `split` but with `target_starts`, and none with `kcal_net` |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change` and `split` but with `target_starts`, and none with `kcal_net` or a `level` |
 | `get_records` | How many foods or exercises of one type, or of all and of each, in up to 366 days, their sums, and the entries when they are at most 100 |
 | `set_targets` | Set the calorie budget or targets from today or another day on, or with null none from then on |
 | `delete_targets` | Remove the entries of the budget or targets that start on a day |
@@ -269,9 +274,9 @@ weight and mass. It is there also when the answer has no weight, where each `uni
                          {"name": "carbs", "kcal": 189, "pct": 9}, {"name": "left", "kcal": 1740, "pct": 79}]},
  "split": {"protein_pct": 27, "fat_pct": 33, "carbs_pct": 40},
  "targets": [{"name": "kcal", "unit": "kcal", "kind": "limit", "target": 1800, "extra": 410, "budget": 2210,
-              "eaten": 470, "pct": 21, "left": 1740, "over": 0, "estimated": true},
+              "eaten": 470, "pct": 21, "left": 1740, "over": 0, "level": 0, "estimated": true},
              {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
-              "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "estimated": true}],
+              "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "level": 1, "estimated": true}],
  "flow": {"low": -2140, "high": 0, "steps": [
    {"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "1730 a day since Mar 10",
     "kcal": -1730, "from": 0, "to": -1730},
@@ -284,8 +289,6 @@ weight and mass. It is there also when the answer has no weight, where each `uni
  "exercise": [{"id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 28 min · 152 bpm"}],
  "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, each with value and unit"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
- "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
-                  "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]},
  "summary": {"text": "…", "totals": {}, "confirmed_at": "2026-03-10T21:04:11Z"}}
 ```
 
@@ -316,14 +319,12 @@ without a time last, among equals by creation, then food first. `low` and `high`
 highest level reached, 0 included. `steps` is empty on a day without food and exercise.
 `weight_change` is this day's `weight` minus that of `since`, the last earlier day with one,
 in the unit of `weight`. It is null when either is missing.
-`weight_trend` covers the day and the 13 days before it. `points` has each of these days with a
-weigh-in, oldest first, with the figure `weight` shows on that day. `unit` is null without points.
 
 `targets` has one entry for the calorie budget and one for each target set for that day, in the
 order `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, and is empty when none is set. `kind`
-is fixed by the name: `limit` for calories, fat and carbs, `reach` for protein and fiber. The
-clients color a bar by it. `target` is the number the person set, `extra` the exercise,
-and `budget` both together.
+is fixed by the name: `limit` for calories, fat and carbs, `reach` for protein and fiber. `target` is
+the number the person set, `extra` the exercise, and `budget` both together. `level` is the one thing the
+clients make a color from, see [Calculation](#calculation).
 
 `/period/{last day YYYY-MM-DD}/{days, 1 to 30}`
 

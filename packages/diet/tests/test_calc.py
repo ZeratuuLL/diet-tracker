@@ -125,6 +125,21 @@ class Calc(unittest.TestCase):
                                        "budget": budget, "pct": pct, "left": left, "over": over})
                 self.assertNotIn(".0", str(row))
 
+    def test_how_good_an_amount_is(self):
+        for name, arguments, expected in (
+                ("nothing of a goal", (0, 130, True), 0), ("part of a goal", (100, 130, True), 0.7692),
+                ("a goal reached", (130, 130, True), 1), ("more than a goal", (150, 130, True), 1),
+                ("nothing of a limit", (0, 60, False), 1), ("part of a limit", (45.5, 60, False), 0.2417),
+                ("at a limit", (60, 60, False), 0), ("past a limit", (75, 60, False), 0)):
+            with self.subTest(name):
+                self.assertEqual(calc.level(*arguments), expected)
+        for name, net, of, expected in (
+                ("losing more", -665, -400, 1), ("losing less", -159, -400, 0.3975), ("gaining instead", 179, -400, 0),
+                ("exactly", -400, -400, 1), ("gaining less", 299, 300, 0.9967), ("losing instead", -100, 300, 0),
+                ("even, with less", -20, 0, 1), ("even", 0, 0, 1), ("even, with more", 20, 0, 0)):
+            with self.subTest(name):
+                self.assertEqual(calc.toward(net, of), expected)
+
     def test_estimate_flags(self):
         stated = food(210, 20, 7, 22, 5, estimated=False)
         cases = [([stated], [], (False, False, False)), ([stated, TODAY[0]], [], (True, False, True)),
