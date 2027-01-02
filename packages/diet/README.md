@@ -261,7 +261,7 @@ point.
 | --- | --- |
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
-| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change` and `split` but with `target_starts`, and none with `kcal_net`, `profile_name` or what is only for drawing |
+| `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change` and `split` but with `target_starts`, and none with `kcal_net`, `profile_name` or what is only for drawing. On a day without a food record the chat gets no zeros for what was eaten: its amounts in `totals` and `targets`, and `calories`, are null |
 | `get_range` | A range as the dashboard API below gives it: a week or the last 7 days; the current one, an earlier one or that of a date; without what is only for drawing, such as a `level` or a scale |
 | `get_records` | How many foods or exercises of one type, or of all and of each, in up to 366 days, their sums, and the entries when they are at most 100 |
 | `set_targets` | Set targets with their rules from today or another day on, or with null none from then on; `saved` says in words what holds. With `eat_kcal` it takes calories to eat and says in `converted` which net target they became |

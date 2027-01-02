@@ -336,6 +336,20 @@ class Reading(Tools):
     def test_no_weight(self):
         self.assertEqual(self.data("get_latest_weight"), {"weight": None, "weight_unit": "kg"})
 
+    def test_a_day_without_a_food_record_has_no_amounts_eaten(self):
+        Records(self.home).set_resting(DAY, 1700)
+        Records(self.home).set_targets(DAY, {"net_kcal": -400, "protein_g": 100})
+        self.data("log_exercise", **RUN, date=DAY)
+        for tool in ("get_day", "recap_day"):
+            day = self.data(tool, date=DAY)
+            self.assertEqual(day["totals"], {**dict.fromkeys(("kcal_eaten", "protein_g", "fat_g", "carbs_g", "fiber_g")), "kcal_burned": 410,
+                                             "estimated": {"eaten": False, "burned": True}})
+            self.assertEqual([(row["name"], row["budget"], row["eaten"], row["pct"], row["left"], row["met"]) for row in day["targets"]],
+                             [("kcal", 1710, None, None, 1710, None), ("protein_g", 100, None, None, 100, None)])
+            self.assertIsNone(day["calories"])
+        self.data("log_food", items=[{**EGGS, "kcal": 0}], date=DAY)
+        self.assertEqual(self.data("get_day", date=DAY)["totals"]["kcal_eaten"], 0)
+
     def test_rejected_input(self):
         self.rejected("get_period", [({"days": 31}, "days"), ({}, "days"), ({"days": 7, "end_date": "today"}, "end_date"),
                                      ({"days": 7, "end_date": DAY, "end_days_ago": 1}, "end_days_ago")])

@@ -163,9 +163,10 @@ DEFINITIONS: list[dict] = [
           "grams of protein, fat and carbs do not explain, such as alcohol, left is unused), the saved day summary if there is "
           "one and, in targets, what was eaten of each nutrient's target and, as kcal, of the calories to eat that day: target "
           "is base burn plus net target, extra the exercise and budget both together. Each has the percentage, what is left "
-          "or over, its rule (le at most, ge at least, eq exactly) and met, null without a food record; that of kcal is the net's. "
+          "or over, its rule (le at most, ge at least, eq exactly) and met, null when nothing could be compared; that of kcal is the net's. "
           "There is no kcal without a base burn or a net target, or when they leave nothing to eat. target_starts gives the "
-          "start day of the entry in force for each of the five targets, also when it says none, and null where there is no entry.",
+          "start day of the entry in force for each of the five targets, also when it says none, and null where there is no entry. "
+          "Without a food record every amount eaten is null: it is not known.",
           _DAY, read_only=True),
     _tool("get_range", "Range of days",
           "One range of days as the Week view shows it. kind week: a calendar week, Monday to Sunday. last7: the 7 days "
@@ -385,8 +386,12 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
 
 def _day_view(document: dict, day: str) -> dict:
     """The dashboard's day without what only older apps read, and since when its targets hold.
-    ``calories`` says what ``split`` does."""
+    ``calories`` says what ``split`` does. Without a food record the amounts eaten are not 0 but None: they are not known."""
     shown = {key: value for key, value in views.day(document, day).items() if key != "split"}
+    if not shown["food"]:
+        shown["calories"] = None
+        shown["totals"] = {**shown["totals"], **dict.fromkeys(("kcal_eaten", *calc.NUTRIENTS))}
+        shown["targets"] = [{**row, "eaten": None, "pct": None} for row in shown["targets"]]
     return {**views.without_app_fields(shown), "target_starts": views.target_starts(document, day)}
 
 
