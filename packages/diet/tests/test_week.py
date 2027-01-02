@@ -93,7 +93,7 @@ class AMonth(Views):
             "profile_name": "Test user", "weight_unit": "kg", "kind": "week", "length": 7, "start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31",
             "title": "Last week", "previous": "2026-12-20", "next": "2026-12-28", "empty": False, "counted": 6,
             "partial": "6 of 7 days counted: 1 without a food record.",
-            "days": [{"date": f"2026-12-{day}", "state": "empty" if day == 22 else "counted", "label": None} for day in range(21, 28)],
+            "days": [{"date": f"2026-12-{day}", "state": "empty" if day == 22 else "counted", "nothing_eaten": False, "label": None} for day in range(21, 28)],
             "net": {"value": -1283, "unit": "kcal", "figure": "1283 kcal deficit", "days": 6, "detail": "6 of 7 days"},
             "weight": {"unit": "kg", "from": {"value": 82.8, "date": "2026-12-20"}, "to": {"value": 82.1, "date": "2026-12-27"},
                        "change": -0.7, "way": "down", "detail": "Dec 20 to Dec 27"},
@@ -416,6 +416,60 @@ class AMonth(Views):
         self.records.set_targets("2026-11-30", {"net_kcal": 300})
         calories = self.span("month")["calories"]
         self.assertEqual(drawn(calories)[2], ("Net", "8127 kcal deficit", "positive", -900, 300, [(0, "0"), (-900, "900 deficit")]))
+
+    def test_a_day_on_which_nothing_was_eaten(self):
+        before = self.span("week", "2026-12-07")
+        self.assertEqual((before["net"]["value"], before["calories"]["net"]["headline"]["note"]), (-1542, "2 of 6 days met"))
+        self.records.set_nothing_eaten("2026-12-11", "2026-12-31", True)
+        month = self.span("month")
+        self.assertEqual((month["net"]["value"], month["net"]["figure"], month["net"]["detail"], month["calories"]["average"]),
+                         (-9867, "9867 kcal deficit", "29 of 31 days", 1601))
+        self.assertEqual(month["partial"], "29 of 31 days counted: 1 without a food record, today is still open.")
+        net = month["calories"]["net"]
+        self.assertEqual((net["headline"]["note"], net["low"], net["high"]), ("12 of 29 days met", -1200, 200))
+        self.assertEqual(net["days"][10], {"value": -1740, "figure": "1740 kcal deficit", "goal": -400, "rule": "le", "met": True, "level": 1, "cut": True,
+                                           "detail": "1740 kcal deficit · goal 400 deficit"})
+        self.assertEqual([one["average"] for one in month["trackers"]], [93.6, 58.5, 175.1, 19.2])
+        self.assertEqual([(one["days"][10]["amount"], one["days"][10]["level"]) for one in month["trackers"]], [(0, 0), (0, 1), (0, 1), (0, 0)])
+        self.assertEqual(month["trackers"][PROTEIN]["days"][10]["detail"], "0 g · 0% of 130 g")
+        self.assertEqual((values(month["calories"], 11), month["calories"]["days"][10]["line"]),
+                         ([0, None, -1740], "Eaten 0 · Base burn 1740 · 1740 kcal deficit"))
+        self.assertEqual([one["date"] for one in month["days"] if one["nothing_eaten"]], ["2026-12-11"])
+        week = self.span("week", "2026-12-07")
+        self.assertEqual((week["net"]["value"], week["net"]["figure"], week["net"]["detail"], week["partial"], week["calories"]["average"]),
+                         (-3282, "3282 kcal deficit", "7 of 7 days", None, 1479))
+        self.assertEqual(week["calories"]["net"]["headline"]["note"], "3 of 7 days met")
+        day = week["calories"]["days"][4]
+        self.assertEqual((day["eaten"], day["note"], day["line"], day["state"]),
+                         ({"kcal": 0, "parts": []}, "0 kcal", "Eaten 0 · Burned 1740 · 1740 kcal deficit", "counted"))
+        self.assertEqual(week["food_types"], before["food_types"])
+        period = self.get("period/2026-12-13/7")
+        self.assertEqual((period["days_with_records"], period["averages"]["kcal_eaten"], period["per_day"][4]["energy"]["net"]), (7, 1479, -1740))
+        self.assertTrue(period["per_day"][4]["nothing_eaten"])
+
+    def test_today_marked_as_nothing_eaten(self):
+        self.records.set_nothing_eaten("2026-12-31", "2026-12-31", True)
+        week = self.week("2026-12-31")
+        self.assertEqual((week["counted"], week["net"]["value"], week["days"][3]), (3, -2229, {
+            "date": "2026-12-31", "state": "today", "nothing_eaten": True, "label": None}))
+        self.assertEqual((week["calories"]["days"][3]["line"], week["calories"]["net"]["days"][3]["met"], week["trackers"][FAT]["days"][3]["detail"]),
+                         ("Eaten 0 · Burned 1730 · 1730 kcal deficit so far", None, "0 g so far · 0% of 60 g"))
+
+    def test_the_day_on_which_nothing_was_eaten(self):
+        before = self.get("day/2026-12-11")
+        self.assertEqual((before["has_records"], before["nothing_eaten"], before["eaten_known"], before["energy"]["net"]), (False, False, False, None))
+        self.assertEqual({row["level"] for row in before["targets"]}, {None})
+        self.records.set_nothing_eaten("2026-12-11", "2026-12-31", True)
+        day = self.get("day/2026-12-11")
+        self.assertEqual((day["has_records"], day["nothing_eaten"], day["eaten_known"], day["energy"]["net"], day["energy"]["net_met"]),
+                         (True, True, True, -1740, True))
+        self.assertEqual([(row["eaten"], row["pct"], row["met"], row["level"]) for row in day["targets"]],
+                         [(0, 0, True, 1), (0, 0, False, 0), (0, 0, True, 1), (0, 0, True, 1), (0, 0, False, 0)])
+        self.assertEqual(day["calories"], {"whole": "budget", "total": 1340, "slices": [{"name": "left", "kcal": 1340, "pct": 100}]})
+        self.assertEqual([(step["kind"], step["title"], step["kcal"], step["from"], step["to"], step["figure"]) for step in day["flow"]["steps"]], [
+            ("base", "Base burn", -1740, 0, -1740, None), ("nothing", "Nothing eaten", 0, -1740, -1740, None),
+            ("net", "Net", -1740, 0, -1740, "1740 kcal deficit")])
+        self.assertEqual((day["flow"]["low"], day["flow"]["high"], day["split"]), (-1740, 0, None))
 
     def test_a_month_that_runs(self):
         month = self.span("month", "2026-12-20", "2026-12-20")

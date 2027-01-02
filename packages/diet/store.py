@@ -14,6 +14,9 @@ The store cannot know whether the person confirmed; the assistant judges that.
 The net target, each nutrient's target and the base burn are series of entries by date, in
 the ``targets`` and ``resting`` of the ``profile``. An entry holds from its day until the next one of its series, so a
 change alters no day before the one it starts on, which can be any day, also a past one.
+
+``nothing_eaten`` is the days on which the person ate nothing, as they said. Such a day has no food record: saving one
+for it takes the mark off in the same write.
 """
 import hashlib
 import json
@@ -24,7 +27,7 @@ from pathlib import Path
 
 from filelock import FileLock
 
-from . import calc, schema
+from . import calc, dates, schema
 from .schema import KINDS, TARGETS, VERSION, Invalid, valid_date
 from ..paths import private_dir, write_private
 
@@ -116,6 +119,11 @@ def on_day(document: dict, kind: str, day: str) -> list[dict]:
     return [record for record in document[kind] if record["date"] == day]
 
 
+def eaten_known(document: dict, day: str) -> bool:
+    """Whether the day has a food record or the mark that nothing was eaten."""
+    return day in document["nothing_eaten"] or bool(on_day(document, "food", day))
+
+
 def in_force(entries: list[dict], day: str) -> dict | None:
     """The entry of a series that holds on ``day``: the last one dated on or before it."""
     return next((entry for entry in reversed(entries) if entry["date"] <= day), None)
@@ -137,22 +145,25 @@ def _need_start(name: str, entries: list[dict], day: str) -> None:
 
 
 def _digest(document: dict, day: str) -> str:
-    """Changes whenever a record, a target, its rule or the base burn that the day's recap shows does,
-    and with the version of the records."""
+    """Changes whenever a record, the mark that nothing was eaten, a target, its rule or the base burn that the day's
+    recap shows does, and with the version of the records."""
     recapped = [document["version"], *(on_day(document, kind, day) for kind in ("food", "exercise", "weight"))]
     recapped.append((in_force(document["profile"]["resting"], day) or {}).get("kcal"))
     held = [in_force(entries, day) or {} for entries in document["profile"]["targets"].values()]
     recapped += [(entry.get("value"), entry.get("rule")) for entry in held]
+    recapped.append(day in document["nothing_eaten"])
     return hashlib.sha256(json.dumps(recapped, sort_keys=True).encode()).hexdigest()
 
 
 class Records:
-    """``written`` is the document as this object last saved it, None before."""
+    """``written`` is the document as this object last saved it, None before, and ``unmarked`` the day whose mark that
+    nothing was eaten that write took off for a food record, or None."""
 
     def __init__(self, home: Path):
         self.folder = Path(home) / "diet"
         self.path = self.folder / "records.json"
         self.written: dict | None = None
+        self.unmarked: str | None = None
 
     def read(self) -> dict:
         """The whole document; an empty one, with nothing created, when nothing was saved yet."""
@@ -165,10 +176,33 @@ class Records:
         private_dir(self.folder)
         with FileLock(self.folder / "records.lock", mode=0o600):
             before = read_bytes(self.path)
-            document = schema.empty() if before is None else checked(before)
+            document, self.unmarked = schema.empty() if before is None else checked(before), None
             yield document
             replace(self.path, before, document)
             self.written = document
+
+    def _fed(self, document: dict, record: dict) -> None:
+        """A day with this record is none on which nothing was eaten."""
+        if record["kind"] == "food" and record["date"] in document["nothing_eaten"]:
+            document["nothing_eaten"].remove(record["date"])
+            self.unmarked = record["date"]
+
+    def set_nothing_eaten(self, date: str, today: str, marked: bool) -> bool:
+        """Mark ``date`` as a day on which nothing was eaten, or take the mark off; returns whether that changed it. A day
+        with food records, or after ``today``, cannot be marked."""
+        day, now = valid_date(date), valid_date(today, "today")
+        marked = schema.Flag().given("marked", marked)
+        with self._writing() as document:
+            days, entries = document["nothing_eaten"], len(on_day(document, "food", day))
+            if marked and day > now:
+                raise Invalid("date", f"{dates.short(day, now)} has not begun. A day can be marked from its own date on.")
+            if marked and entries:
+                raise Invalid("date", f"{dates.short(day, now)} has {'1 food entry' if entries == 1 else f'{entries} food entries'}, so it "
+                                      f"already counts with what {'it says' if entries == 1 else 'they say'}. Only a day without food "
+                                      "entries can be marked.")
+            changed = marked != (day in days)
+            document["nothing_eaten"] = sorted({*days, day} if marked else {*days} - {day})
+            return changed
 
     def add_many(self, kind: str, items: list[dict]) -> list[dict]:
         """Save every item, or none when one is ``Invalid``; returns the saved records. A weight and a scan's
@@ -185,6 +219,7 @@ class Records:
                 saved.append({"id": f"{kind[0]}{document['next'][kind]}", "kind": kind, **fields,
                               "created_at": now, "updated_at": now})
                 document["next"][kind] += 1
+                self._fed(document, saved[-1])
             document[kind].extend(saved)
         return saved
 
@@ -206,6 +241,7 @@ class Records:
             changes = self._in_kilograms(document, record["kind"], changes)
             own = {field: value for field, value in record.items() if field not in _FIXED}
             records[index] = {**record, **schema.given(record["kind"], {**own, **changes}), "updated_at": _now()}
+            self._fed(document, records[index])
             return records[index]
 
     def delete(self, record_id: str) -> dict:

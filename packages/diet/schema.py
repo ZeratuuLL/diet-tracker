@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import calc
 
-VERSION = 4
+VERSION = 5
 TYPES = json.loads(Path(__file__).with_name("types.json").read_text(encoding="utf-8"))
 STAMP = "%Y-%m-%dT%H:%M:%SZ"   # UTC
 _DECIMALS = {calc.WHOLE: "", calc.TENTH: " with at most one decimal", calc.HUNDREDTH: " with at most two decimals",
@@ -207,7 +207,7 @@ _TOTALS = {**dict.fromkeys(("kcal_eaten", "kcal_burned", "kcal_net"), Amount(cal
 def empty() -> dict:
     return {"version": VERSION,
             "profile": {"name": None, "weight_unit": "kg", "resting": [], "targets": {name: [] for name in TARGETS}},
-            "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS}, "day_summary": [], "closes": {}}
+            "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS}, "nothing_eaten": [], "day_summary": [], "closes": {}}
 
 
 def usual_rule(name: str, value: int | float | None) -> str | None:
@@ -347,6 +347,12 @@ def _faults(document, version: int, records: dict, between, parts: tuple[str, ..
             ids.add(record["id"])
             if wrong := between(kind, record):
                 yield f"{what}: {wrong.message}"
+    if "nothing_eaten" in parts:
+        marked, fed = document["nothing_eaten"], {food["date"] for food in document["food"]}
+        yield from series_faults("nothing_eaten", {}, [{"date": day} for day in marked] if isinstance(marked, list) else marked)
+        for day in marked:
+            if day in fed:
+                yield f"nothing_eaten of {day}: the day has a food entry."
     yield from object_faults("targets", dict.fromkeys(targets), profile["targets"])
     for name, value in targets.items():
         what, entries = "net target" if name == "net_kcal" else f"{name} target", profile["targets"][name]

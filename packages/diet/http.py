@@ -1,4 +1,5 @@
-"""The dashboard's requests, answered from the saved records, and the preferences kept with them.
+"""The dashboard's requests, answered from the saved records, the preferences kept with them, and the one
+record the dashboard writes.
 
 - ``GET /v1/dashboard/day/{YYYY-MM-DD}`` -> ``views.on_screen`` of ``views.day``, with
   ``views.weight_change``
@@ -6,6 +7,8 @@
 - ``GET /v1/dashboard/range/{kind}/{YYYY-MM-DD}/{today YYYY-MM-DD}`` -> ``views.date_range``
 - ``GET /v1/dashboard/scans`` -> ``views.scans``
 - ``GET /v1/preferences`` -> ``{weight_unit, weight_units}``; ``POST`` ``{weight_unit}`` saves it -> the same
+- ``POST /v1/nothing-eaten`` ``{date, today, marked}`` marks a day as one on which nothing was eaten, or takes the mark off
+  -> ``{date, nothing_eaten}``
 
 A records file that is of another version or not valid is 503 with the code and message of ``Unusable``.
 """
@@ -41,6 +44,15 @@ def preferences(home: Path, body: dict | None = None) -> tuple[int, dict]:
         unit = views.weight_unit(records.read()) if body is None else records.set_weight_unit(
             WEIGHT_UNIT.given("weight_unit", body.get("weight_unit")))
         return 200, {"weight_unit": unit, "weight_units": list(WEIGHT_UNIT.values)}
+    return _or_error(answer)
+
+
+def nothing_eaten(home: Path, body: dict) -> tuple[int, dict]:
+    """``date`` after its mark was set or taken off; ``today`` is the day on the person's device."""
+    def answer():
+        records, date = Records(home), body.get("date")
+        records.set_nothing_eaten(date, body.get("today"), body.get("marked"))
+        return 200, {"date": date, "nothing_eaten": date in records.written["nothing_eaten"]}
     return _or_error(answer)
 
 

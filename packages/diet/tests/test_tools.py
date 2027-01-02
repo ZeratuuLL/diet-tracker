@@ -57,7 +57,7 @@ class Tools(unittest.TestCase):
 class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
-                                         "delete_record", "get_day", "get_range", "get_period", "get_records", "get_scans", "get_latest_weight", "set_weight_unit",
+                                         "delete_record", "set_nothing_eaten", "get_day", "get_range", "get_period", "get_records", "get_scans", "get_latest_weight", "set_weight_unit",
                                          "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
                                          "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
@@ -93,7 +93,7 @@ class RecordsOfAType(Tools):
         eggs = self.data("get_records", kind="food", type="breakfast", **span)
         self.assertEqual({key: eggs[key] for key in eggs if key != "records"}, {
             "kind": "food", "type": "breakfast", **span, "count": 2, "kcal": 310, "protein_g": 25.2, "fat_g": 21.2, "carbs_g": 2.2,
-            "fiber_g": 0, "estimated": True})
+            "fiber_g": 0, "estimated": True, "nothing_eaten": []})
         self.assertEqual([record["id"] for record in eggs["records"]], ["f1", "f4"])
         runs = self.data("get_records", kind="exercise", type="running", **span)
         none = {"steps": {"sum": None, "records": 0}, "elevation_gain_m": {"sum": None, "records": 0}}
@@ -518,6 +518,43 @@ class Resting(Tools):
         for answer in (recap, saved, day, week):
             self.assertNotIn("kcal_net", str(answer))
             self.assertNotIn("'net': True", str(answer))
+
+
+class NothingEaten(Tools):
+    def test_set_and_taken_back(self):
+        self.data("recap_day", date=DAY)
+        said = f"{dates.short(DAY, datetime.now(ZoneInfo(ZONE)).date().isoformat())}"
+        for marked, changed, text in ((True, True, f"{said} is saved as a day on which nothing was eaten."),
+                                      (True, False, f"{said} is saved as a day on which nothing was eaten."),
+                                      (False, True, f"{said} is no longer marked as nothing eaten. It has no food record now."),
+                                      (False, False, f"{said} was not marked as nothing eaten.")):
+            self.assertEqual(self.data("set_nothing_eaten", marked=marked, date=DAY), {
+                "date": DAY, "nothing_eaten": marked, "changed": changed, "text": text, **({"close_open": True} if changed else {})})
+        self.rejected("set_nothing_eaten", [({"marked": True, "date": "2999-01-01"}, "date"), ({"date": DAY}, "marked"),
+                                            ({"marked": "yes", "date": DAY}, "marked")])
+
+    def test_a_marked_day_has_zeros_for_the_chat(self):
+        self.data("set_nothing_eaten", marked=True, date=DAY)
+        period = self.data("get_period", days=2, end_date=DAY)
+        listed = [self.data("get_records", kind="food", to_date=DAY, **asked)["kcal"] for asked in
+                  ({"from_date": DAY}, {"from_date": DAY, "type": "breakfast"}, {"from_date": "2026-03-09", "type": "breakfast"})]
+        shown = [self.data("get_day", date=DAY)["totals"], *period["per_day"], period["sums"], period["averages"]]
+        self.assertEqual([amounts["kcal_eaten"] for amounts in shown], [0, None, 0, 0, 0])
+        self.assertEqual([amounts["protein_g"] for amounts in shown], [0, None, 0, 0, 0])
+        self.assertEqual((listed, self.data("get_range", kind="week", date=DAY)["food_types"]["kcal"]), ([0, 0, None], 0))
+
+    def test_food_on_a_marked_day(self):
+        self.data("log_food", items=[EGGS], date="2026-03-08")
+        self.rejected("set_nothing_eaten", [({"marked": True, "date": "2026-03-08"}, "date")])
+        for day in ("2026-03-09", DAY):
+            self.data("set_nothing_eaten", marked=True, date=day)
+        self.assertEqual(self.data("get_records", kind="food", from_date="2026-03-01", to_date="2026-03-31")["nothing_eaten"], ["2026-03-09", DAY])
+        self.assertNotIn("nothing_eaten", self.data("get_records", kind="exercise", from_date=DAY, to_date=DAY))
+        self.assertIn(" was marked as nothing eaten. The mark is removed, because food is logged for it now.",
+                      self.data("log_food", items=[{**EGGS, "kcal": 0}], date=DAY)["nothing_eaten_removed"])
+        self.assertNotIn("nothing_eaten_removed", self.data("log_food", items=[EGGS], date=DAY))
+        self.assertIn("nothing_eaten_removed", self.data("update_record", id="f1", changes={"date": "2026-03-09"}))
+        self.assertEqual(self.document()["nothing_eaten"], [])
 
 
 class Closing(Tools):

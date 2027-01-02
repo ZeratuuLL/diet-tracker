@@ -34,6 +34,12 @@ def resolve(day: str | None, days_ago: int | None, zone: str | None) -> str:
     return (current - timedelta(days=back)).isoformat()
 
 
+def short(day: str, year_of: str) -> str:
+    """"Dec 28", with the year when ``year_of`` is a date of another."""
+    shown = date.fromisoformat(day)
+    return f"{shown:%b} {shown.day}{'' if day[:4] == year_of[:4] else f', {shown.year}'}"
+
+
 def date_range(kind: str, day: str, today: str) -> tuple[date, int]:
     """The first day and the length of the range of ``kind`` that holds ``day``, seen on ``today``.
 

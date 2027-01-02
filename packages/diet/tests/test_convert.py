@@ -1,4 +1,4 @@
-"""Older records become version 4, whole, or the file stays as it is."""
+"""Older records become version 5, whole, or the file stays as it is."""
 import contextlib
 import io
 import json
@@ -130,7 +130,7 @@ class Convert(Base):
         for key in ("next", "day_summary", "closes"):
             self.assertEqual(new[key], document[key])
         self.assertEqual((new["version"], new["profile"]["weight_unit"], new["weight"][0]["kg"], new["scan"][0]["total_mass_kg"]),
-                         (4, "kg", 82.41, 84.005))
+                         (5, "kg", 82.41, 84.005))
         self.assertEqual([record["type"] for record in new["exercise"]],
                          ["walking", "running", "cycling", "swimming", "strength", "other", "walking", "other", "other", "other",
                           "running", "other", "strength"])
@@ -147,7 +147,7 @@ class Convert(Base):
             self.records.save_summary(DAY, "Yogurt.", "chat:2")
         self.assertEqual(raised.exception.reason, "records_changed")
         status, text = self.run_()
-        self.assertEqual((status, text), (0, "These records are version 4 already and valid.\n"))
+        self.assertEqual((status, text), (0, "These records are version 5 already and valid.\n"))
 
     def test_version_2(self):
         document = second()
@@ -171,7 +171,7 @@ class Convert(Base):
         self.assertEqual([[record[field] for field in ("total_mass_kg", "fat_mass_kg", "lean_mass_kg", "visceral_fat_kg", "body_fat_pct")]
                           for record in new["scan"]],
                          [[81.828, 17.962, 60.555, 0.494, 22], [82.81, None, None, None, None], [None, None, None, None, 21.55]])
-        self.assertEqual(self.run_(), (0, "These records are version 4 already and valid.\n"))
+        self.assertEqual(self.run_(), (0, "These records are version 5 already and valid.\n"))
         self.assertEqual(len(list(self.records.folder.glob("records.v*"))), 1)
 
     def test_the_unit_shown_after_it(self):
@@ -298,8 +298,8 @@ class Convert(Base):
     def test_other_files(self):
         self.write({**schema.empty(), "food": [{}]})
         self.refused("food number 1 in the list: id is missing")
-        self.write({"version": 5})
-        self.refused("version 5", "Update the app")
+        self.write({"version": 6})
+        self.refused("version 6", "Update the app")
         self.records.path.write_text("{")
         self.refused("not JSON")
         self.records.path.write_text("")
@@ -340,9 +340,34 @@ class Convert(Base):
 
 def third(kcal, resting, **changes):
     """Version 3, from (day of March, value) pairs of the calorie target and of the base burn."""
-    parts = {part: value for part, value in schema.empty().items() if part != "profile"}
+    parts = {part: value for part, value in schema.empty().items() if part not in ("profile", "nothing_eaten")}
     return {**parts, "version": 3, "preferences": {"weight_unit": "kg"}, "targets": {**old_targets(), "kcal": [{"date": f"2026-03-{day}", "value": value} for day, value in kcal]},
             "resting": [{"date": f"2026-03-{day}", "kcal": value} for day, value in resting], **changes}
+
+
+def fourth(**changes):
+    return {**{part: value for part, value in schema.empty().items() if part != "nothing_eaten"}, "version": 4, **changes}
+
+
+class NothingEaten(Base):
+    def test_version_4_gets_an_empty_list(self):
+        document = fourth(food=[{**food(1, "yogurt"), "type": "breakfast"}], next={**schema.empty()["next"], "food": 2})
+        document["profile"].update(name="Sam", resting=[{"date": DAY, "kcal": 1700}])
+        document["profile"]["targets"]["net_kcal"] = [{"date": DAY, "value": -400, "rule": "eq"}]
+        self.write(document)
+        status, text = self.run_()
+        self.assertEqual(status, 0, text)
+        backup, = self.records.folder.glob("records.v4-*.json")
+        self.assertEqual(text, f"Converted 1 food, 0 exercise, 0 weight, 0 scan. The old file is {backup.name}, beside the new one.\n")
+        self.assertEqual(json.loads(backup.read_text()), document)
+        self.assertEqual(self.records.read(), {**document, "version": 5, "nothing_eaten": []})
+
+    def test_a_made_up_mark_and_an_unknown_part_are_refused(self):
+        self.write(fourth())
+        with mock.patch.object(convert, "with_marks", lambda old: {**old, "version": 5, "nothing_eaten": [DAY]}):
+            self.refused("Something else than the empty list", "Nothing was changed.")
+        self.write(fourth(nothing_eaten=[]))
+        self.refused("The version 4 records are not valid: the file: nothing_eaten is not a field")
 
 
 class NetTarget(Base):
@@ -371,7 +396,7 @@ class NetTarget(Base):
                     {"date": f"2026-03-{day}", "value": value, "rule": None if value is None else "le"} for day, value in net])
                 self.assertEqual(new["profile"], {"name": None, "weight_unit": "kg", "resting": document["resting"], "targets": new["profile"]["targets"]})
                 self.assertEqual({part: value for part, value in new.items() if part != "profile"}, {
-                    **{part: value for part, value in document.items() if part not in ("preferences", "resting", "targets")}, "version": 4})
+                    **{part: value for part, value in document.items() if part not in ("preferences", "resting", "targets")}, "version": 5, "nothing_eaten": []})
         self.assertTrue(list(self.records.folder.glob("records.v3-*.json")))
 
     def test_every_target_gets_its_usual_rule(self):
@@ -418,7 +443,9 @@ class NetTarget(Base):
                 (old(), True, "typed", lambda new: new["closes"].clear(), "closes would change"),
                 (second(), None, "in_kilograms", lambda new: new["food"].clear(), "food would change"),
                 (third([("01", 1340)], [("01", 1740)], food=[food_], next={**schema.empty()["next"], "food": 2}), None,
-                 "with_profile", lambda new: new["food"].clear(), "food would change")):
+                 "with_profile", lambda new: new["food"].clear(), "food would change"),
+                (fourth(food=[food_], next={**schema.empty()["next"], "food": 2}), None,
+                 "with_marks", lambda new: new["food"].clear(), "would change")):
             self.write(document)
             convert_ = getattr(convert, step)
 

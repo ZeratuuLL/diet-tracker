@@ -24,6 +24,7 @@ TENTH = {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.
          "fiber_g": 8.1, "estimated": ESTIMATED}
 NINTH = {"kcal_eaten": 650, "kcal_burned": 140, "kcal_net": 510, "protein_g": 35, "fat_g": 20, "carbs_g": 80,
          "fiber_g": 4, "estimated": ESTIMATED}
+KNOWN, UNKNOWN = {"nothing_eaten": False, "eaten_known": True}, {"nothing_eaten": False, "eaten_known": False}
 
 
 def energy(resting, since, exercise, burned, net):
@@ -58,7 +59,8 @@ class Example(Views):
     def test_day(self):
         saved = self.records.read()
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "profile_name": "Test user", "weight_unit": "kg", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
+            "date": "2026-03-10", "profile_name": "Test user", "weight_unit": "kg", "weekday": "Tuesday", "has_records": True,
+            "nothing_eaten": False, "eaten_known": True, "totals": TENTH,
             "energy": day_energy(None, None, 410, None, None),
             "calories": {"whole": "eaten", "total": 470, "slices": [
                 {"name": "protein", "kcal": 128, "pct": 27}, {"name": "fat", "kcal": 153, "pct": 33},
@@ -104,11 +106,11 @@ class Example(Views):
                 self.assertEqual([entry["date"] for entry in per_day], sorted({entry["date"] for entry in per_day}))
                 self.assertEqual(per_day[0]["date"], start)
                 self.assertEqual(per_day[-3:], [
-                    {"date": "2026-03-08", "weekday": "Sunday", "has_records": False, **NOTHING,
+                    {"date": "2026-03-08", "weekday": "Sunday", "has_records": False, **UNKNOWN, **NOTHING,
                      "energy": energy(None, None, 0, None, None)},
-                    {"date": "2026-03-09", "weekday": "Monday", "has_records": True, **NINTH,
+                    {"date": "2026-03-09", "weekday": "Monday", "has_records": True, **KNOWN, **NINTH,
                      "energy": energy(None, None, 140, None, None)},
-                    {"date": "2026-03-10", "weekday": "Tuesday", "has_records": True, **TENTH,
+                    {"date": "2026-03-10", "weekday": "Tuesday", "has_records": True, **KNOWN, **TENTH,
                      "energy": energy(None, None, 410, None, None)}])
 
     def test_scans(self):
@@ -239,6 +241,8 @@ class Example(Views):
         self.records.set_resting("2026-03-09", 1730)
         self.records.open_close("2026-03-09", "chat:1")
         self.records.save_summary("2026-03-09", "Noodles and yoga.", "chat:2")
+        for marked in ("2026-03-07", "2026-03-08"):
+            self.records.set_nothing_eaten(marked, "2026-03-10", True)
         saved = self.records.read()
         self.assertEqual(saved["day_summary"][0]["totals"].pop("kcal_net"), 510)   # saved, but not printed
         del saved["day_summary"][0]["totals"]["estimated"]["net"]
@@ -248,13 +252,14 @@ class Example(Views):
             record.update({name: record.pop(f"{name}_kg") for name in schema.MASSES}, unit="kg")
         kinds = ("food", "exercise", "weight", "scan", "day_summary")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
-            for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
+            for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09"), (["--date", "2026-03-08"], "2026-03-08")):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(records_cli.main(argv), 0)
                 def shown(entries):
                     return [entry for entry in entries if day in (None, entry["date"])]
                 self.assertEqual(json.loads(printed.getvalue()), {
                     **{kind: shown(saved[kind]) for kind in kinds},
+                    "nothing_eaten": [one for one in saved["nothing_eaten"] if day in (None, one)],
                     "resting": shown(saved["profile"]["resting"]),
                     "targets": {name: shown(entries) for name, entries in saved["profile"]["targets"].items()}})
 
@@ -269,14 +274,15 @@ class Example(Views):
 class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "profile_name": None, "weight_unit": "kg", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
+            "date": "2026-03-10", "profile_name": None, "weight_unit": "kg", "weekday": "Tuesday", "has_records": False,
+            **UNKNOWN, "totals": NOTHING,
             "energy": day_energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
             "flow": {"low": 0, "high": 0, "steps": []}, "weight_change": None})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
-                                              **NOTHING, "energy": energy(None, None, 0, None, None)})
+                                              **UNKNOWN, **NOTHING, "energy": energy(None, None, 0, None, None)})
         self.assertEqual((body["days_with_records"], body["averages"], body["estimated"], body["weight"]),
                          (0, None, NOT_ESTIMATED, {"unit": None, "points": [], "change": None}))
         self.assertEqual(self.get("scans"), {"profile_name": None, "weight_unit": "kg", "unit": None, "scans": [], "change": None})
@@ -306,6 +312,18 @@ class Edges(Views):
         for body in (None, {"weight_unit": "lb"}):
             status, answer = http.preferences(self.home, body)
             self.assertEqual((status, answer["error"]["code"]), (503, "records_invalid"))
+
+    def test_marking_a_day_from_the_dashboard(self):
+        def post(**body):
+            return http.nothing_eaten(self.home, {"date": "2026-03-09", "today": "2026-03-10", "marked": True, **body})
+        for marked in (True, True, False, False):
+            self.assertEqual(post(marked=marked), (200, {"date": "2026-03-09", "nothing_eaten": marked}))
+        for body, words in (({"date": "2026-03-11"}, "Mar 11 has not begun."), ({"marked": None}, "marked must be true or false."),
+                            ({"date": None}, "date must be a calendar date"), ({"today": "now"}, "today must be a calendar date")):
+            status, answer = post(**body)
+            self.assertEqual((status, answer["error"]["code"]), (400, "invalid_request"))
+            self.assertIn(words, answer["error"]["message"])
+        self.assertEqual(self.records.read()["nothing_eaten"], [])
 
     def test_every_answer_has_the_set_unit(self):
         paths = ("day/2026-03-10", "period/2026-03-10/7", "range/week/2026-03-10/2026-03-10", "range/last7/2026-03-10/2026-03-10", "scans")

@@ -6,6 +6,7 @@
 service counts only these as a tool's own answer.
 """
 import math
+from datetime import date
 from pathlib import Path
 
 from . import calc, dates, schema, views
@@ -121,6 +122,7 @@ _START_DAY = {name: {**schema, "description": f"The entry's start day. {schema['
               for name, schema in _DAY.items()}
 
 _CLOSE_OPEN = "If the result has close_open, a recap shown for that day is out of date."
+_REMOVED = "If it has nothing_eaten_removed, say that text."
 
 
 def _tool(name: str, label: str, description: str, properties: dict, required: tuple = (), read_only: bool = False) -> dict:
@@ -132,7 +134,7 @@ DEFINITIONS: list[dict] = [
     _tool("log_food", "Log food",
           "Save what the person ate or drank on one day. What was eaten together as one meal or snack is one item; each "
           "sweet, each drink and each alcoholic drink is an item of its own, several of the same together. Returns the "
-          f"saved records. {_CLOSE_OPEN}",
+          f"saved records. {_CLOSE_OPEN} {_REMOVED}",
           {"items": {"type": "array", "minItems": 1, "maxItems": 20, "items": _object(_FOOD, list(_FOOD))},
            **_DAY, "time": _TIME}, ("items",)),
     _tool("log_exercise", "Log exercise",
@@ -149,15 +151,22 @@ DEFINITIONS: list[dict] = [
           {**_DAY, **_SCAN}),
     _tool("update_record", "Change record",
           "Correct a saved record of any kind instead of saving another one. Its id comes from a reading tool. "
-          f"Returns the record as it is now. {_CLOSE_OPEN}",
+          f"Returns the record as it is now. {_CLOSE_OPEN} {_REMOVED}",
           {"id": {"type": "string", "description": "The record's id, such as f12."}, "changes": _CHANGES},
           ("id", "changes")),
     _tool("delete_record", "Delete record",
           f"Delete a saved record of any kind. Its id comes from a reading tool. Returns what was deleted. {_CLOSE_OPEN}",
           {"id": {"type": "string", "description": "The record's id, such as f12."}}, ("id",)),
+    _tool("set_nothing_eaten", "Nothing eaten",
+          "Mark a day as one on which the person ate nothing at all, or take that mark off. Only when the person says so of "
+          "that day: never because it has no food record, for a skipped meal or because they are done for today. Water, plain "
+          "tea or black coffee that they name with it do not count as eating and are not logged. A day with food entries cannot "
+          f"be marked. Returns in text what to say. {_CLOSE_OPEN}",
+          {"marked": {"type": "boolean", "description": "True to mark the day, false to take the mark off."}, **_DAY}, ("marked",)),
     _tool("get_day", "Day records",
           "One day's food, exercise and weight records with their ids, the day's totals (kcal_burned is exercise "
-          "alone), energy: the base burn in force and since when, exercise, burned (the total of both), net "
+          "alone), nothing_eaten, whether the person said that they ate nothing that day, eaten_known, whether it has that mark or a "
+          "food record, energy: the base burn in force and since when, exercise, burned (the total of both), net "
           "(calories eaten minus that total), the target for it with its rule, and net_met, whether the net keeps it, calories: "
           "what the calories of the kcal row, or without it or past it the calories eaten, are made up of (other is what the "
           "grams of protein, fat and carbs do not explain, such as alcohol, left is unused), the text of the saved day summary if there is "
@@ -166,7 +175,7 @@ DEFINITIONS: list[dict] = [
           "or over, its rule (le at most, ge at least, eq exactly) and met, null when nothing could be compared; that of kcal is the net's. "
           "There is no kcal without a base burn or a net target, or when they leave nothing to eat. target_starts gives the "
           "start day of the entry in force for each of the five targets, also when it says none, and null where there is no entry. "
-          "Without a food record every amount eaten is null: it is not known.",
+          "Without eaten_known every amount eaten is null: it is not known.",
           _DAY, read_only=True),
     _tool("get_range", "Range of days",
           "One range of days as the Week and Month views show it. kind week: a calendar week, Monday to Sunday. last7: the 7 "
@@ -177,7 +186,8 @@ DEFINITIONS: list[dict] = [
           "calories. In calories and in each tracker, average is per counted day and days has each day's own figures with "
           "its words, in the order of the days of the answer. The days of a tracker and of net in calories also have that day's "
           "goal and rule (le at most, ge at least, eq exactly) and met, null for a day that is not compared; headline says how many met the net "
-          "target. Today is not counted in a sum, an average or a headline; partial says which days are.",
+          "target. Today is not counted in a sum, an average or a headline; partial says which days are. In days, nothing_eaten is true "
+          "for a day on which the person said they ate nothing: it counts, with 0.",
           {"kind": {"type": "string", "enum": list(dates.RANGES), "description": "Which kind of range."},
            "date": {"type": "string", "description": "Any day of the range, YYYY-MM-DD. Not together with ago."},
            "ago": {"type": "integer", "minimum": 0,
@@ -185,9 +195,9 @@ DEFINITIONS: list[dict] = [
                                   "month. With neither, the current range."}}, ("kind",), read_only=True),
     _tool("get_period", "Period totals",
           f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
-          "sums, the averages per day that has a food or exercise record (kcal_burned is exercise alone), the average "
+          "sums, the averages per day that has a food or exercise record or nothing_eaten (kcal_burned is exercise alone), the average "
           "net over the days that have one, and the weight on each day with its change from the first to the last. "
-          "What was eaten is null, not known, on a day without a food record. "
+          "What was eaten is null, not known, on a day without eaten_known. "
           "These are literally that many days up to a last day. A calendar week or month, the past 7 days, also called the last 7 days, and the past month "
           "are get_range, which also knows which days count.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
@@ -202,7 +212,8 @@ DEFINITIONS: list[dict] = [
           "the sums of a food's nutrients or of an exercise's minutes, distance_km, steps and elevation_gain_m, each with how "
           "many records state it, and the records with their ids, oldest first. Without a type it gives the same sums for "
           f"each type in by_type. records is null when there are more than {views.MOST_RECORDS}; the sums cover all of them. "
-          "Without any such food its sums are null.",
+          "Without any such food its sums are null, or 0 when nothing was eaten on each of the days. "
+          "With food, nothing_eaten has the days on which the person said they ate nothing.",
           {"kind": {"type": "string", "enum": ["food", "exercise"], "description": "Which records."},
            "type": {**_CHANGES["properties"]["type"], "description": "Only records of this type of that kind: a food's or an "
                                                                      "exercise's, as in log_food and log_exercise."},
@@ -320,6 +331,14 @@ def _written(records: Records, data: dict, *days: str) -> dict:
     return {**data, "close_open": True} if any(day in records.written["closes"] for day in days) else data
 
 
+def _fed(records: Records, data: dict, zone: str | None) -> dict:
+    """The answer of a write of food; it says when that took the mark off a day on which nothing was eaten."""
+    if records.unmarked is None:
+        return data
+    day = dates.short(records.unmarked, dates.today(zone).isoformat())
+    return {**data, "nothing_eaten_removed": f"{day} was marked as nothing eaten. The mark is removed, because food is logged for it now."}
+
+
 def _fields(arguments: dict) -> dict:
     """What a tool was given for one record, without the request's ``days_ago``, which ``_when`` and ``_day`` read."""
     return {name: value for name, value in arguments.items() if name != "days_ago"}
@@ -348,7 +367,7 @@ def _log_food(arguments: dict, records: Records, zone: str | None, turn: str) ->
         if error.parameter not in when:
             error.parameter = f"items[{error.index}].{error.parameter}"
         raise
-    return _written(records, {"saved": saved}, when["date"])
+    return _written(records, _fed(records, {"saved": saved}, zone), when["date"])
 
 
 def _log_one(kind: str):
@@ -378,7 +397,16 @@ def _update_record(arguments: dict, records: Records, zone: str | None, turn: st
             error.parameter = f"changes.{error.parameter}"
         raise
     days = [] if updated["kind"] == "scan" else [*before, updated["date"]]
-    return _written(records, {"updated": views.in_shown_unit(records.written, updated)}, *days)
+    return _written(records, _fed(records, {"updated": views.in_shown_unit(records.written, updated)}, zone), *days)
+
+
+def _set_nothing_eaten(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    day, today, marked = _day(arguments, zone), dates.today(zone).isoformat(), arguments["marked"]
+    changed, said = records.set_nothing_eaten(day, today, marked), dates.short(day, today)
+    text = (f"{said} is saved as a day on which nothing was eaten." if marked else
+            f"{said} was not marked as nothing eaten." if not changed else
+            f"{said} is no longer marked as nothing eaten. It has no food record now.")
+    return _written(records, {"date": day, "nothing_eaten": marked, "changed": changed, "text": text}, *([day] if changed else []))
 
 
 def _delete_record(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -388,21 +416,21 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
 
 
 def _not_known(amounts: dict) -> dict:
-    """``amounts`` of days without a food record: what was eaten is not 0 but None."""
+    """``amounts`` of days without ``eaten_known``: what was eaten is not 0 but None."""
     return {key: None if key in ("kcal", "kcal_eaten", *calc.NUTRIENTS) else value for key, value in amounts.items()}
 
 
 def _summary(saved: dict) -> dict:
-    """A day summary without its totals. The day's own are the ones to read: those have 0 when no food was recorded at closing."""
+    """A day summary without its totals. The day's own are the ones to read: those have 0 also when it was not known at closing."""
     return {key: value for key, value in saved.items() if key != "totals"}
 
 
 def _day_view(document: dict, day: str) -> dict:
     """The dashboard's day without what only older apps read, and since when its targets hold.
-    ``calories`` says what ``split`` does. Without a food record the amounts eaten are not 0 but None: they are not known."""
+    ``calories`` says what ``split`` does. Without ``eaten_known`` the amounts eaten are not 0 but None."""
     shown = {key: value for key, value in views.day(document, day).items() if key != "split"}
     shown["summary"] = shown["summary"] and _summary(shown["summary"])
-    if not shown["food"]:
+    if not shown["eaten_known"]:
         shown["calories"] = None
         shown["totals"] = _not_known(shown["totals"])
         shown["targets"] = [{**row, "eaten": None, "pct": None} for row in shown["targets"]]
@@ -431,10 +459,9 @@ def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) 
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
     except Invalid as error:
         raise Invalid(f"end_{error.parameter}", f"end_{error.parameter} is not usable: {error.message}") from None
-    document = records.read()
-    shown, fed = views.without_app_fields(views.period(document, end, arguments["days"])), {food["date"] for food in document["food"]}
-    shown["per_day"] = [one if one["date"] in fed else _not_known(one) for one in shown["per_day"]]
-    if not any(one["date"] in fed for one in shown["per_day"]):
+    shown = views.without_app_fields(views.period(records.read(), end, arguments["days"]))
+    shown["per_day"] = [one if one["eaten_known"] else _not_known(one) for one in shown["per_day"]]
+    if not any(one["eaten_known"] for one in shown["per_day"]):
         shown.update({key: shown[key] and _not_known(shown[key]) for key in ("sums", "averages")})
     return shown
 
@@ -443,7 +470,9 @@ def _get_records(arguments: dict, records: Records, zone: str | None, turn: str)
     kind = schema.Choice(("food", "exercise")).given("kind", arguments["kind"])
     to_date = arguments["to_date"] if "to_date" in arguments else _day({}, zone)
     found = views.records(records.read(), kind, arguments["from_date"], to_date, arguments.get("type"))
-    return _not_known(found) if kind == "food" and not found["count"] else found
+    days = (date.fromisoformat(found["to_date"]) - date.fromisoformat(found["from_date"])).days + 1
+    unknown = kind == "food" and not found["count"] and len(found["nothing_eaten"]) < days
+    return _not_known(found) if unknown else found
 
 
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -493,7 +522,8 @@ def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn:
 
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
-        "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
+        "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record,
+        "set_nothing_eaten": _set_nothing_eaten, "get_day": _get_day,
         "get_range": _get_range, "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
         "set_weight_unit": _set_weight_unit, "set_targets": _set_targets, "delete_targets": _delete_targets, "set_resting_burn": _set_resting_burn,
         "delete_resting_burn": _delete_resting_burn, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
