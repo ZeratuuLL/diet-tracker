@@ -13,24 +13,18 @@
 
 window.Dashboard = (() => {
   const TABS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['scans', 'Scans']];
-  const MONTH = 30;  // the days of its view
-  // In the order they are read.
-  const FIGURES = [
-    { key: 'kcal_eaten', name: 'eaten', label: 'Eaten', unit: 'kcal' },
-    { key: 'kcal_burned', name: 'exercise', label: 'Exercise', unit: 'kcal' },
-    { key: 'protein_g', name: 'protein', label: 'Protein', unit: 'g' },
-    { key: 'fat_g', name: 'fat', label: 'Fat', unit: 'g' },
-    { key: 'carbs_g', name: 'carbs', label: 'Carbs', unit: 'g' },
-    { key: 'fiber_g', name: 'fiber', label: 'Fiber', unit: 'g' },
+  const NUTRIENTS = [
+    { key: 'protein_g', label: 'Protein', unit: 'g' },
+    { key: 'fat_g', label: 'Fat', unit: 'g' },
+    { key: 'carbs_g', label: 'Carbs', unit: 'g' },
+    { key: 'fiber_g', label: 'Fiber', unit: 'g' },
   ];
-  const NUTRIENTS = FIGURES.filter((figure) => figure.unit === 'g');
   const SLICES = { protein: 'Protein', fat: 'Fat', carbs: 'Carbs', other: 'Other', left: 'Left' };
   // From bad to good, as far from each other.
   const LEVELS = ['red', 'orange', 'yellow', 'green'];
-  // Kept on this device only: 'open' or 'folded', 'net' or 'breakdown', and one of `WEEKS`.
+  // Kept on this device only: 'open' or 'folded', 'net' or 'breakdown'.
   const LISTS_KEY = 'diet-tracker.day-lists';
   const CALORIES_KEY = 'diet-tracker.week-calories';
-  const WEEK_KEY = 'diet-tracker.week-range';
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
   const SCAN_COLUMNS = [SCAN_MASSES[0], ['body_fat_pct', 'Body fat'], ...SCAN_MASSES.slice(1)];
@@ -38,22 +32,36 @@ window.Dashboard = (() => {
   const DAY_MS = 86400000;
   const WAIT_MS = 10000;  // for an answer
 
-  // The ways to choose the days of Week, the first one at first. `title` names the range that holds
-  // today, and `step` what an arrow goes by.
-  const WEEKS = {
-    week: { label: 'Mon\u2013Sun', title: 'This week', step: 'week' },
-    last7: { label: 'Last 7 days', title: 'Last 7 days', step: '7 days' },
+  // The ways to choose the days of Week and Month, the first one at first, and where the choice is
+  // kept on this device. `title` names the range that holds today, and `step` what an arrow goes by.
+  const RANGES = {
+    week: {
+      key: 'diet-tracker.week-range',
+      label: 'Days of the week',
+      kinds: {
+        week: { label: 'Mon\u2013Sun', title: 'This week', step: 'week' },
+        last7: { label: 'Past 7 days', title: 'Past 7 days', step: '7 days' },
+      },
+    },
+    month: {
+      key: 'diet-tracker.month-range',
+      label: 'Days of the month',
+      kinds: {
+        month: { label: 'Calendar month', title: 'This month', step: 'month' },
+        'past-month': { label: 'Past month', title: 'Past month', step: 'month' },
+      },
+    },
   };
 
-  // `date` is the day shown, or one of the week shown; null follows today. `from` is the day that was
-  // opened from Week: only Week goes back to it. `week` is the choice made there.
-  const view = { tab: 'day', date: null, from: null, week: '' };
+  // `date` is the day shown, or one of the range shown; null follows today. `from` is the view and the
+  // day that was opened from it: only that view goes back to it. `kinds` are the choices made by view.
+  const view = { tab: 'day', date: null, from: null, kinds: {} };
   let page = null;    // its elements, while shown
   let latest = 0;     // the last read begun; an answer to an earlier one is dropped
   let drawn = '';     // which view the body holds
   let source = '';    // what that was drawn from
   let barred = '';    // which view the bar above it is for
-  let range = null;   // the answer that named the week in it, until another one is asked for
+  let range = null;   // the answer that named the range in it, until another one is asked for
   let ahead = 0;      // how often an arrow was pressed before that answer: forward, or below 0 back
   let resizes = null; // redraws the charts at their new width
   let unpick = null;  // lets go of the donut's slice when the pointer goes down elsewhere
@@ -67,6 +75,7 @@ window.Dashboard = (() => {
   let drawings = new Map();  // the symbols of icons.svg by name, once it is read
   let told = null;    // the button whose description shows; one at a time
   let kept = false;   // whether it was pressed, so that it stays when the pointer leaves
+  let picked = null;  // the chart of a long range in which a day is chosen; one at a time, see `selectable`
 
   // ---------- elements ----------
 
@@ -229,13 +238,8 @@ window.Dashboard = (() => {
 
   const sign = (value) => (value > 0 ? `+${value}` : String(value).replace('-', '\u2212'));
   const signed = (value) => amount(sign(value), 'kcal');
-
-  // Calories, protein and fat large; carbs and fiber after them, smaller.
-  function figures(values) {
-    return el('dl', { class: 'figures' }, FIGURES.filter(({ key }) => key in values).map(({ key, name, label, unit }) =>
-      el('div', { class: `figure ${name}`, testid: `dash-average-${name}` },
-        el('dt', {}, label), el('dd', {}, amount(values[key], unit)))));
-  }
+  // The number of a net in the server's words, as "665" of "665 kcal deficit".
+  const numberOf = (figure) => figure.split(' ')[0];
 
   // ---------- calorie budget and daily targets ----------
 
@@ -407,7 +411,7 @@ window.Dashboard = (() => {
     const net = steps.find(({ kind }) => kind === 'net');
     const mark = svg('rect', { rx: 2 });
     const word = svg('text', {});
-    const end = net && svg('svg', { class: 'flow-end', role: 'img', 'aria-label': `Net, ${sign(net.kcal)} kcal`, testid: 'dash-flow-end' }, mark, word);
+    const end = net && svg('svg', { class: 'flow-end', role: 'img', 'aria-label': `Net, ${net.figure}`, testid: 'dash-flow-end' }, mark, word);
     const lines = svg('svg', { class: 'flow-lines', 'aria-hidden': 'true' });
     const track = el('div', { class: 'flow-track' }, lines,
       el('div', { class: 'steps' }, columns.map(({ button }) => button), end));
@@ -459,7 +463,7 @@ window.Dashboard = (() => {
       const count = columns.length;
       // The mark and its words after the last column and a connector as long as the others. The
       // figure is left out where the same one in the card's title is near.
-      word.textContent = !net ? '' : wide ? `Net ${sign(net.kcal)}` : 'Net';
+      word.textContent = !net ? '' : wide ? net.figure : 'Net';
       const long = wide ? 24 : 16;
       const gap = 6;
       const after = net ? long + gap + Math.ceil(word.getComputedTextLength()) + 4 : 0;
@@ -537,8 +541,8 @@ window.Dashboard = (() => {
     draw();
     const net = flow.steps.find(({ kind }) => kind === 'net');
     return card(null, { testid: 'dash-burned' }, el('div', { class: 'flow-head' }, el('h3', {}, 'Eaten and burned'),
-      net && el('p', { testid: 'dash-net' }, el('span', { class: 'sr-only' }, `Net ${sign(net.kcal)} kcal`),
-        el('span', { 'aria-hidden': 'true' }, el('strong', {}, sign(net.kcal)), ' kcal net'))), flowChart(flow), button, lists);
+      net && el('p', { testid: 'dash-net' }, el('span', { class: 'sr-only' }, 'Net '),
+        el('strong', {}, numberOf(net.figure)), net.figure.slice(numberOf(net.figure).length))), flowChart(flow), button, lists);
   }
 
   // ---------- line chart ----------
@@ -630,16 +634,16 @@ window.Dashboard = (() => {
 
   // ---------- tables that become blocks on a phone ----------
 
-  // `columns` are {label, style?}; `rows` are {head, cells, blank?} with a cell per column or null.
-  function table(corner, columns, rows, props) {
+  // `rows` are {head, cells} with a cell for each of the `columns`, or null.
+  function table(corner, columns, rows) {
     // The roles are written out because a table laid out as blocks loses its own.
-    return el('table', { class: 'grid-table', role: 'table', ...props },
-      el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, [{ label: corner }, ...columns].map(({ label }) =>
+    return el('table', { class: 'grid-table', role: 'table' },
+      el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, [corner, ...columns].map((label) =>
         el('th', { role: 'columnheader', scope: 'col' }, label)))),
-      el('tbody', { role: 'rowgroup' }, rows.map(({ head, cells, blank }) =>
-        el('tr', { role: 'row', class: blank && 'blank' }, el('th', { role: 'rowheader', scope: 'row' }, head),
+      el('tbody', { role: 'rowgroup' }, rows.map(({ head, cells }) =>
+        el('tr', { role: 'row' }, el('th', { role: 'rowheader', scope: 'row' }, head),
           cells.map((cell, index) =>
-            el('td', { role: 'cell', class: columns[index].style, 'data-label': columns[index].label }, cell))))));
+            el('td', { role: 'cell', 'data-label': columns[index] }, cell))))));
   }
 
   // ---------- the day ----------
@@ -703,7 +707,10 @@ window.Dashboard = (() => {
     ];
   }
 
-  // ---------- the week ----------
+  // ---------- the week and the month ----------
+
+  // Too many days for a column to hold or say anything.
+  const isLong = (days) => days.length > 7;
 
   const placed = (node, percent) => { node.style.bottom = `${percent}%`; return node; };
 
@@ -721,6 +728,9 @@ window.Dashboard = (() => {
       words.classList.remove('under');
       words.style.translate = '';
       words.style.left = 0;  // all the room, to be measured in
+      // On a phone they stand over the goals, which stay in sight.
+      const goals = chart.previousElementSibling;
+      chart.style.setProperty('--goals', goals?.matches('.week-goals') ? `${chart.offsetTop - goals.offsetTop}px` : '0px');
       const [area, frame, at, day] = [page.body, chart, told, told.closest('.week-column')].map(box);
       let own = box(words);
       // The card's name leaves them the rest of its line.
@@ -791,12 +801,24 @@ window.Dashboard = (() => {
     return chart;
   }
 
-  // `target` stands beside the name, and `headline` is the card's figure.
-  function weekCard({ title, target, headline, testid, days }, columns, back) {
+  // For a range in which the goal changes: what it was when, and a line before each day that begins
+  // with another one. `goals` is null for any other.
+  const goalWords = (goals) => goals && el('p', { class: 'week-goals' }, goals.caption.split(/(?<=\u00b7) /).flatMap((part) => [el('span', {}, part), ' ']));
+  const goalStarts = (goals, days) => (goals?.starts ?? []).map((index) => {
+    const line = el('span', { class: 'week-start' });
+    line.style.left = `calc(var(--gutter) + (100% - var(--gutter)) * ${index / days.length})`;
+    return line;
+  });
+
+  // `target` stands beside the name, and `headline` is the card's figure. `words(index)` is what a day
+  // says: in a short range by its column, in a long one in the place of the figure.
+  function weekCard({ title, target, headline, goals, testid, days, words }, marks, back) {
     const name = el('h3', {}, title, target && [' ', el('span', { class: 'week-target' }, target)]);
-    const chart = weekChart(name, columns, back);
-    return el('section', { class: 'card week-card', testid }, el('div', { class: 'week-head' }, name, headline),
-      slidingWeek(chart, days));
+    const chart = weekChart(name, days.map((day, index) => (isLong(days) ? thinColumn(day, marks(index))
+      : weekColumn(day, marks(index), words(index)))), back);
+    const lead = isLong(days) ? selectable(chart, { title, days, lead: headline, says: (index) => ({ words: words(index) }) }) : headline;
+    return el('section', { class: 'card week-card', testid }, el('div', { class: 'week-head' }, name, lead), goalWords(goals),
+      isLong(days) ? chart : slidingWeek(chart, days));
   }
 
   // A name and two views to choose from.
@@ -821,17 +843,152 @@ window.Dashboard = (() => {
       el('span', { class: 'description' }, words)) : el('div', props, shown);
   }
 
+  // A day of a long range is too thin to hold or say anything: the chart does it, by `selectable`.
+  const thinColumn = (day, marks) => el('div', { class: columnClass(day), 'data-date': day.date },
+    el('span', { class: 'week-plot' }, marks), el('span', { class: 'week-day' }, day.label));
+
+  // Lets one day of a long range be chosen in its chart, and gives the place in the head of the card
+  // where that day stands instead of `lead`: its date, which opens it, and what `says(index)` tells,
+  // {words, parts}. All the days lie there already, hidden, so that the longest one gives the height.
+  // With `tells` the chart itself shows the words of the chosen day, or its own again for -1.
+  function selectable(chart, { title, days, lead, says, tells }) {
+    const count = days.findLastIndex(({ state }) => state !== 'future') + 1;
+    const columns = [...chart.querySelectorAll('.week-column')];
+    const told = days.slice(0, count).map(({ date }, index) => {
+      const { words, parts = [] } = says(index);
+      const name = dayName(date);
+      return {
+        spoken: [name, words, ...parts.map(({ detail }) => detail)].join(', '),
+        node: el('div', { class: 'day-figures', 'data-date': date },
+          // Not a stop of its own: Enter on the chart does the same.
+          el('button', { type: 'button', class: 'day-link', tabindex: -1, 'aria-label': `Open ${name}`,
+            onclick: () => openDay(date) }, name, el('span', { 'aria-hidden': 'true' }, '\u00a0\u203a')),
+          // A box for each part, so that a line ends between two of them first.
+          !tells && el('span', { class: 'day-words' }, words.split(/(?<=[\u00b7,]) /).flatMap((part) => [el('span', {}, part), ' '])),
+          parts.length > 0 && el('ul', { class: 'day-meals' }, parts.map(({ icon, kcal, detail }) => el('li', {},
+            el('span', { class: 'sr-only' }, detail), typeIcon(icon), el('span', { 'aria-hidden': 'true' }, String(kcal)))))),
+      };
+    });
+    const head = el('div', { class: 'day-head' }, lead, told.map(({ node }) => node));
+
+    let at = -1;       // the day that shows
+    let keep = false;  // whether it stays when the pointer leaves
+    let timer = 0;
+    let last = null;   // the pointer: the day under it, its place and how far it is from the date
+    const describe = (index) => {
+      chart.setAttribute('aria-valuenow', index + 1);
+      chart.setAttribute('aria-valuetext', told[index].spoken);
+    };
+    const show = (index, stays) => {
+      clearTimeout(timer);
+      timer = 0;
+      keep = stays;
+      if (index === at) return;
+      if (at < 0) {
+        picked?.drop();
+        picked = own;
+      } else {
+        columns[at].classList.remove('picked');
+        told[at].node.classList.remove('picked');
+      }
+      at = index;
+      tells?.(at);
+      if (at < 0) {
+        if (picked === own) picked = null;
+        return;
+      }
+      columns[at].classList.add('picked');
+      told[at].node.classList.add('picked');
+      describe(at);
+    };
+    const own = {
+      holds: (node) => chart.contains(node) || head.contains(node),
+      stays: () => keep,
+      drop: () => show(-1, false),
+    };
+    const byKeyboard = () => chart.matches(':focus-visible');
+
+    const dayAt = dayFinder(chart, days);
+    const leave = () => {
+      if (keep || at < 0 || byKeyboard()) return;
+      clearTimeout(timer);
+      timer = setTimeout(show, 400, -1, false);  // time to get from the chart to the date
+    };
+    const fromDate = ({ clientX: x, clientY: y }) => {
+      const box = told[at].node.firstChild.getBoundingClientRect();
+      return Math.hypot(Math.max(box.left - x, x - box.right, 0), Math.max(box.top - y, y - box.bottom, 0));
+    };
+    // On its way to the date the pointer crosses other days. As long as it goes there quickly, the
+    // day stays.
+    const settle = (before) => {
+      timer = before - last.far > 30 ? setTimeout(settle, 100, last.far) : 0;
+      if (!timer) show(last.index, false);
+    };
+    const hover = (event) => {
+      if (picked?.stays()) return;  // here or in another chart
+      const index = dayAt(event.clientX);
+      if (index < 0) {
+        if (!timer || index !== last?.index) leave();
+        last = { index };
+        return;
+      }
+      if (at < 0) show(index, false);
+      const before = last;
+      last = { index, x: event.clientX, y: event.clientY, far: fromDate(event) };
+      if (index === at) {
+        clearTimeout(timer);
+        timer = 0;
+        return;
+      }
+      const way = before?.far === undefined ? 0 : Math.hypot(last.x - before.x, last.y - before.y);
+      if (way && before.far - last.far > way / 2) timer ||= setTimeout(settle, 100, before.far);
+      else show(index, false);
+    };
+    sliding(chart, dayAt, (index) => show(index, true));
+    chart.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') hover(event); });
+    chart.addEventListener('pointerleave', ({ pointerType }) => { if (pointerType !== 'touch') leave(); });
+    chart.addEventListener('click', ({ clientX }) => {
+      const index = dayAt(clientX);
+      if (index >= 0) show(index, true);
+    });
+    head.addEventListener('pointerenter', ({ pointerType }) => {
+      if (pointerType === 'touch') return;
+      clearTimeout(timer);
+      timer = 0;
+    });
+    head.addEventListener('pointerleave', ({ pointerType }) => { if (pointerType !== 'touch') leave(); });
+    head.addEventListener('mousedown', (event) => event.preventDefault());  // the chart keeps the focus
+    chart.addEventListener('focus', () => { if (byKeyboard() && at < 0) show(count - 1, false); });
+    chart.addEventListener('blur', () => { if (document.activeElement !== chart) show(-1, false); });
+    chart.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const now = at < 0 ? count - 1 : at;
+      const to = { ArrowLeft: Math.max(now - 1, 0), ArrowRight: Math.min(now + 1, count - 1), Home: 0, End: count - 1 }[event.key];
+      if (to !== undefined) show(to, true);
+      else if (event.key !== 'Enter' && event.key !== ' ') return;
+      else if (at >= 0) openDay(days[at].date);
+      event.preventDefault();
+    });
+
+    chart.classList.add('thin');
+    for (const [name, value] of Object.entries({ role: 'slider', tabindex: 0, 'aria-label': `${title} by day`,
+      'aria-valuemin': 1, 'aria-valuemax': count })) chart.setAttribute(name, value);
+    describe(count - 1);
+    return head;
+  }
+
   const tick = (label, at) => placed(el('span', { class: 'week-tick' }, label), at);
 
-  // What the week adds up to: the net, and the first and last weight with an arrow from one to the
+  // What the range adds up to: the net, and the first and last weight with an arrow from one to the
   // other. What each counts shows on hover, tap or focus.
   function weekSummary({ net, weight }) {
     const telling = (style, spoken, detail, ...shown) => el('button', { type: 'button', class: style,
       'aria-label': `${spoken}, ${detail}` }, shown, el('span', { class: 'change-detail' }, detail));
     const nothing = (words) => el('p', { class: 'none' }, words);
     const total = () => {
-      const { way, size, arrow } = direction(net.value);
-      return telling('change', `${way} ${size} ${net.unit}`, net.detail, arrow, amount(size, net.unit));
+      const [number, unit, side] = net.figure.split(' ');
+      return telling('change', `Net calories, ${net.figure}`, net.detail,
+        el('span', {}, amount(number, unit), side && [' ', el('span', { class: 'unit' }, side)]));
     };
     const weights = () => {
       const { unit, from, to, change, detail } = weight;
@@ -868,13 +1025,28 @@ window.Dashboard = (() => {
     if (!line) return card(title, { testid }, el('p', { class: 'none' }, 'No weigh-ins'));
     const { mark, back } = pointLine(line);
     const words = (index) => line.points[index]?.label ?? 'No weigh-in';
-    return weekCard({ title, testid, days },
-      days.map((day, index) => weekColumn(day, mark(index), words(index))), back);
+    return weekCard({ title, testid, days, words }, mark, back);
+  }
+
+  // A bar of `value` from the zero line of a scale whose sign `up` is drawn upward. The sign of the value
+  // says which way it goes, also where the scale ends at zero: what is beyond an end is cut there.
+  function barOf(value, { up, low, high }) {
+    const at = (one) => 100 * (up === 'negative' ? high - one : one - low) / (high - low);
+    const shown = Math.min(Math.max(value, low), high);
+    const down = value !== 0 && (value > 0) === (up === 'negative');
+    const bar = el('span', { class: 'week-bar' });
+    bar.classList.toggle('down', down);
+    bar.classList.toggle('cut', shown !== value);
+    bar.style.height = `${Math.abs(at(shown) - at(0))}%`;
+    bar.style[down ? 'top' : 'bottom'] = `${down ? 100 - at(0) : at(0)}%`;
+    return bar;
   }
 
   // Each day's net from a real zero line, with the goal as a line and its sign upward. Gives the marks
-  // of a day, with words where it has no bar, and the scale behind them.
-  function netChart({ up, low, high, ticks, days }, all) {
+  // of a day, in a short range with words where it has no bar, the scale behind them, and the height of
+  // the goal's name over the chart.
+  function netChart(net, all) {
+    const { up, low, high, ticks, sides, days, goals } = net;
     const at = (value) => 100 * (up === 'negative' ? high - value : value - low) / (high - low);
     const zero = at(0);
     const sized = (node, one, other) => {
@@ -883,26 +1055,47 @@ window.Dashboard = (() => {
     };
     const instead = ({ state }) => (state === 'today' ? el('span', { class: 'week-none' }, 'open')
       : state === 'empty' ? el('span', { class: 'week-none' }, 'no record') : el('span', { class: 'week-dash' }));
-    const scale = ({ value, label, goal }) => {
+    // The words of the scale, in lines of 1.1em, and what each needs over the top of the chart.
+    const needs = ['0px'];
+    const over = (above) => needs.push(`${above} - var(--plot) * ${1 - zero / 100}`);
+    const scale = ({ value, label, side, goal }) => {
       if (!goal) return tick(label, at(value));
-      const node = tick([el('span', {}, 'goal'), el('span', {}, label)], at(value));
-      // Beside its line, or beyond it where the zero is too near.
-      if (Math.abs(at(value) - zero) < 16) node.classList.add(at(value) < zero ? 'below' : 'over');
+      const node = tick(['goal', label, side].filter(Boolean).map((line) => el('span', {}, line)), at(value));
+      node.classList.add(value ? 'goal' : 'goal-zero');  // at zero "goal" stands over the "0"
+      if (!value) {
+        over('1.65em');
+        return node;
+      }
+      // In the middle of its line, or beyond it and the "0" where the zero is too near.
+      const far = `var(--plot) * ${(at(value) - zero) / 100}`;
+      const shift = `clamp(0px, (2.3em - ${far}) * 1000, 2.2em)`;
+      node.style.setProperty('--shift', shift);
+      over(`${far} + ${shift} + 1.65em`);
       return node;
     };
+    // A side without a goal is named beside the zero.
+    const atZero = ticks.some(({ value, goal }) => goal && !value);
+    const word = (way) => {
+      if (!sides[way]) return null;
+      const node = tick(sides[way], zero);
+      node.classList.add(way);
+      if (way === 'up') over(atZero ? '3em' : '1.9em');
+      if (way === 'up' && atZero) node.classList.add('higher');
+      return node;
+    };
+    const back = [...goalStarts(goals, days), ...ticks.map(scale), word('up'), word('down')];
+    const name = `max(${needs.join(', ')})`;
     return {
+      back, name,
       marks: (index) => {
-        const { value, goal, level, cut } = days[index];
+        const { value, goal, level } = days[index];
         const { state } = all[index];
         const marks = [placed(el('span', { class: 'week-zero' }), zero)];
         if (state === 'counted' && value !== null) {
-          const shown = Math.min(Math.max(value, low), high);
-          const bar = sized(el('span', { class: 'week-bar' }), 0, shown);
+          const bar = barOf(value, net);
           bar.style.background = levelColor(level);
-          bar.classList.toggle('down', at(shown) < zero);
-          bar.classList.toggle('cut', cut);
           marks.push(bar);
-        } else if (state !== 'future') marks.push(placed(instead(all[index]), zero));
+        } else if (state !== 'future' && !isLong(all)) marks.push(placed(instead(all[index]), zero));
         if (goal !== null) {
           marks.push(placed(el('span', { class: 'week-goal' }), at(goal)));
           const before = days[index - 1]?.goal ?? goal;
@@ -910,17 +1103,17 @@ window.Dashboard = (() => {
         }
         return marks;
       },
-      back: ticks.map(scale),
     };
   }
 
-  // The week's calories in two views that take the same room, so that nothing moves between them:
+  // The range's calories in two views that take the same room, so that nothing moves between them:
   // each day's net against its target, and what was burned and eaten, with the net above.
   function weekCalories({ calories, days: all }) {
     if (!calories) return null;
-    const { days, net, high } = calories;
+    const { days, net, rows, high } = calories;
     const title = 'Calories';
     const name = el('h3', {}, title);
+    const thin = isLong(days);
     const column = (day, marks) => {
       const long = weekday(day.date, 'long');
       return el('div', { class: columnClass(day), 'data-date': day.date }, marks,
@@ -929,19 +1122,29 @@ window.Dashboard = (() => {
             onclick: () => openDay(day.date) }, dayLetters(day)));
     };
     const none = (words) => words && el('span', { class: 'week-none' }, words);
-    const lay = (view, lead, columns, back) => el('div', { class: 'week-view', 'data-shows': view },
-      el('div', { class: 'week-lead' }, lead), slidingWeek(weekChart(name, columns, back), days));
+    // `line(index)` and `tells` are for a long range, see `selectable`.
+    const lay = (view, lead, columns, back, line, tells, goals) => {
+      const chart = weekChart(name, columns, back);
+      const first = el('div', { class: 'week-lead' }, lead);
+      const says = (index) => ({ words: line(index), parts: days[index].eaten?.parts });
+      return el('div', { class: 'week-view', 'data-shows': view },
+        thin ? selectable(chart, { title, days, lead: first, says, tells }) : first, goalWords(goals), thin ? chart : slidingWeek(chart, days));
+    };
 
     const netView = () => {
-      const { marks, back } = netChart(net, all);
+      const { marks, back, name: over } = netChart(net, all);
       const lead = net.notice ? el('p', { class: 'none' }, net.notice) : el('p', { class: 'week-figure' }, net.headline?.note ?? '\u2014');
-      return lay('net', lead, all.map((day, index) => {
-        const { value, detail } = net.days[index];
-        const shown = [el('span', { class: 'week-net' }, day.state === 'counted' && value !== null && sign(value)),
+      const words = (index) => net.days[index].detail;
+      const view = lay('net', lead, all.map((day, index) => {
+        if (thin) return thinColumn(day, marks(index));
+        const { value, figure, detail } = net.days[index];
+        const shown = [el('span', { class: 'week-net' }, day.state === 'counted' && value !== null && numberOf(figure)),
           el('span', { class: 'week-plot' }, marks(index))];
         return column(day, day.state === 'future' ? shown : describing({ class: 'week-aim',
           'aria-label': `${weekday(day.date, 'long')}, ${detail}` }, shown, el('span', { class: 'description' }, detail)));
-      }), back);
+      }), back, words, undefined, net.goals);
+      view.style.setProperty('--name', over);
+      return view;
     };
 
     const stack = (day, side) => el('div', { class: `week-stack ${side}` }, day[side]?.parts.filter(({ kcal }) => kcal).map(({ type, icon, kcal, detail }) => {
@@ -962,19 +1165,51 @@ window.Dashboard = (() => {
     };
     const has = (side) => days.some((day) => day[side] !== null);
     const key = (side, words) => has(side) && el('li', { class: side }, words);
+    // For a long range what was eaten, the exercise and the net, one under the other on the same days
+    // and each on its own scale. Over each row stands its figure, or that of the chosen day.
+    const rowsView = () => {
+      const upTo = ({ up, low: from, high: to }, value) => 100 * (up === 'negative' ? to - value : value - from) / (to - from);
+      const columns = all.map((day, index) => thinColumn(day, rows.map((row) => {
+        const value = row.values[index];
+        const bar = value ? barOf(value, row) : null;  // today can go beyond the scale, which is that of the finished days
+        if (bar && row.name === 'net') bar.style.background = levelColor(net.days[index].level);
+        return el('span', { class: `week-row ${row.name}` }, bar);
+      })));
+      const figures = rows.map(({ figure }) => el('span', {}, figure));
+      const figureOf = ({ name: row, values }, index) => {
+        const { state, burned } = days[index];
+        const soFar = state === 'today' ? ' so far' : '';
+        if (values[index] === null) return { eaten: `no record${soFar}`, exercise: 'none' }[row] ?? '\u2014';
+        if (row !== 'net') return `${values[index]} kcal${row === 'eaten' ? soFar : ''}`;
+        return `${net.days[index].figure} \u00b7 base burn ${burned.parts.find(({ type }) => type === 'base').kcal}`;
+      };
+      const tells = (index) => rows.forEach((row, at) => {
+        const text = index < 0 ? row.figure ?? '' : figureOf(row, index);
+        figures[at].replaceChildren(...text.split(/ (?=\u00b7)/).flatMap((part) => [el('span', {}, part), ' ']));
+      });
+      const view = lay('breakdown', null, columns, rows.map((row, at) => el('div', { class: 'week-row' },
+        el('p', { class: 'week-caption' }, el('strong', {}, row.title), ' ', figures[at]),
+        row.ticks.map(({ value, label, side }) => [placed(el('span', { class: 'week-grid' }), upTo(row, value)),
+          tick([label, side].filter(Boolean).map((line) => el('span', {}, line)), upTo(row, value))]).flat(),
+        placed(el('span', { class: 'week-zero' }), upTo(row, 0)))), (index) => days[index].line, tells);
+      view.classList.add('rows');
+      // The chart is a slider, which hides what is in it from screen readers.
+      view.prepend(el('p', { class: 'sr-only' }, rows.map(({ title: row, figure }) => [row, figure].filter(Boolean).join(': ')).join('; ')));
+      return view;
+    };
     const breakdown = () => lay('breakdown', el('ul', { class: 'week-legend' }, key('burned', 'Burned'), key('eaten', 'Eaten')),
-      days.map((day) => telling(column(day, [
+      days.map((day, index) => telling(column(day, [
         el('span', { class: 'week-net' }, day.net !== null && [el('span', { class: 'sr-only' },
-          `${weekday(day.date, 'long')}, burned ${day.burned.kcal}, eaten ${day.eaten.kcal}, net `), sign(day.net)]),
+          `${weekday(day.date, 'long')}, burned ${day.burned.kcal}, eaten ${day.eaten.kcal}, ${net.days[index].figure}`), el('span', { 'aria-hidden': 'true' }, numberOf(net.days[index].figure))]),
         el('div', { class: 'week-plot' }, stack(day, 'burned'), stack(day, 'eaten'), el('div', { class: 'week-over' }, none(day.note)))]), day.line)),
       has('net') && el('span', { class: 'week-net-name' }, 'Net'));
 
     // Without a base burn there is no net to choose, and the notice says so.
     if (!net.days) {
       return el('section', { class: 'card week-card', testid: 'dash-week-calories' }, el('div', { class: 'week-switch' }, name),
-        el('p', { class: 'none' }, net.notice), breakdown());
+        el('p', { class: 'none' }, net.notice), thin ? rowsView() : breakdown());
     }
-    const views = [netView(), breakdown()];
+    const views = [netView(), thin ? rowsView() : breakdown()];
     const show = (choice) => {
       head.mark(choice);
       for (const view of views) view.classList.toggle('away', view.dataset.shows !== choice);
@@ -990,13 +1225,12 @@ window.Dashboard = (() => {
 
   // A nutrient on each day, like a bar of Day stood upright: a gray track up to the day's target and the
   // amount filling it, which goes on over the track when it is more.
-  function tracker({ title, name, unit, average, target, high, days }, week) {
+  function tracker({ title, name, unit, average, target, goals, high, days }, week) {
     const sized = (node, value) => { node.style.height = `${100 * Math.min(value / high, 1)}%`; return node; };
     const marks = (index) => {
       const { amount: eaten, goal, level, cut } = days[index];
       const { state } = week[index];
-      if (state === 'future') return null;
-      if (eaten === null) return el('span', { class: 'week-none' }, state === 'today' ? 'open' : 'no record');
+      if (eaten === null) return state === 'future' || isLong(week) ? null : el('span', { class: 'week-none' }, state === 'today' ? 'open' : 'no record');
       const bar = sized(el('span', { class: 'week-bar' }), eaten);
       bar.style.background = levelColor(level);
       bar.classList.toggle('cut', cut);
@@ -1004,9 +1238,9 @@ window.Dashboard = (() => {
         goal !== null && eaten > goal && placed(el('span', { class: 'week-edge' }), 100 * goal / high)];
     };
     return weekCard({
-      title, target: target?.label, testid: `dash-tracker-${name}`, days: week,
+      title, target: target?.label, goals, testid: `dash-tracker-${name}`, days: week, words: (index) => days[index].detail,
       headline: el('p', { class: 'week-figure' }, average === null ? '\u2014' : [amount(average, unit), el('span', { class: 'unit' }, ' a day')]),
-    }, week.map((day, index) => weekColumn(day, marks(index), days[index].detail)));
+    }, marks, goalStarts(goals, week));
   }
 
   function weekTrackers({ trackers: all, days }) {
@@ -1014,7 +1248,7 @@ window.Dashboard = (() => {
       el('div', { class: 'trackers' }, all.map((item) => tracker(item, days))));
   }
 
-  // The types of a week's food or exercise, the largest first, as the server orders them.
+  // The types of a range's food or exercise, the largest first, as the server orders them.
   function typesCard(name, title, { rows, count: all, kcal }) {
     return rows.length > 0 && el('section', { class: `card types ${name}`, testid: `dash-week-${name}` },
       el('div', { class: 'types-head' }, el('h3', {}, title, all && el('span', { class: 'unit' }, ` ${all}\u00d7`)), amount(kcal, 'kcal')),
@@ -1029,7 +1263,7 @@ window.Dashboard = (() => {
       })));
   }
 
-  function drawWeek(week) {
+  function drawRange(week) {
     if (week.empty) return [weekSummary(week), none()];
     const types = [typesCard('food', 'Food', week.food_types), typesCard('exercise', 'Exercise', week.exercise)];
     return [
@@ -1041,43 +1275,7 @@ window.Dashboard = (() => {
     ];
   }
 
-  // ---------- the month and the scans ----------
-
-  function weightTrend({ start, end, weight: { unit, points, change } }) {
-    return card('', { testid: 'dash-weight-trend' }, unitHead('Weight'), !points.length ? el('p', { class: 'none' }, 'No weigh-in') : [
-      change !== null && el('p', { class: 'aside' },
-        `Change from ${shortDate(points[0].date)} to ${shortDate(points.at(-1).date)}: `, amount(change, unit)),
-      lineChart({ points, start, end, unit, label: 'Weight', height: 190 }),
-      el('ul', { class: 'points' }, points.toReversed().map((point) =>
-        el('li', {}, el('span', {}, shortDate(point.date)), amount(point.value, unit)))),
-    ]);
-  }
-
-  function drawMonth(period) {
-    const { averages, days_with_records: counted, per_day: days } = period;
-    if (!counted && !period.weight.points.length) return [weightTrend(period), none()];
-    // The columns are the figures with Net after the calories it is made of.
-    const columns = FIGURES.toSpliced(2, 0, { name: 'net', label: 'Net', unit: 'kcal' });
-    const cell = (day, { key, unit }) => (key ? amount(day[key], unit)
-      : day.energy.net === null ? '-' : signed(day.energy.net));
-    const open = (date) => el('button', { type: 'button', class: 'day-link', onclick: () => go({ tab: 'day', date }) }, dayName(date));
-    return [
-      card('Average', { testid: 'dash-averages' }, averages ? [
-        el('p', { class: 'aside' }, `Per day over ${counted} ${counted === 1 ? 'day' : 'days'} with records`),
-        figures(averages),
-      ] : none()),
-      weightTrend(period),
-      counted > 0 && card('Days', { testid: 'dash-days' }, table('Day',
-        columns.map(({ label, name, unit }) => ({
-          label, style: name === 'carbs' || name === 'fiber' ? 'quarter minor' : unit === 'g' && 'quarter',
-        })),
-        days.toReversed().map((day) => ({
-          head: open(day.date),
-          blank: !day.has_records,
-          cells: columns.map((column) => day.has_records && cell(day, column)),
-        })))),
-    ];
-  }
+  // ---------- the scans ----------
 
   function drawScans({ unit, scans, change }) {
     if (!scans.length) return [unitHead('Scans'), none()];
@@ -1104,7 +1302,7 @@ window.Dashboard = (() => {
     return [
       unitHead('Scans'),
       el('div', { class: 'trio' }, charts),
-      card('', {}, table('Date', SCAN_COLUMNS.map(([, label]) => ({ label })), rows)),
+      card('', {}, table('Date', SCAN_COLUMNS.map(([, label]) => label), rows)),
     ];
   }
 
@@ -1133,20 +1331,22 @@ window.Dashboard = (() => {
     drawings = new Map([...file.querySelectorAll('symbol')].map((symbol) => [symbol.id, symbol]));
   }
 
-  const weekKind = () => (view.week ||= Object.hasOwn(WEEKS, recall(WEEK_KEY)) ? recall(WEEK_KEY) : Object.keys(WEEKS)[0]);
+  const kindOf = (tab) => {
+    const { key, kinds } = RANGES[tab];
+    return view.kinds[tab] ||= Object.hasOwn(kinds, recall(key)) ? recall(key) : Object.keys(kinds)[0];
+  };
 
   // Between the arrows stand two lines: a name and its dates, or dates without a name and the way
-  // back to today. The name and the neighbors of a week come with its answer, `data`. Month has no arrows.
+  // back to today. The name and the neighbors of a range come with its answer, `data`.
   function drawBar(data) {
     const { tab } = view;
     const now = today();
     const date = view.date || now;
-    const kind = tab === 'week' && WEEKS[weekKind()];
+    const kind = RANGES[tab]?.kinds[kindOf(tab)];
     for (const button of page.tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
     page.range.hidden = tab === 'scans';
     for (const [index, button] of page.steps.entries()) {
-      button.hidden = tab === 'month';
-      button.disabled = kind && index === 1 && (data ? data.next === null : !view.date);
+      button.disabled = !!kind && index === 1 && (data ? data.next === null : !view.date);
       button.setAttribute('aria-label', `${index ? 'Next' : 'Previous'} ${kind ? kind.step : 'day'}`);
     }
     let [title, sub, back] = ['', '', false];
@@ -1155,8 +1355,6 @@ window.Dashboard = (() => {
       if (!data) title = view.date ? '' : kind.title;
       else if (data.title) [title, sub] = [data.title, dates];
       else [title, back] = [dates, true];
-    } else if (tab === 'month') {
-      [title, sub] = [`Last ${MONTH} days`, `${shortDate(moved(now, 1 - MONTH))} to ${fullDate(now)}`];
     } else {
       const day = format(parse(date), { ...FULL, weekday: 'short' });
       const near = date === now ? 'Today' : date === moved(now, -1) ? 'Yesterday' : null;
@@ -1172,24 +1370,27 @@ window.Dashboard = (() => {
     page.back.hidden = !shown;
   }
 
-  function markWeeks() {
-    page.weeks.hidden = view.tab !== 'week';
-    for (const button of page.weeks.children) button.setAttribute('aria-pressed', String(button.dataset.kind === weekKind()));
+  function markKinds() {
+    for (const group of page.kinds) {
+      const { tab } = group.dataset;
+      group.hidden = tab !== view.tab;
+      for (const button of group.children) button.setAttribute('aria-pressed', String(button.dataset.kind === kindOf(tab)));
+    }
   }
 
   // Read the view on screen. What it held stays, dimmed, until the answer is here.
   async function refresh() {
     if (!page) return;
     const { tab } = view;
-    const ranged = tab === 'week';
+    const ranged = tab in RANGES;
     const now = today();
     const date = view.date || now;
-    const keyAt = (day) => (ranged ? `${weekKind()} ${day}` : tab === 'day' ? `day ${day}` : tab);
+    const keyAt = (day) => (ranged ? `${kindOf(tab)} ${day}` : tab === 'day' ? `day ${day}` : tab);
     let key = keyAt(date);
     latest += 1;
     const token = latest;
     if (!ranged || barred !== tab) drawBar();  // the name of the range before stays until the answer
-    markWeeks();
+    markKinds();
     barred = tab;
     page.body.setAttribute('aria-busy', 'true');
     if (key !== drawn) Object.assign(weight, { note: '', awaited: '' });
@@ -1198,7 +1399,7 @@ window.Dashboard = (() => {
     let unreadable = false;  // the records themselves, so nothing drawn from them stands any more
     try {
       const [data] = await Promise.all([
-        read({ day: `day/${date}`, week: `range/${weekKind()}/${date}/${now}`, month: `period/${now}/${MONTH}`, scans: 'scans' }[tab]),
+        read(ranged ? `range/${kindOf(tab)}/${date}/${now}` : { day: `day/${date}`, scans: 'scans' }[tab]),
         readDrawings()]);
       if (token !== latest) return;
       if (ranged) {
@@ -1223,8 +1424,8 @@ window.Dashboard = (() => {
       const answer = JSON.stringify([drawings.size, data]);
       if (key !== drawn || answer !== source) {
         resizes.disconnect();
-        unpick = markUnit = null;
-        nodes = { day: drawDay, week: drawWeek, month: drawMonth, scans: drawScans }[tab](data);
+        unpick = picked = markUnit = null;
+        nodes = { day: drawDay, week: drawRange, month: drawRange, scans: drawScans }[tab](data);
         source = answer;
       }
     } catch (error) {
@@ -1267,11 +1468,11 @@ window.Dashboard = (() => {
     refresh();
   }
 
-  const openDay = (date) => go({ tab: 'day', date, from: date });
+  const openDay = (date) => go({ tab: 'day', date, from: { tab: view.tab, date } });
 
-  // The server says which week is beside one. What is pressed before its answer waits for it.
+  // The server says which range is beside one. What is pressed before its answer waits for it.
   function step(way) {
-    if (view.tab === 'day') {
+    if (!(view.tab in RANGES)) {
       go({ date: moved(view.date || today(), way), from: view.from });
     } else if (range) {
       const date = way < 0 ? range.previous : range.next;
@@ -1282,10 +1483,10 @@ window.Dashboard = (() => {
     }
   }
 
-  // A choice always shows its week with today, also from an earlier one and when it is the choice already.
-  function chooseWeek(kind) {
-    view.week = kind;
-    remember(WEEK_KEY, kind);
+  // A choice always shows its range with today, also from an earlier one and when it is the choice already.
+  function chooseKind(kind) {
+    view.kinds[view.tab] = kind;
+    remember(RANGES[view.tab].key, kind);
     go({ date: null });
   }
 
@@ -1293,9 +1494,14 @@ window.Dashboard = (() => {
   const letGo = ({ target }) => {
     if (!target.closest('[data-slice]')) unpick?.();
     if (!told?.contains(target)) tell(null, false);
+    if (!picked?.holds(target)) picked?.drop();
   };
 
-  const escape = ({ key }) => { if (key === 'Escape') tell(null, false); };
+  const escape = ({ key }) => {
+    if (key !== 'Escape') return;
+    tell(null, false);
+    picked?.drop();
+  };
 
   const comeBack = () => { if (document.visibilityState === 'visible') refresh(); };
 
@@ -1307,7 +1513,7 @@ window.Dashboard = (() => {
     });
     const tabs = TABS.map(([tab, label]) => el('button', {
       type: 'button', 'data-tab': tab, testid: `dash-tab-${tab}`,
-      onclick: () => go({ tab, date: tab === 'week' ? view.from : null }),
+      onclick: () => go({ tab, date: tab === view.from?.tab ? view.from.date : null }),
     }, label));
     const arrow = (sign, testid, way) => el('button', {
       type: 'button', class: 'icon-button step', testid, onclick: () => step(way),
@@ -1318,17 +1524,18 @@ window.Dashboard = (() => {
     const back = el('button', { type: 'button', class: 'range-back', testid: 'dash-today', hidden: true, onclick: () => go({ date: null }) }, 'Today');
     const dates = el('div', { class: 'range' }, steps[0], el('div', { class: 'range-text' },
       el('p', { testid: 'dash-date', 'aria-live': 'polite' }, title, ' ', sub), back), steps[1]);
-    const weeks = el('div', { class: 'tabs range-kinds', role: 'group', 'aria-label': 'Days of the week', hidden: true },
-      Object.entries(WEEKS).map(([kind, { label }]) => el('button', {
-        type: 'button', 'data-kind': kind, testid: `dash-kind-${kind}`, onclick: () => chooseWeek(kind) }, label)));
+    const kinds = Object.entries(RANGES).map(([tab, { label, kinds: all }]) => el('div', {
+      class: 'tabs range-kinds', role: 'group', 'aria-label': label, 'data-tab': tab, hidden: true,
+    }, Object.entries(all).map(([kind, { label: words }]) => el('button', {
+      type: 'button', 'data-kind': kind, testid: `dash-kind-${kind}`, onclick: () => chooseKind(kind) }, words))));
     const failure = el('p', {});
     const notice = el('div', { class: 'notice', role: 'alert', hidden: true }, failure,
       el('button', { type: 'button', class: 'button', onclick: refresh }, 'Try again'));
     const content = el('div', { class: 'dash-content' });
     const body = el('div', { class: 'dash-body' }, notice, content);
-    page = { container, name, tabs, steps, range: dates, title, sub, back, weeks, failure, notice, content, body };
+    page = { container, name, tabs, steps, range: dates, title, sub, back, kinds, failure, notice, content, body };
     container.replaceChildren(
-      el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), dates, weeks), body);
+      el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), dates, kinds), body);
     body.addEventListener('scroll', keepInView);
     document.addEventListener('visibilitychange', comeBack);
     document.addEventListener('pointerdown', letGo);
@@ -1350,7 +1557,7 @@ window.Dashboard = (() => {
     drawn = barred = '';
     range = null;
     ahead = 0;
-    unpick = markUnit = null;
+    unpick = picked = markUnit = null;
   }
 
   return { show, hide };

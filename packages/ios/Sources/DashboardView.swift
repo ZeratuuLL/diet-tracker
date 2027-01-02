@@ -1,5 +1,5 @@
-// The dashboard: its four views, of which Week is in WeekView.swift. Order and size follow what matters most: on a day the
-// calories, the weight and the targets, over a period calories, protein and fat, then carbs and fiber.
+// The dashboard: its four views, of which Week and Month are in WeekView.swift. Order and size follow what matters most: on a
+// day the calories, the weight and the targets.
 import SwiftUI
 
 struct DashboardScreen: View {
@@ -28,7 +28,6 @@ struct DashboardScreen: View {
                         switch model.answer {
                         case .day(let day): DayPage(day: day, selected: $selected)
                         case .week(let week): WeekPage(week: week, selected: $selected, open: model.open)
-                        case .period(let period): PeriodPage(period: period)
                         case .scans(let scans): ScansPage(records: scans)
                         case nil: if model.problem == nil { ProgressView().padding(.top, 80) }
                         }
@@ -38,7 +37,7 @@ struct DashboardScreen: View {
                     .frame(maxWidth: .infinity)
                     .id("top")
                 }
-                .id(model.request)  // each view, and each period in it, opens at its top
+                .id(model.request)  // each view, and each day and range in it, opens at its top
                 // The system's own way to the top does nothing after the page was scrolled to the head of a card.
                 .onChange(of: app.pressesForTop) { withAnimation { page.scrollTo("top", anchor: .top) } }
                 .environment(model).environment(\.page, page)
@@ -116,13 +115,12 @@ struct DashboardScreen: View {
                 Spacer()
                 step("Next day", "chevron.right") { model.move(1) }
             }
-        case .week: week
-        case .month: Heading(title: "Last 30 days", detail: "\(model.today.adding(-29).text()) – \(model.today.text())")
+        case .week, .month: week
         case .scans: EmptyView()  // its name comes with the switch of the weight unit
         }
     }
 
-    /// Between the arrows the server's name for the range over its dates, or its dates over the way back.
+    /// Of Week and Month. Between the arrows the server's name for the range over its dates, or its dates over the way back.
     private var week: some View {
         let week = model.weekShown, kind = model.weekKind
         let dates = unbroken(model.weekDates, at: "–")
@@ -138,7 +136,8 @@ struct DashboardScreen: View {
                 Spacer()
                 step("Next \(kind.step)", "chevron.right") { model.move(weeks: 1) }.disabled(model.isCurrentWeek)
             }
-            SmallSwitch(name: "Days of the week", options: WeekKind.allCases.map { ($0, $0.name) }, chosen: kind) { model.choose($0) }
+            SmallSwitch(name: "Days of the \(kind.isMonth ? "month" : "week")",
+                        options: (kind.isMonth ? WeekKind.months : WeekKind.weeks).map { ($0, $0.name) }, chosen: kind) { model.choose($0) }
         }
     }
 
@@ -186,7 +185,7 @@ private struct SmallSwitch<Value: Hashable>: View {
     }
 }
 
-/// The dates of another day or week over the way back to the one with today.
+/// The dates of another day or range over the way back to the one with today.
 private struct WayBack: View {
     let dates: String
     let back: () -> Void
@@ -252,52 +251,6 @@ private struct DayPage: View {
                 if let date = Date(server: summary.confirmedAt) {
                     Text("Confirmed \(date.formatted(date: .abbreviated, time: .shortened))").font(.footnote).foregroundStyle(.secondary)
                 }
-            }
-        }
-    }
-}
-
-/// Its lists run newest first; the chart runs left to right in time.
-private struct PeriodPage: View {
-    let period: PeriodRecords
-
-    var body: some View {
-        if period.isEmpty {
-            weight  // for its switch
-            NoRecords()
-        } else {
-            if let averages = period.averages {
-                Text("Average per day over \(period.daysWithRecords) \(period.daysWithRecords == 1 ? "day" : "days") with records")
-                    .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                Calories(caption: "Calories eaten", eaten: figure(averages.kcalEaten),
-                         exercise: figure(averages.kcalBurned, "kcal"))
-                Nutrients(protein: averages.proteinG, fat: averages.fatG, carbs: averages.carbsG, fiber: averages.fiberG)
-            } else { NoFoodOrExercise() }
-            weight
-            if period.averages != nil {
-                Card(title: "Each day", detail: "Calories in kcal, the rest in g") {
-                    Rows(items: period.perDay.reversed().map(Item.init)) { DayRow(entry: $0.entry) }
-                }
-            }
-        }
-    }
-
-    private struct Item: Identifiable {
-        let entry: PeriodRecords.Entry
-        var id: Day { entry.date }
-    }
-
-    private var weight: some View {
-        let trend = period.weight, unit = trend.unit ?? ""
-        return Card {
-            UnitHead { Text("Weight").font(.headline).accessibilityAddTraits(.isHeader) }
-            if let change = trend.change { Text("Change \(figure(change, unit))").font(.footnote).foregroundStyle(.secondary) }
-            if trend.points.isEmpty { Text("No weigh-in").font(.subheadline).foregroundStyle(.secondary) } else {
-                LineChart(points: trend.points, unit: unit)
-                VStack(spacing: 6) {
-                    ForEach(trend.points.reversed(), id: \.date) { Row(name: $0.date.text(), value: figure($0.value, unit)) }
-                }
-                .font(.subheadline)
             }
         }
     }
@@ -370,20 +323,6 @@ struct Card<Content: View>: View {
     }
 }
 
-private struct Rows<Item: Identifiable, Content: View>: View {
-    let items: [Item]
-    @ViewBuilder let content: (Item) -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(items) { item in
-                if item.id != items.first?.id { Divider() }
-                content(item)
-            }
-        }
-    }
-}
-
 private struct Row: View {
     let name: String
     let value: String
@@ -396,69 +335,6 @@ private struct Row: View {
             Text(value).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A figure with its name above it.
-private struct Tile: View {
-    let name: String
-    let value: String
-    let font: Font
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.subheadline).foregroundStyle(.secondary)
-            Text(value).font(font).lineLimit(1).minimumScaleFactor(0.5)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct Calories: View {
-    let caption: String
-    let eaten: String
-    let exercise: String
-    @ScaledMetric(relativeTo: .largeTitle) private var size = 52
-
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(caption).font(.subheadline).foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(eaten).font(.system(size: size, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5)
-                    Text("kcal").font(.title3.weight(.medium)).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Divider()
-            Tile(name: "Exercise", value: exercise, font: .system(.title2, design: .rounded).weight(.semibold))
-        }
-    }
-}
-
-private struct Nutrients: View {
-    let protein, fat, carbs, fiber: Double
-
-    var body: some View {
-        HStack(spacing: 14) {
-            large("Protein", protein)
-            large("Fat", fat)
-        }
-        Card {
-            HStack(spacing: 12) {
-                small("Carbs", carbs)
-                small("Fiber", fiber)
-            }
-        }
-    }
-
-    private func large(_ name: String, _ value: Double) -> some View {
-        Card { Tile(name: name, value: figure(value, "g"), font: .system(.title, design: .rounded).weight(.bold)) }
-    }
-
-    private func small(_ name: String, _ value: Double) -> some View {
-        Tile(name: name, value: figure(value, "g"), font: .system(.body, design: .rounded).weight(.medium))
     }
 }
 
@@ -776,12 +652,9 @@ private struct EnergyCard: View {
     private var title: some View { Text("Eaten and burned").font(.headline).accessibilityAddTraits(.isHeader) }
 
     @ViewBuilder private var net: some View {
-        if let net = day.flow?.net?.kcal {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(signed(net)).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
-                Text("kcal net").font(.system(size: unit)).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .ignore).accessibilityLabel("Net \(signed(net, "kcal"))")
+        if let net = day.flow?.net, let words = net.figure {
+            quiet(net: words, unit: .system(size: unit)).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
+                .accessibilityLabel(net.spoken)
         }
     }
 
@@ -815,8 +688,8 @@ private struct FlowChart: View {
     var body: some View {
         HighEnough(above: FlowLayout.above * scale + FlowLayout.below) {
             GeometryReader { box in
-                // Without the figure where the same one over the chart is near.
-                let word = [flow.net?.title, FlowLayout.isWide(box.size.width) ? flow.net.map { signed($0.kcal) } : nil].compactMap { $0 }.joined(separator: " ")
+                // Only its name where the figure over the chart is near.
+                let word = (FlowLayout.isWide(box.size.width) ? flow.net?.figure : flow.net?.title) ?? ""
                 let layout = FlowLayout(flow, width: box.size.width, word: width(of: word), scale: scale)
                 ScrollViewReader { chart in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1217,54 +1090,6 @@ private struct Bubble: View {
     }
 }
 
-private struct DayRow: View {
-    let entry: PeriodRecords.Entry
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    var body: some View {
-        if entry.hasRecords {
-            let totals = entry.totals
-            VStack(alignment: .leading, spacing: 6) {
-                Text(entry.date.text()).font(.subheadline.weight(.semibold))
-                let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
-                row {
-                    cell("Eaten", figure(totals.kcalEaten))
-                    cell("Exercise", figure(entry.energy.exercise))
-                    cell("Net", entry.energy.net.map { signed($0) })
-                    cell("Protein", figure(totals.proteinG))
-                    cell("Fat", figure(totals.fatG))
-                }
-                Text("Carbs \(figure(totals.carbsG)) · Fiber \(figure(totals.fiberG))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            HStack {
-                Text(entry.date.text())
-                Spacer()
-                Text("–").accessibilityLabel("No food or exercise records")  // the day may still have a weight
-            }
-            .font(.subheadline).foregroundStyle(.secondary)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    /// A value above its name, or at the end of the name's line when the text is very large.
-    private func cell(_ name: String, _ value: String?) -> some View {
-        let value = Text(value ?? "–").font(.system(.callout, design: .rounded).weight(.semibold)).accessibilityLabel(value ?? "No")
-        let name = Text(name).font(.caption2).foregroundStyle(.secondary)
-        return Group {
-            if textSize.isAccessibilitySize {
-                HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); value }
-            } else {
-                VStack(alignment: .leading, spacing: 0) { value; name }
-            }
-        }
-        .lineLimit(1).minimumScaleFactor(0.6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 /// A small line over time, between the lowest and highest value. Its first and last points are named;
 /// every value also stands as text beside it.
 private struct LineChart: View {
@@ -1311,16 +1136,17 @@ func quiet(_ figure: String, unit: Font? = nil) -> Text {
     return Text("\(parts[0])\u{a0}\(name)\(parts.count > 2 ? " \(parts[2])" : "")")
 }
 
+/// A net in the server's words with all but its number small and gray: "665 kcal deficit". A line can end only before its side.
+func quiet(net: String, unit: Font) -> Text {
+    let parts = net.split(separator: " ", maxSplits: 1)
+    let words = parts.dropFirst().joined()
+    return Text("\(parts[0])\u{a0}\(Text(words).font(unit).fontWeight(.regular).foregroundStyle(.secondary))")
+}
+
 struct NoRecords: View {
     var body: some View {
         ContentUnavailableView("No records", systemImage: "fork.knife", description: Text("What you log in a chat appears here."))
             .padding(.top, 60)
-    }
-}
-
-private struct NoFoodOrExercise: View {
-    var body: some View {
-        Card { Text("No food or exercise records").foregroundStyle(.secondary) }
     }
 }
 

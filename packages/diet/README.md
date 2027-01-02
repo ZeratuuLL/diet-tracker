@@ -262,7 +262,7 @@ point.
 | `log_food`, `log_exercise`, `log_weight`, `log_scan` | Save records: up to 20 foods at once, one of the others |
 | `update_record`, `delete_record` | Change or delete a record of any kind by its ID |
 | `get_day`, `get_period`, `get_scans` | The same answers as the dashboard API below; a day without `flow`, `weight_change` and `split` but with `target_starts`, and none with `kcal_net`, `profile_name` or what is only for drawing. On a day without a food record the chat gets no zeros for what was eaten: its amounts in `totals` and `targets`, and `calories`, are null, as are those of such a day in `per_day`, and the sums when no day has one. A `summary` has no `totals` for the chat: the day's own are current |
-| `get_range` | A range as the dashboard API below gives it: a week or the last 7 days; the current one, an earlier one or that of a date; without what is only for drawing, such as a `level` or a scale |
+| `get_range` | A range as the dashboard API below gives it: a week, the past 7 days, a month or the past month; the current one, an earlier one or that of a date; without what is only for drawing, such as a `level` or a scale, and for a month without the types of each day |
 | `get_records` | How many foods or exercises of one type, or of all and of each, in up to 366 days, their sums, null when there is no such food, and the entries when they are at most 100 |
 | `set_targets` | Set targets with their rules from today or another day on, or with null none from then on; `saved` says in words what holds. With `eat_kcal` it takes calories to eat and says in `converted` which net target they became |
 | `delete_targets` | Remove the entries of targets that start on a day |
@@ -351,6 +351,7 @@ Each `food` and `exercise` is the record as saved, with the words to show, which
 `detail` is `""` when nothing was stated. A note beside measurements is shown only for `other`; the
 chat has it. A step of `flow` has `title`, `icon` and `detail` too. The detail of `base` is the base
 burn and its start day, with the year when it is another than the day's, and that of `net` is `""`.
+Only `net` has a `figure`, "665 kcal deficit"; that of every other step is null.
 An exercise's `name`, `distance` and `distance_unit`, and a step's `name` and `type`, are only for
 iPhone builds from before `title`.
 
@@ -397,35 +398,39 @@ null `change`; `change` needs two points.
 | `kind` | The range that holds the day | `title` |
 | --- | --- | --- |
 | `week` | Monday to Sunday | "This week", "Last week" |
-| `last7` | the 7 days that end today, the 7 before them, and so on | "Last 7 days" |
+| `last7` | the 7 days that end today, the 7 before them, and so on | "Past 7 days" |
+| `month` | the 1st to the last day of the month | "This month", "Last month" |
+| `past-month` | 28 to 31 days that end on today's day number, or on the last day of a shorter month, and start the day after the range before ends. On Jan 15: Dec 16 to Jan 15, Nov 16 to Dec 15 | "Past month" |
 
-The answer has the same fields and the same arithmetic for every kind. For `last7` a day after today is 400.
+The answer has the same fields and the same arithmetic for every kind. For `last7` and `past-month` a day after today is
+400. Only the two month kinds have a day's `label` and the `rows` of `calories`, which are null for the others.
 
 ```json
 {"profile_name": "Test user", "weight_unit": "kg", "kind": "week", "length": 7, "start": "2026-12-21", "end": "2026-12-27", "today": "2026-12-31", "title": "Last week",
  "previous": "2026-12-20", "next": "2026-12-28", "empty": false, "counted": 6,
  "partial": "6 of 7 days counted: 1 without a food record.",
- "days": [{"date": "2026-12-21", "state": "counted"}],
- "net": {"value": -1283, "unit": "kcal", "days": 6, "detail": "6 of 7 days"},
+ "days": [{"date": "2026-12-21", "state": "counted", "label": null}],
+ "net": {"value": -1283, "unit": "kcal", "figure": "1283 kcal deficit", "days": 6, "detail": "6 of 7 days"},
  "weight": {"unit": "kg", "from": {"value": 82.8, "date": "2026-12-20"}, "to": {"value": 82.1, "date": "2026-12-27"},
             "change": -0.7, "way": "down", "detail": "Dec 20 to Dec 27"},
  "weight_line": {"unit": "kg", "low": 81.5, "high": 82.5,
                  "ticks": [{"value": 81.5, "label": "81.5"}, {"value": 82, "label": "82.0"}, {"value": 82.5, "label": "82.5"}],
                  "points": [null, null, {"value": 82.4, "label": "82.4 kg"}]},
- "calories": {"average": 1687, "high": 2113,
+ "calories": {"average": 1687, "high": 2113, "rows": null,
               "net": {"up": "negative", "low": -700, "high": 200,
-                      "ticks": [{"value": 0, "label": "0"}, {"value": -400, "label": "−400", "goal": true}],
-                      "headline": {"met": 2, "days": 6, "note": "2 of 6 days met"}, "notice": null,
-                      "days": [{"value": -665, "goal": -400, "rule": "le", "met": true, "level": 1, "cut": false,
-                                "detail": "Net −665 kcal · goal −400"}]},
+                      "ticks": [{"value": 0, "label": "0"}, {"value": -400, "label": "400", "side": "deficit", "goal": true}],
+                      "sides": {"up": null, "down": "surplus"},
+                      "headline": {"met": 2, "days": 6, "note": "2 of 6 days met"}, "notice": null, "goals": null,
+                      "days": [{"value": -665, "figure": "665 kcal deficit", "goal": -400, "rule": "le", "met": true, "level": 1, "cut": false,
+                                "detail": "665 kcal deficit · goal 400 deficit"}]},
               "days": [{"date": "2026-12-23", "state": "counted", "net": 179, "note": null,
                         "burned": {"kcal": 1740, "parts": [{"type": "base", "title": "Base burn", "icon": "base",
                                                             "kcal": 1740, "detail": "Base burn, 1740 kcal"}]},
                         "eaten": {"kcal": 1919, "parts": [{"type": "lunch", "title": "Lunch", "icon": "lunch",
                                                            "kcal": 704, "detail": "Lunch, 704 kcal"}]},
-                        "line": "Eaten 1919 · Burned 1740 · Net +179 kcal"}]},
+                        "line": "Eaten 1919 · Burned 1740 · 179 kcal surplus"}]},
  "trackers": [{"name": "protein_g", "title": "Protein", "unit": "g", "average": 100.9, "high": 130,
-               "target": {"value": 130, "rule": "ge", "label": "≥ 130 g"},
+               "target": {"value": 130, "rule": "ge", "label": "≥ 130 g"}, "goals": null,
                "days": [{"amount": 95.8, "goal": 130, "rule": "ge", "pct": 74, "met": false, "level": 0.7369, "cut": false,
                          "detail": "95.8 g · 74% of 130 g"},
                         {"amount": null, "goal": 130, "rule": "ge", "pct": null, "met": null, "level": null, "cut": false,
@@ -442,7 +447,14 @@ The answer has the same fields and the same arithmetic for every kind. For `last
   first. A day's `state` is `counted`; `empty`, before today and without a food record; `today`; or `future`. Sums,
   averages and shares of food are over the counted days, and the totals of `exercise` over every day before today.
   Today has its amounts so far, and a future day only the goals of today: one that starts later is not used before its day.
-- `net.value` is null when `net.days` is 0; `detail` is then the words to show in its place: "No base burn on the counted
+- A day's `label` is what stands under its column, on the 1st, 8th, 15th, 22nd and 29th day of a `month` ("1", "8") and
+  of a `past-month`; there with the month on the first of them and on the first in the next month ("Dec 16", "23", "30",
+  "Jan 6", "13"). It is null on the other days and for the weeks.
+- A net and a net goal are written as a size and the name of its side: `deficit` when less was eaten than burned, `surplus`
+  when more. The numbers keep their sign. `views.py` writes every such text whole, so a client never joins a number and a side; where
+  it shows the number alone, that is the part of a `figure` before its first space. A net of exactly 0 is "0 kcal", and a goal of 0 "no
+  surplus" for at most and "no deficit" for at least. A rule goes with the size: at most −400 is "at least 400 deficit".
+- `net.value` and its `figure` are null when `net.days` is 0; `detail` is then the words to show in its place: "No base burn on the counted
   days", "No finished day yet" or, for an `empty` range, "—".
 - `weight` goes from the last weigh-in before the range, or else the first in it, to the last. `way` is `down`, `up` or `level`. With a
   single weigh-in and none before it, `from`, `change` and `way` are null and `detail` is "Dec 27, first weigh-in". Without any, `to`
@@ -452,15 +464,38 @@ The answer has the same fields and the same arithmetic for every kind. For `last
   without a food record. Their `parts` are in the order of the types and add up to `kcal`, and `high` is the largest
   `burned` or `eaten`. `note` is "no record" on an `empty` day, to stand in the place of its `eaten`, and else null.
   `line` is the figures of a day in words: also "No record", "No record · Burned 1740 kcal", with exercise that day "No
-  food record · Burned 2040 kcal", "Eaten 450 kcal" and, for today, "Eaten 1673 · Burned 2129 · Net −456 kcal so far". It is
-  null for a future day.
+  food record · Burned 2040 kcal", "Eaten 450 kcal" and, for today, "Eaten 1673 · Burned 2129 · 456 kcal deficit so far". An exact 0 is "Net 0 kcal" there. It is
+  null for a future day. For the month kinds it has the words of the `rows` and the base burn: "Eaten 1448 · Exercise 373 ·
+  Base burn 1740 · 665 kcal deficit", "No food record · Exercise 300 kcal".
+- The `rows` of a month are what was eaten, the exercise and the net, each with a bar for every day:
+
+  ```json
+  [{"name": "eaten", "title": "Eaten", "figure": "1658 kcal a day", "up": "positive", "low": 0, "high": 2000,
+    "ticks": [{"value": 2000, "label": "2000"}], "values": [1681, 1703, 1786]},
+   {"name": "exercise", "title": "Exercise", "figure": "5873 kcal", "up": "positive", "low": 0, "high": 500,
+    "ticks": [{"value": 500, "label": "500"}], "values": [387, 219, null]},
+   {"name": "net", "title": "Net", "figure": "8127 kcal deficit", "up": "negative", "low": -900, "high": 200,
+    "ticks": [{"value": 0, "label": "0"}, {"value": -900, "label": "900", "side": "deficit"}], "values": [-446, -256, 46]}]
+  ```
+
+  `figure` is over the finished days, "No exercise" when there is none, and null without a counted day. The row of the net
+  has the `up`, `low` and `high` of `calories.net`, whose `days` have the `level` and the `cut` of its bars. Today's net is in
+  it, and can lie beyond that scale, which is the finished days'. A row without a value has no `ticks`.
 - `calories.net` is for a chart of each day's net against its goal. `up` is the direction to draw upward, `negative` or
   `positive`: the sign of the goal that held last up to today, at 0 that of its rule, and `positive` without a goal. `low` and
-  `high` are the ends of the scale, `ticks` the lines to label, the `goal` marked. A day with `cut` lies beyond them and keeps
+  `high` are the ends of the scale, `ticks` the lines to label, the `goal` marked and with its `side`. `sides` has the words
+  that stand alone above (`up`) and below (`down`) the line of 0: null for the side that the goal's label names, and for one that the
+  scale does not reach. A day with `cut` lies beyond them and keeps
   its real `value`. `met` and `level` are null for a day that is not compared: today, one to come, and one without a net or a
   goal. `headline` counts the compared days and is null without one. `notice` is the words for a range without a goal. When no day has a base
-  burn, it says that instead, `days` is null, and there is no scale.
-- The `detail` of a day's net is "Net −665 kcal · goal −400", without a goal "Net −461 kcal", today "Net −456 kcal so far", and else
+  burn, it says that instead, `days` and `sides` are null, and there is no scale.
+- `goals`, in `calories.net` and in each tracker, is for a range in which the goal changes: `caption` says which held when, "Goal:
+  400 deficit to Dec 27 · 390 deficit from Dec 28", and `starts` has the places in `days` of the days on which another one begins. It is null when
+  the same goal, or none, holds on all days, and when there is no chart of the net. From four goals on the caption gives the first day of each, "Dec 1
+  400 deficit · Dec 5 390 deficit". Days without a goal are "none". The rule of a net goal is named when it is not the usual one for the value, and when
+  the range has the same value with another rule.
+- The `figure` of a day's net is "665 kcal deficit", today "456 kcal deficit so far", and null without a net. Its `detail` is "665 kcal
+  deficit · goal 400 deficit", without a goal and today the `figure`, and else
   "no base burn, so no net" or the words of a tracker's day without food. It is null for one to come.
 - `trackers` has `protein_g`, `fat_g`, `carbs_g` and `fiber_g`, or nothing when no day up to today has food. An
   `amount` is null on a day without a food record, and 0 when the foods add up to 0. A `goal` with its `rule` is the target in force that

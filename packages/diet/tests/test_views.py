@@ -76,13 +76,13 @@ class Example(Views):
                          **{stamp: saved["weight"][0][stamp] for stamp in ("created_at", "updated_at")}}],
             "flow": {"low": -410, "high": 60, "steps": [
                 {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 30 min",
-                 "name": "treadmill", "type": "running", "kcal": -410, "from": 0, "to": -410},
+                 "name": "treadmill", "type": "running", "figure": None, "kcal": -410, "from": 0, "to": -410},
                 {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "two boiled eggs",
-                 "name": "two boiled eggs", "type": None, "kcal": 155, "from": -410, "to": -255},
+                 "name": "two boiled eggs", "type": None, "figure": None, "kcal": 155, "from": -410, "to": -255},
                 {"kind": "food", "id": "f2", "title": "Breakfast", "icon": "breakfast", "detail": "a banana",
-                 "name": "a banana", "type": None, "kcal": 105, "from": -255, "to": -150},
+                 "name": "a banana", "type": None, "figure": None, "kcal": 105, "from": -255, "to": -150},
                 {"kind": "food", "id": "f3", "title": "Snack", "icon": "snack", "detail": "a protein bar",
-                 "name": "a protein bar", "type": None, "kcal": 210, "from": -150, "to": 60}]},
+                 "name": "a protein bar", "type": None, "figure": None, "kcal": 210, "from": -150, "to": 60}]},
             "weight_change": {"value": -0.5, "since": "2026-03-09"}})
         self.assertEqual([r["name"] for r in saved["food"][:3]], ["two boiled eggs", "a banana", "a protein bar"])
 
@@ -411,9 +411,9 @@ class Words(Views):
         self.records.set_resting("2026-03-10", 1730)
         steps = self.get("day/2026-03-10")["flow"]["steps"]
         self.assertEqual(steps[0], {"kind": "base", "id": None, "title": "Base burn", "icon": "base", "detail": "1730 a day since Mar 10",
-                                    "name": None, "type": None, "kcal": -1730, "from": 0, "to": -1730})
+                                    "name": None, "type": None, "figure": None, "kcal": -1730, "from": 0, "to": -1730})
         self.assertEqual(steps[-1], {"kind": "net", "id": None, "title": "Net", "icon": None, "detail": "",
-                                     "name": None, "type": None, "kcal": -1670, "from": 0, "to": -1670})
+                                     "name": None, "type": None, "figure": "1670 kcal deficit", "kcal": -1670, "from": 0, "to": -1670})
 
         for start, words in (("2026-01-02", "1730 a day since Jan 2"), ("2025-12-28", "1730 a day since Dec 28, 2025")):
             self.records.delete_resting(self.records.read()["profile"]["resting"][0]["date"])

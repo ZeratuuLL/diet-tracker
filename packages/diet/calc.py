@@ -202,6 +202,15 @@ def date_range(days: list[dict], before: dict | None, food: dict[str, list[dict]
                        "change": change(first["value"], weights[-1]["value"]) if weights and first else None}}
 
 
+def amount_scale(values: list[int | None], step: int) -> dict:
+    """The scale of bars that stand on 0: up to the whole ``step`` that holds the largest, which is its one tick."""
+    given = [value for value in values if value is not None]
+    if not given:
+        return {"low": 0, "high": 100, "ticks": []}
+    high = max(-(-max(given) // step) * step, step)
+    return {"low": 0, "high": high, "ticks": [high]}
+
+
 def net_scale(nets: list[int], goals: list[int]) -> dict:
     """The scale of bars of ``nets`` up and down from 0 that holds the ``goals`` too, between whole hundreds. So that one
     far day does not press the others flat, none counts beyond 1000, three times the typical net, which is the lower

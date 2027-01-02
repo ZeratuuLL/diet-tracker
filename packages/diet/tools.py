@@ -169,8 +169,9 @@ DEFINITIONS: list[dict] = [
           "Without a food record every amount eaten is null: it is not known.",
           _DAY, read_only=True),
     _tool("get_range", "Range of days",
-          "One range of days as the Week view shows it. kind week: a calendar week, Monday to Sunday. last7: the 7 days "
-          "that end today, or an earlier block of 7 before them. The answer has its start and end, the net summed over "
+          "One range of days as the Week and Month views show it. kind week: a calendar week, Monday to Sunday. last7: the 7 "
+          "days that end today, or an earlier block of 7 before them. month: a calendar month. past-month: the month that ends "
+          "today, from the day after the same day number of the month before, or an earlier one. The answer has its start and end, the net summed over "
           "the finished days that have one, the weight and its change, the calories eaten, protein, fat, carbs and fiber, the "
           "calories of each type of food with its share, and each type of exercise with how many, its amounts and its "
           "calories. In calories and in each tracker, average is per counted day and days has each day's own figures with "
@@ -180,15 +181,15 @@ DEFINITIONS: list[dict] = [
           {"kind": {"type": "string", "enum": list(dates.RANGES), "description": "Which kind of range."},
            "date": {"type": "string", "description": "Any day of the range, YYYY-MM-DD. Not together with ago."},
            "ago": {"type": "integer", "minimum": 0,
-                   "description": "0 for the current range, 1 for the one before it: last week with week. With neither, "
-                                  "the current range."}}, ("kind",), read_only=True),
+                   "description": "0 for the current range, 1 for the one before it: last week with week, last month with "
+                                  "month. With neither, the current range."}}, ("kind",), read_only=True),
     _tool("get_period", "Period totals",
           f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
           "sums, the averages per day that has a food or exercise record (kcal_burned is exercise alone), the average "
           "net over the days that have one, and the weight on each day with its change from the first to the last. "
           "What was eaten is null, not known, on a day without a food record. "
-          "These are literally that many days up to a last day. A calendar week and the last 7 days are get_range, which "
-          "also knows which days count.",
+          "These are literally that many days up to a last day. A calendar week or month, the past 7 days, also called the last 7 days, and the past month "
+          "are get_range, which also knows which days count.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
                     "description": "How many days, counting the last one: 30 for the last 30 days."},
            "end_date": {"type": "string", "description": "The last day as a calendar date, YYYY-MM-DD. Not together "

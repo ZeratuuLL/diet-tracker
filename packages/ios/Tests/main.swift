@@ -401,19 +401,19 @@ check(measured.targets.map(\.level) == [0.9, 0.5, nil], "how good each is, for i
 check(measured.otherNutrients == ["Carbs 50.1 g", "Fiber 8.1 g"], "what has a target is not listed again")
 check(eaten.targets.isEmpty && eaten.budget == nil && eaten.otherNutrients == ["Protein 33.9 g", "Fat 18 g", "Carbs 50.1 g", "Fiber 8.1 g"], "a day without targets")
 
-check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "a net has its sign")
+check([-826, 120, 0].map { signed($0, "kcal") } == ["\u{2212}826 kcal", "+120 kcal", "0 kcal"] && signed(-826) == "\u{2212}826", "the sign of a step")
 
 let usual = """
 {"low": -1730, "high": 0, "steps": [{"kind": "base", "id": null, "title": "Base burn", "icon": "base", "detail": "1730 a day since Mar 7", "name": null, "type": null, "kcal": -1730, "from": 0, "to": -1730},
  {"kind": "food", "id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "two boiled eggs", "name": "two boiled eggs", "type": null, "kcal": 1306, "from": -1730, "to": -424},
  {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km", "name": "treadmill", "type": "running", "kcal": -399, "from": -424, "to": -823},
- {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "name": null, "type": null, "kcal": -823, "from": 0, "to": -823}]}
+ {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "name": null, "type": null, "figure": "823 kcal deficit", "kcal": -823, "from": 0, "to": -823}]}
 """
 let stepped = try AgentAPI.decoder.decode(DayRecords.self, from: Data(dayBody.replacingOccurrences(of: "\"targets\": [", with: "\"flow\": \(usual), \"targets\": [").utf8))
 let steps = stepped.flow!.steps
 check(eaten.flow == nil && stepped.flow?.net?.kcal == -823 && stepped.flow?.columns.count == 3, "a day step by step, or none from a server that does not send it")
 check(steps.map(\.icon) == ["base", "breakfast", "running", nil], "the icons of its columns")
-check(steps.map(\.spoken) == ["Base burn, 1730 a day since Mar 7, \u{2212}1730 kcal", "Breakfast, two boiled eggs, +1306 kcal", "Running, 5 km, \u{2212}399 kcal", "Net, \u{2212}823 kcal"],
+check(steps.map(\.spoken) == ["Base burn, 1730 a day since Mar 7, \u{2212}1730 kcal", "Breakfast, two boiled eggs, +1306 kcal", "Running, 5 km, \u{2212}399 kcal", "Net, 823 kcal deficit"],
       "and what is read of each")
 check(tied("5.2 km · 9.1 kg pack · hard") == "5.2\u{A0}km\u{A0}· 9.1\u{A0}kg pack\u{A0}· hard", "no line begins with a dot or a unit")
 func step(_ kcal: Double) -> Flow.Step {
@@ -461,26 +461,6 @@ check(colors([0, 1.0 / 3, 2.0 / 3, 1]) == [0xDC4A41, 0xEE8130, 0xE3B01C, 0x2FA86
 check(colors([0.625 / 3, 4.0 / 9, 13.0 / 18]) == [0xE96D33, 0xED901E, 0xCBB117], "evenly mixed between")
 check(colors([0, 0.625 / 3, 8.0 / 9, 1], dark: true) == [0xE85F55, 0xEF7C47, 0x82BC59, 0x3CB878], "with its own tones in dark")
 
-let week = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
-{"weight_unit": "kg", "start": "2026-03-09", "end": "2026-03-10", "days": 2, "days_with_records": 1,
- "per_day": [{"date": "2026-03-09", "weekday": "Monday", "has_records": false, \(nothing), \(noEnergy)},
-             {"date": "2026-03-10", "weekday": "Tuesday", "has_records": true, "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60, "protein_g": 33.9,
-              "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1, "estimated": {"eaten": true, "burned": true, "net": true},
-              "energy": {"resting": 1700, "resting_since": "2026-03-10", "exercise": 410, "burned": 2110, "net": -1640}}],
- "sums": {}, "averages": {"kcal_eaten": 470, "kcal_burned": 410, "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1},
- "estimated": {"eaten": true, "burned": true, "net": true},
- "weight": {"unit": "kg", "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}], "change": -0.5}}
-""".utf8))
-check(week.perDay.map(\.date.iso) == ["2026-03-09", "2026-03-10"] && week.perDay.map(\.hasRecords) == [false, true]
-      && week.perDay[1].totals.fiberG == 8.1 && week.averages?.fatG == 18 && week.daysWithRecords == 1, "a period's days and averages")
-check(week.perDay.map(\.energy.net) == [nil, -1640] && week.perDay[1].energy.exercise == 410, "its days' exercise and net")
-check(week.weight.points.map(\.value) == [82.9, 82.4] && week.weight.change == -0.5, "its weight trend")
-let emptyPeriod = try AgentAPI.decoder.decode(PeriodRecords.self, from: Data("""
-{"weight_unit": "kg", "start": "2026-03-10", "end": "2026-03-10", "days": 1, "days_with_records": 0, "per_day": [{"date": "2026-03-10", "has_records": false, \(nothing), \(noEnergy)}],
- "averages": null, "estimated": {"eaten": false, "burned": false, "net": false}, "weight": {"unit": null, "points": [], "change": null}}
-""".utf8))
-check(emptyPeriod.isEmpty && !week.isEmpty, "a period without records")
-
 // The made-up week of Dec 21 to 27, 2026, as the server answers it, and the same with some of it replaced.
 let calendarWeek = try Data(contentsOf: URL(fileURLWithPath: "Tests/week.json"))
 func weekRecords(_ changes: [String: Any] = [:]) throws -> WeekRecords {
@@ -492,7 +472,7 @@ check(lastWeek.title == "Last week" && lastWeek.start.iso == "2026-12-21" && las
       && lastWeek.days.map(\.state) == ["counted", "empty"] + Array(repeating: "counted", count: 5), "a week and the states of its days")
 let current = try weekRecords(["next": NSNull()])
 check(lastWeek.beside(-1)?.iso == "2026-12-20" && lastWeek.beside(1)?.iso == "2026-12-28" && current.beside(2) == nil, "the ranges beside it")
-check(lastWeek.netSpoken == "Net calories, down 1283 kcal, 6 of 7 days"
+check(lastWeek.netSpoken == "Net calories, 1283 kcal deficit, 6 of 7 days"
       && lastWeek.weightSpoken == "Weight, from 82.8 to 82.1 kg, down 0.7 kg, Dec 20 to Dec 27", "what it came to")
 func weightWords(_ weight: [String: Any?]) throws -> String { try weekRecords(["weight": weight]).weightSpoken }
 let to: [String: Any] = ["value": 82.1, "date": "2026-12-27"]
@@ -505,33 +485,57 @@ check(lastWeek.weightLine?.points.map { $0?.value } == [nil, nil, 82.4, 82.4, 81
 // From −700 at the top, as the goal is negative, to +200 at the bottom.
 check(lastNet.headline?.note == "2 of 6 days met" && lastNet.notice == nil && lastChart.days.map(\.value) == [-157, nil, 179, -20, -665, -461, -159]
       && lastChart.days.map(\.level) == [0.3925, nil, 0, 0.05, 1, 1, 0.3975] && lastChart.ticks.map(\.goal) == [nil, true]
-      && lastChart.days[4].detail == "Net −665 kcal · goal −400" && lastChart.days[1].detail == "no record", "each day's net against its goal")
-check([-700, 200, -250, -5000, 5610].map(lastChart.place) == [0, 1, 0.5, 0, 1] && lastChart.aside(-400) == 0, "the sign of the goal is up, and what is beyond the drawing ends at its edge")
-func chart(_ up: String, _ low: Double, _ high: Double) throws -> WeekRecords.Calories.Net.Chart {
-    try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": "\#(up)", "low": \#(low), "high": \#(high), "ticks": [], "headline": null, "notice": null, "days": []}"#.utf8)).chart!
+      && lastChart.days.map { $0.figure.map(number) } == ["157", nil, "179", "20", "665", "461", "159"] && lastChart.sides == .init(up: nil, down: "surplus")
+      && lastChart.days[4].detail == "665 kcal deficit · goal 400 deficit" && lastChart.days[1].detail == "no record", "each day's net against its goal")
+check([-700, 200, -250, -5000, 5610].map(lastChart.place) == [0, 1, 0.5, 0, 1], "the sign of the goal is up, and what is beyond the drawing ends at its edge")
+func chart(_ up: String, _ low: Double, _ high: Double, _ ticks: String = "", sides: String = #""up": null, "down": null"#) throws -> WeekRecords.Calories.Net.Chart {
+    try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": "\#(up)", "low": \#(low), "high": \#(high), "ticks": [\#(ticks)], "sides": {\#(sides)}, "headline": null, "notice": null, "days": []}"#.utf8)).chart!
 }
 check(try [-700, 300, 50].map(chart("positive", -700, 300).place) == [1, 0, 0.25], "without a negative goal more is up")
-check(try chart("negative", -900, 100).aside(-100) == -1 && chart("negative", -900, 100).aside(-160) == 0 && chart("negative", -900, 100).aside(50) == 1
-      && chart("positive", -900, 100).aside(-50) == 1 && chart("negative", -900, 100).aside(0) == -1, "a goal's name stands away from a zero that is near")
+// What stands beside the scale, from top to bottom: each word with its middle, in a drawing 150 high. The zero line is there too.
+func beside(_ chart: WeekRecords.Calories.Net.Chart) -> [String] {
+    let word = 13.0, marks = chart.marks(height: 150, word: word) + chart.sideMarks(word: word)
+    return marks.flatMap { mark in
+        mark.words.enumerated().map { ($1, chart.place(mark.value) * 150 + mark.shift + (Double($0) + 0.5 - Double(mark.words.count) / 2) * word) }
+    }.sorted { $0.1 < $1.1 }.map { "\($0) \(Int($1.rounded()))" }
+}
+let zero = #"{"value": 0, "label": "0"}"#
+check(try beside(chart("negative", -900, 100, zero + #", {"value": -400, "label": "400", "side": "deficit", "goal": true}"#, sides: #""up": null, "down": "surplus""#)) == ["goal 62", "400 75", "deficit 88", "0 135", "surplus 148"]
+      && beside(chart("positive", -700, 300, zero + #", {"value": 300, "label": "300", "side": "surplus", "goal": true}"#, sides: #""up": null, "down": "deficit""#)) == ["goal -13", "300 0", "surplus 13", "0 45", "deficit 58"],
+      "the goal with its side at its line, which is the upper one, and the other side below zero")
+check(try beside(chart("positive", -700, 300, zero, sides: #""up": "surplus", "down": "deficit""#)) == ["surplus 32", "0 45", "deficit 58"]
+      && beside(chart("negative", -700, 300, #"{"value": 0, "label": "0", "goal": true}"#, sides: #""up": "deficit", "down": "surplus""#)) == ["deficit 79", "goal 92", "0 105", "surplus 118"],
+      "both sides at zero without a goal, and around one of 0")
+check(try beside(chart("negative", -900, 100, zero + #", {"value": -100, "label": "100", "side": "deficit", "goal": true}"#)) == ["goal 87", "100 100", "deficit 113", "0 135"], "a goal near zero stands beyond its line")
+check(try beside(chart("positive", -900, 100, zero + #", {"value": 1, "label": "1", "side": "surplus", "goal": true}"#, sides: #""up": null, "down": "deficit""#)) == ["goal -25", "1 -12", "surplus 1", "0 15", "deficit 28"],
+      "and clear of the zero when its line is almost there")
+let atTop = try chart("negative", -400, 100), words = [Mark(words: ["goal", "400", "deficit"], value: -400, shift: 0), Mark(words: ["surplus"], value: 0, shift: 13)]
+let free = atTop.inset(words, height: 178, word: 13, over: 4, under: 6)
+check(free.top == 15.5 && free.bottom == 0 && atTop.inset([], height: 178, word: 13, over: 4, under: 6) == (0, 0), "a drawing begins lower for words at its edge")
+let shallow = try chart("negative", -950, 50).inset([words[1]], height: 178, word: 13, over: 4, under: 6)
+check(shallow.top == 0 && abs((178 - shallow.bottom) * 0.95 + 19.5 - 184) < 0.1, "and ends higher")
 func room(_ up: String, _ low: Double, _ high: Double, _ goal: Double?) throws -> [Double] { let room = try chart(up, low, high).room(goal: goal, height: 150); return [room.from, room.to, room.hangs ? 1 : 0] }
 check(try room("negative", -900, 100, -450) == [67.5, 135, 0] && room("negative", -900, 100, -60) == [0, 126, 0] && room("positive", -300, 200, nil) == [0, 60, 0],
       "the words of a day without a bar stand on the zero line, and its goal does not cross them")
 check(try room("positive", -700, 0, nil) == [0, 150, 1] && room("negative", -100, 900, -50) == [15, 150, 1], "they hang from it when there is no room above")
+// Dec 25 to 31 with +300 and then −390, and a range without a base burn.
+let changed = try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": "negative", "low": -900, "high": 300, "ticks": [], "sides": {"up": null, "down": "surplus"}, "headline": null, "notice": null, "goals": {"caption": "Goal: 300 surplus to Dec 27 · 390 deficit from Dec 28", "starts": [3]}, "days": []}"#.utf8))
+check(changed.goals == .init(caption: "Goal: 300 surplus to Dec 27 · 390 deficit from Dec 28", starts: [3]) && lastNet.goals == nil && lastWeek.trackers[0].goals == nil, "which goal held when, only where it changes")
 let noNet = try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": null, "low": null, "high": null, "ticks": [], "headline": null, "notice": "No base burn set. You can set it in chat.", "days": null}"#.utf8))
 check(noNet.chart == nil && noNet.notice == "No base burn set. You can set it in chat.", "no net without a base burn, and why")
-check(["today", "empty", "counted", "future"].map { WeekRecords.Entry(date: Day("2026-12-31")!, state: $0).without } == ["open", "no record", nil, nil], "the words of a day without a bar")
+check(["today", "empty", "counted", "future"].map { WeekRecords.Entry(date: Day("2026-12-31")!, state: $0, label: nil).without } == ["open", "no record", nil, nil], "the words of a day of a week without a bar")
 if let calories = lastWeek.calories {
     check(calories.high == 2113 && calories.days[0].burned?.parts.map(\.detail) == ["Base burn, 1740 kcal", "Swimming, 269 kcal"]
           && calories.days[0].eaten?.parts.map(\.type) == ["breakfast", "lunch", "dinner", "snack"] && calories.days[1].eaten == nil
-          && calories.days[1].note == "no record" && calories.days[2].line == "Eaten 1919 · Burned 1740 · Net +179 kcal", "the parts of a day")
+          && calories.days[1].note == "no record" && calories.days[2].line == "Eaten 1919 · Burned 1740 · 179 kcal surplus", "the parts of a day")
 }
 check(lastWeek.trackers.map(\.title) == ["Protein", "Fat", "Carbs", "Fiber"] && lastWeek.trackers.map(\.average) == [100.9, 62.5, 180.2, 20.8]
       && lastWeek.trackers.map { $0.target?.label } == ["≥ 130 g", "≤ 60 g", "≤ 180 g", "≥ 28 g"]
       && lastWeek.trackers[0].days[2].detail == "95.8 g · 74% of 130 g" && lastWeek.trackers[0].days[2].level == 0.7369, "its nutrients and their goals")
-check([0, 90, 180, 400].map(WeekRecords.Tracker(name: "", title: "", unit: "g", average: nil, target: nil, high: 180, days: []).height) == [0, 0.5, 1, 1], "a bar is never higher than the drawing")
+check([0, 90, 180, 400].map(WeekRecords.Tracker(name: "", title: "", unit: "g", average: nil, target: nil, goals: nil, high: 180, days: []).height) == [0, 0.5, 1, 1], "a bar is never higher than the drawing")
 check(lastWeek.foodTypes.rows.map(\.pct) == [38, 36, 19, 5, 2] && lastWeek.exercise.count == 3 && lastWeek.exercise.rows.map(\.detail) == ["60 min", "5 km"], "its types")
 let firstDay = try weekRecords(["weight_line": NSNull(), "calories": NSNull(), "profile_name": NSNull(), "trackers": [],
-                                "net": ["value": nil, "unit": "kcal", "days": 0, "detail": "No finished day is counted yet"] as [String: Any?]])
+                                "net": ["value": nil, "unit": "kcal", "figure": nil, "days": 0, "detail": "No finished day is counted yet"] as [String: Any?]])
 check(firstDay.netSpoken == "Net calories, No finished day is counted yet" && firstDay.weightLine == nil && firstDay.calories == nil && firstDay.profileName == nil, "a week with little in it")
 check(steps([nil, 0.5, 0.8, nil, 0.8]) == [[CGPoint(x: 1, y: 0.5), CGPoint(x: 2, y: 0.5), CGPoint(x: 2, y: 0.8), CGPoint(x: 3, y: 0.8)],
                                            [CGPoint(x: 4, y: 0.8), CGPoint(x: 5, y: 0.8)]], "a goal that changes is a step, and one that is missing a gap")
@@ -540,9 +544,53 @@ let stacked = try AgentAPI.decoder.decode(WeekRecords.Calories.Bar.self, from: D
                         {"type": "snack", "title": "Snack", "icon": null, "kcal": 200, "detail": ""}]}
 """.utf8)).places(high: 1000, height: 100)
 check(stacked.map(\.part) == [0, 2] && stacked.map(\.bottom) == [0, 60] && stacked.map(\.height) == [60, 20], "parts stand on each other, and one without calories nowhere")
-check(WeekKind.allCases.map(\.rawValue) == ["week", "last7"] && WeekKind.allCases.map(\.name) == ["Mon–Sun", "Last 7 days"] && WeekKind.week.current == "This week", "the ways to choose the days")
+
+// Month is the same with more days: some of the made-up December, and its last days as they were on the 30th.
+let december = try weekRecords(["kind": "month", "start": "2026-12-01", "end": "2026-12-31", "title": "Last month",
+                                "days": (1...31).map { ["date": String(format: "2026-12-%02d", $0), "state": $0 < 30 ? "counted" : $0 == 30 ? "today" : "future",
+                                                        "label": $0 % 7 == 1 ? "\($0)" : nil] as [String: Any?] }])
+check(december.kind == .month && december.days.isMonth && !lastWeek.days.isMonth && december.kind.dates(from: december.start, to: december.end, seen: Day("2027-01-05")!) == "December 2026"
+      && lastWeek.kind.dates(from: lastWeek.start, to: lastWeek.end, seen: Day("2026-12-31")!) == "Dec 21 – 27", "a calendar month has its name for its dates")
+check(december.days.compactMap(\.label) == ["1", "8", "15", "22", "29"] && lastWeek.days.allSatisfy { $0.label == nil } && december.days.reached == 30, "the labels under it, and the days up to today")
+check((WeekKind.weeks + WeekKind.months).map(\.rawValue) == ["week", "last7", "month", "past-month"]
+      && (WeekKind.weeks + WeekKind.months).map(\.name) == ["Mon–Sun", "Past 7 days", "Calendar month", "Past month"]
+      && WeekKind.week.current == "This week" && WeekKind.pastMonth.current == "Past month" && WeekKind.pastMonth.isMonth && !WeekKind.last7.isMonth, "the ways to choose the days")
+// Dec 1, 22, 23 and 29.
+let monthly = try AgentAPI.decoder.decode(WeekRecords.Calories.self, from: Data("""
+{"high": 2000, "net": {"up": "negative", "low": -900, "high": 200, "ticks": [], "sides": {"up": null, "down": null}, "headline": null, "notice": null, "days": [
+          {"value": -446, "figure": "446 kcal deficit", "cut": false}, {"value": null, "figure": null, "cut": false},
+          {"value": 179, "figure": "179 kcal surplus so far", "cut": false}, {"value": -857, "figure": "857 kcal deficit", "cut": false}]},
+ "days": [{"net": -446, "note": null, "burned": {"kcal": 2127, "parts": [{"type": "base", "title": "Base burn", "icon": "base", "kcal": 1740, "detail": ""}]}, "eaten": null, "line": null},
+          {"net": null, "note": "no record", "burned": null, "eaten": null, "line": null}, {"net": 179, "note": null, "burned": null, "eaten": null, "line": null},
+          {"net": -857, "note": null, "burned": null, "eaten": null, "line": null}],
+ "rows": [{"name": "eaten", "title": "Eaten", "figure": "1658 kcal a day", "up": "positive", "low": 0, "high": 2000, "ticks": [{"value": 2000, "label": "2000"}], "values": [1681, null, 1919, 1275]},
+          {"name": "exercise", "title": "Exercise", "figure": "5873 kcal", "up": "positive", "low": 0, "high": 500, "ticks": [{"value": 500, "label": "500"}], "values": [387, null, null, 402]},
+          {"name": "net", "title": "Net", "figure": "8127 kcal deficit", "up": "negative", "low": -900, "high": 200,
+           "ticks": [{"value": 0, "label": "0"}, {"value": -900, "label": "900", "side": "deficit"}], "values": [-446, null, 179, -857]}]}
+""".utf8))
+let rows = monthly.rows ?? []
+check(lastWeek.calories?.rows == nil && rows.map(\.figure) == ["1658 kcal a day", "5873 kcal", "8127 kcal deficit"]
+      && rows[2].marks(height: 32, word: 13, under: 6) == [.init(words: ["0"], value: 0, shift: 0), .init(words: ["900", "deficit"], value: -900, shift: 0)], "the rows of a month's breakdown")
+func lowMarks(_ low: Double, _ high: Double) throws -> [Mark] {
+    try AgentAPI.decoder.decode(WeekRecords.Calories.Row.self, from: Data(#"{"name": "net", "title": "Net", "figure": null, "up": "positive", "low": \#(low), "high": \#(high), "ticks": [{"value": 0, "label": "0"}, {"value": \#(low), "label": "900", "side": "deficit"}], "values": []}"#.utf8)).marks(height: 30, word: 12, under: 6)
+}
+check(try lowMarks(-900, 300).map(\.shift) == [-6, -1.5] && lowMarks(-900, 900).map(\.shift) == [-6, -9], "words at the lower end stay over the days, and the zero over them")
+check(rows[0].place(500) == 0.75 && rows[1].place(0) == 1 && [-900, 200, -1411].map(rows[2].place) == [0, 1, 0], "each on its own scale, the net with the same sign upward as in Net")
+// December seen on the 3rd: its two finished days end the scale at zero, and today is beyond it on the other side.
+func early(_ up: String, _ low: Double, _ high: Double) throws -> WeekRecords.Calories.Row {
+    try AgentAPI.decoder.decode(WeekRecords.Calories.Row.self, from: Data(#"{"name": "net", "title": "Net", "figure": null, "up": "\#(up)", "low": \#(low), "high": \#(high), "ticks": [], "values": []}"#.utf8))
+}
+func netBars(_ row: WeekRecords.Calories.Row, _ values: [Double]) -> [[Double]] {
+    values.map { row.bar($0, height: 50) }.map { [$0.long.rounded(), $0.down ? 1 : 0, $0.cut ? 1 : 0] }
+}
+check(try netBars(early("negative", -500, 0), [-446, -256, 46, -600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [1, 0, 0]], "a bar goes the way of its sign, also where the scale has no room for it")
+check(try netBars(early("positive", 0, 500), [446, 256, -46, 600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [1, 0, 0]], "and with a goal above zero")
+func overRows(_ day: Int, isToday: Bool = false) -> [String] { rows.map { monthly.words(of: $0, on: day, isToday: isToday) } }
+check(overRows(0) == ["1681 kcal", "387 kcal", "446 kcal deficit · base burn 1740"] && overRows(1) == ["no record", "none", "—"]
+      && overRows(2, isToday: true) == ["1919 kcal so far", "none", "179 kcal surplus so far"] && overRows(1, isToday: true) == ["no record so far", "none", "—"], "a chosen day over them")
 let wide = Columns(margin: 34, width: 349, count: 7), thin = Columns(margin: 34, width: 344, count: 31)
-check(thin.each == 10 && thin.middle(0) == 39 && thin.middle(30) == 339, "columns of any number of days")
+check(thin.each == 10 && thin.middle(0) == 39 && thin.middle(30) == 339 && [43.9, 44, 343.9].map(thin.day) == [0, 1, 30], "the columns of a month")
+check([45.0, 60].map { Columns(margin: $0, width: 349, count: 7).word } == [13, 17.875], "words in the margin that grow with it")
 check(wide.each == 45 && wide.middle(0) == 56.5 && wide.middle(6) == 326.5 && [33.9, 34, 78.9, 79, 348.9, 349].map(wide.day) == [nil, 0, 0, 1, 6, nil], "the day under a finger")
 // Tuesday's base burn without food, and Wednesday's with a low part on its food.
 let bars = [CGRect(x: 83.5, y: 26, width: 17.5, height: 124), CGRect(x: 128.5, y: 26, width: 17.5, height: 124),
@@ -552,7 +600,7 @@ check(tapped(118, 145) == nil && tapped(100, 145) == 0 && tapped(125, 145) == 1,
 check(tapped(155, 48) == 3 && tapped(155, 30) == 3 && tapped(155, 80) == 2 && tapped(155, 20) == nil && nearest(.zero, in: [], of: wide) == nil, "the part it is on or next to")
 check(try lastWeek.days.reached == 7 && weekRecords(["days": [["date": "2026-12-28", "state": "today"], ["date": "2026-12-29", "state": "future"]]]).days.reached == 1
       && [WeekRecords.Entry]().reached == 0, "the days up to today")
-check(unbroken("Net −665 kcal · goal −400") == "Net\u{a0}−665\u{a0}kcal\u{a0}· goal\u{a0}−400", "where the words of a day may break")
+check(unbroken("665 kcal deficit · goal 400 deficit") == "665\u{a0}kcal\u{a0}deficit\u{a0}· goal\u{a0}400\u{a0}deficit", "where the words of a day may break")
 func dates(_ start: String, seen: String) -> String { let day = Day(start)!; return day.text(to: day.adding(6), seen: Day(seen)!) }
 check(dates("2026-12-21", seen: "2026-12-31") == "Dec 21 – 27" && dates("2026-12-28", seen: "2026-12-31") == "Dec 28 – Jan 3"
       && dates("2026-12-28", seen: "2027-01-05") == "Dec 28 – Jan 3" && dates("2026-12-19", seen: "2027-01-05") == "Dec 19 – 25, 2026"
@@ -562,7 +610,17 @@ func range(_ kind: WeekKind, _ day: String, today: String) -> [String] { let ran
 check(["2026-12-21", "2026-12-27"].allSatisfy { range(.week, $0, today: "2027-01-01") == ["2026-12-21", "2026-12-27"] }
       && range(.week, "2027-01-01", today: "2027-01-01") == ["2026-12-28", "2027-01-03"], "the days of a week that the server could not name")
 check(["2026-12-26", "2027-01-01"].allSatisfy { range(.last7, $0, today: "2027-01-01") == ["2026-12-26", "2027-01-01"] }
-      && ["2026-12-19", "2026-12-25"].allSatisfy { range(.last7, $0, today: "2027-01-01") == ["2026-12-19", "2026-12-25"] }, "and of 7 days before the last 7")
+      && ["2026-12-19", "2026-12-25"].allSatisfy { range(.last7, $0, today: "2027-01-01") == ["2026-12-19", "2026-12-25"] }, "and of 7 days before the past 7")
+check(range(.month, "2026-12-31", today: "2027-01-05") == ["2026-12-01", "2026-12-31"] && range(.month, "2028-02-10", today: "2028-03-05") == ["2028-02-01", "2028-02-29"]
+      && ["2026-12-06", "2027-01-05"].allSatisfy { range(.pastMonth, $0, today: "2027-01-05") == ["2026-12-06", "2027-01-05"] }
+      && range(.pastMonth, "2027-03-31", today: "2027-03-31") == ["2027-03-01", "2027-03-31"] && range(.pastMonth, "2027-02-28", today: "2027-03-31") == ["2027-02-01", "2027-02-28"],
+      "and of a month")
+func beside(_ kind: WeekKind, _ way: Int, _ day: String, today: String) -> String? { kind.beside(way, Day(day)!, today: Day(today)!)?.iso }
+check(beside(.week, -1, "2027-01-01", today: "2027-01-01") == "2026-12-27" && beside(.week, 1, "2026-12-15", today: "2027-01-01") == "2026-12-21"
+      && beside(.week, 1, "2026-12-27", today: "2027-01-01") == nil && beside(.last7, 1, "2026-12-15", today: "2027-01-01") == "2026-12-19"
+      && beside(.month, -1, "2026-12-27", today: "2027-01-01") == "2026-11-30" && beside(.month, 1, "2026-12-27", today: "2027-01-01") == nil
+      && beside(.pastMonth, 1, "2026-11-20", today: "2027-01-05") == nil && beside(.pastMonth, 1, "2026-10-20", today: "2027-01-05") == "2026-11-06",
+      "a day of the range beside one that the server could not name, or the range with today")
 check(unbroken("Nov 30 – Dec 6, 2026", at: "–") == "Nov\u{a0}30\u{a0}– Dec\u{a0}6,\u{a0}2026", "where two dates may break")
 
 let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""

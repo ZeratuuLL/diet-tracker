@@ -1,10 +1,11 @@
 """Which calendar day or range of days a request means. "Today" is the day on the person's device."""
+from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .schema import Invalid, valid_date
 
-RANGES = ("week", "last7")   # the kinds of ranges the dashboards show
+RANGES = ("week", "last7", "month", "past-month")   # the kinds of ranges the dashboards show
 
 
 def _utc_now() -> datetime:
@@ -36,16 +37,29 @@ def resolve(day: str | None, days_ago: int | None, zone: str | None) -> str:
 def date_range(kind: str, day: str, today: str) -> tuple[date, int]:
     """The first day and the length of the range of ``kind`` that holds ``day``, seen on ``today``.
 
-    A ``week`` runs from Monday to Sunday. ``last7`` are the 7 days that end today, or the 7 before them, and so on.
+    A ``week`` runs from Monday to Sunday and a ``month`` from its 1st to its last day. ``last7`` are the 7 days that end
+    today, or the 7 before them, and so on. A ``past-month`` ends on today's day number, or on the last day of a shorter
+    month, and starts the day after the one before it ends; today's number holds for the earlier ones too.
     """
     if kind not in RANGES:
         raise Invalid("kind", f"kind must be one of {', '.join(RANGES)}.")
     shown, now = date.fromisoformat(valid_date(day, "day")), date.fromisoformat(valid_date(today, "today"))
     if kind == "week":
         return shown - timedelta(days=shown.weekday()), 7
+    if kind == "month":
+        return shown.replace(day=1), monthrange(shown.year, shown.month)[1]
     if shown > now:
         raise Invalid("day", f"day must be {today} or earlier: no range of {kind} ends after today.")
-    return shown - timedelta(days=6 - (now - shown).days % 7), 7
+    if kind == "last7":
+        return shown - timedelta(days=6 - (now - shown).days % 7), 7
+
+    def end(month: date) -> date:
+        return month.replace(day=min(now.day, monthrange(month.year, month.month)[1]))
+    first = shown.replace(day=1)
+    if shown > end(first):
+        first = (first + timedelta(days=31)).replace(day=1)
+    start = end(first - timedelta(days=1)) + timedelta(days=1)
+    return start, (end(first) - start).days + 1
 
 
 def ranges_ago(kind: str, ago: int, today: str) -> str:
