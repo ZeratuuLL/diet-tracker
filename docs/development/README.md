@@ -30,8 +30,9 @@ that does, and reaches the service through its tool registry, its instructions a
    server's `met` and `level` are their only source. The colors of the day's chart only tell what adds
    from what takes away, and net has one neutral color there whatever its sign. A person may also state
    their base burn, for the total burned and net of a day. It is never estimated from a weight, a scan
-   or their basics, and net is
-   not called a deficit or a surplus. No other goals, no plans, recommendations or coaching, and no
+   or their basics. Net is
+   written as an amount without a sign, "665 kcal deficit" or "179 kcal surplus", and exactly zero as
+   "0 kcal"; the two words name its side and never say that it is good or bad. No other goals, no plans, recommendations or coaching, and no
    questions about a person's basics, in the app or in what the assistant is told. Food photos,
    barcode scanning, Apple Health and scan files are out of scope.
 2. **Saved records are the history.** Every answer and figure comes from the store, never from a
