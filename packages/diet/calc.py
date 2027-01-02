@@ -3,7 +3,8 @@
 The arithmetic is decimal and rounds halves up, so 68.9 / 2 is 34.5 and not the 34.4 of
 binary floats. Results are plain JSON numbers; a whole one has no decimal point.
 """
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from itertools import count
 
 WHOLE, TENTH, HUNDREDTH, THOUSANDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01"), Decimal("0.001")
 TEN_THOUSANDTH = Decimal("0.0001")
@@ -147,6 +148,54 @@ def against(target: int | float, eaten: int | float, extra: int | float = 0) -> 
     return {"target": target, "extra": extra, "budget": number(budget), "eaten": eaten,
             "pct": rounded(100 * _exact(eaten) / budget, WHOLE),
             "left": number(max(left, Decimal(0))), "over": number(max(-left, Decimal(0)))}
+
+
+def date_range(days: list[dict], before: dict | None, food: dict[str, list[dict]], exercise: dict[str, list[dict]]) -> dict:
+    """Every figure of a range of days that is not one day's own.
+
+    Each of the ``days`` has its ``state``, ``eaten``, ``burned``, ``net``, ``weight`` (``date`` and shown ``value``)
+    and, in ``items``, the ``amount`` and ``goal`` of each nutrient; what it does not have is None. Only days that are
+    ``counted`` are summed. ``before`` is the last weigh-in before the range. ``food`` and ``exercise`` are the records
+    that count, by type in the order of the types.
+    """
+    counted = [day for day in days if day["state"] == "counted"]
+    nets = [day["net"] for day in counted if day["net"] is not None]
+
+    items = {}
+    for name in NUTRIENTS:
+        eaten, every = ([day["items"][name] for day in some] for some in (counted, days))
+        items[name] = {"average": rounded(_sum(eaten, "amount") / len(eaten), TENTH) if eaten else None,
+                       "high": max(item[key] or 0 for item in every for key in ("amount", "goal")) or 1}
+
+    calories = {"average": rounded(_sum(counted, "eaten") / len(counted), WHOLE) if counted else None,
+                "high": max(amount or 0 for day in days for amount in (day["burned"], day["eaten"])) or 1}
+
+    by_type = {kind: sorted(({"type": name, **summed(kind, records)} for name, records in types.items()),
+                            key=lambda row: -row["kcal"]) for kind, types in (("food", food), ("exercise", exercise))}
+    eaten = sum(row["kcal"] for row in by_type["food"])
+    shares = _shares(100, {row["type"]: Decimal(row["kcal"]) for row in by_type["food"]}) if eaten else {}
+
+    weights = [day["weight"] for day in days if day["weight"]]
+    first = before or (weights[0] if len(weights) > 1 else None)
+
+    return {"counted": len(counted), "net": {"value": sum(nets) if nets else None, "days": len(nets)}, "items": items,
+            "calories": calories,
+            "food_kcal": eaten, "food": [{**row, "pct": shares.get(row["type"])} for row in by_type["food"]],
+            "exercise_kcal": sum(row["kcal"] for row in by_type["exercise"]), "exercise": by_type["exercise"],
+            "weight": weights[-1] if weights else None, "scale": weight_scale([weight["value"] for weight in weights]) if weights else None,
+            "change": {"value": change(first["value"], weights[-1]["value"]), "since": first["date"]} if weights and first else None}
+
+
+def weight_scale(values: list[int | float]) -> dict:
+    """The scale around these weights, with at most five ticks a step apart: the smallest that does of 0.5, 1, 2, 5, 10 ..."""
+    least, most = _exact(min(values)), _exact(max(values))
+    for step in (Decimal(first).scaleb(power) for power in count() for first in ("0.5", "1", "2")):
+        low, high = (least / step).to_integral_value(ROUND_FLOOR), (most / step).to_integral_value(ROUND_CEILING)
+        if low == high:
+            low, high = low - 1, high + 1
+        if high - low < 5:
+            ticks = [number(step * tick) for tick in range(int(low), int(high) + 1)]
+            return {"low": ticks[0], "high": ticks[-1], "ticks": ticks}
 
 
 def averages(sums: dict, days: int) -> dict | None:

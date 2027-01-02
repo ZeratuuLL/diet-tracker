@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from packages.diet import tools, views
+from packages.diet import dates, tools, views
 from packages.diet.schema import KINDS, RECORDS, TAKEN, TARGETS, TYPES
 from packages.diet.store import Records
 from packages.testing import scratch
@@ -57,12 +57,12 @@ class Tools(unittest.TestCase):
 class Registry(unittest.TestCase):
     def test_every_tool_is_named_labelled_and_runs(self):
         self.assertEqual(tools.names(), ["log_food", "log_exercise", "log_weight", "log_scan", "update_record",
-                                         "delete_record", "get_day", "get_period", "get_records", "get_scans", "get_latest_weight",
+                                         "delete_record", "get_day", "get_range", "get_period", "get_records", "get_scans", "get_latest_weight",
                                          "set_weight_unit", "set_targets", "delete_targets", "set_resting_burn", "delete_resting_burn",
                                          "recap_day", "save_day_summary"])
         self.assertEqual(set(tools._RUN), set(tools.names()))
         self.assertEqual([d["name"] for d in tools.DEFINITIONS if d["read_only"]],
-                         ["get_day", "get_period", "get_records", "get_scans", "get_latest_weight"])
+                         ["get_day", "get_range", "get_period", "get_records", "get_scans", "get_latest_weight"])
         self.assertEqual([tools.label(name) for name in ("recap_day", "set_resting_burn", "delete_resting_burn", "nope")],
                          ["Day recap", "Set base burn", "Delete base burn", "Unknown tool"])
 
@@ -332,10 +332,30 @@ class Reading(Tools):
         self.assertEqual((datetime.fromisoformat(today) - datetime.fromisoformat(earlier)).days, 2)
         self.assertEqual(self.document(), document)
 
+    def test_a_range_is_the_dashboards(self):
+        self.data("log_food", items=[EGGS], date=DAY)
+        Records(self.home).set_resting(DAY, 1700)
+        self.assertEqual(self.data("get_range", kind="week", date=DAY)["food_types"]["rows"][0]["kcal"], 155)
+        today = datetime.now(ZoneInfo(ZONE)).date().isoformat()
+
+        def shown(day):
+            return views.date_range(Records(self.home).read(), kind, day, today)
+        for kind in dates.RANGES:
+            with self.subTest(kind=kind):
+                current, before = self.data("get_range", kind=kind), self.data("get_range", kind=kind, ago=1)
+                self.assertEqual(current, shown(today))
+                self.assertEqual(self.data("get_range", kind=kind, ago=0), current)
+                self.assertEqual(before, shown(current["previous"]))
+                self.assertEqual(self.data("get_range", kind=kind, ago=2), shown(before["previous"]))
+                self.assertEqual(self.data("get_range", kind=kind, date=DAY), shown(DAY))
+
     def test_no_weight(self):
         self.assertEqual(self.data("get_latest_weight"), {"weight": None, "weight_unit": "kg"})
 
     def test_rejected_input(self):
+        self.rejected("get_range", [({}, "kind"), ({"kind": "last30"}, "kind"), ({"kind": "week", "date": "last week"}, "date"),
+                                    ({"kind": "last7", "date": "2999-01-01"}, "date"), ({"kind": "week", "ago": -1}, "ago"),
+                                    ({"kind": "week", "ago": 10**9}, "ago"), ({"kind": "week", "date": DAY, "ago": 1}, "ago")])
         self.rejected("get_period", [({"days": 31}, "days"), ({}, "days"), ({"days": 7, "end_date": "today"}, "end_date"),
                                      ({"days": 7, "end_date": DAY, "end_days_ago": 1}, "end_days_ago")])
         self.rejected("get_scans", [({"from_date": "March"}, "from_date")])

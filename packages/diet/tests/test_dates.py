@@ -1,6 +1,6 @@
 """Which day "today" and "days ago" are, with a fixed clock."""
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from packages.diet import dates
@@ -32,6 +32,23 @@ class Dates(unittest.TestCase):
                 with self.subTest(day=day, days_ago=days_ago), self.assertRaises(Invalid) as raised:
                     dates.resolve(day, days_ago, "UTC")
                 self.assertEqual(raised.exception.parameter, parameter)
+
+    def test_ranges(self):
+        for kind, day, today, start, end in (
+                ("week", "2026-12-24", "2026-12-31", "2026-12-21", "2026-12-27"),
+                ("week", "2027-01-03", "2026-12-31", "2026-12-28", "2027-01-03"),
+                ("last7", "2026-12-31", "2026-12-31", "2026-12-25", "2026-12-31"),
+                ("last7", "2026-12-25", "2026-12-31", "2026-12-25", "2026-12-31"),
+                ("last7", "2026-12-24", "2026-12-31", "2026-12-18", "2026-12-24"),
+                ("last7", "2026-12-18", "2026-12-31", "2026-12-18", "2026-12-24")):
+            with self.subTest(kind=kind, day=day, today=today):
+                first, length = dates.date_range(kind, day, today)
+                self.assertEqual((first.isoformat(), (first + timedelta(days=length - 1)).isoformat()), (start, end))
+        for kind, day, today, parameter in (("last7", "2027-01-01", "2026-12-31", "day"), ("last30", "2026-12-31", "2026-12-31", "kind"),
+                                            ("week", "today", "2026-12-31", "day"), ("week", "2026-12-31", "2026-13-01", "today")):
+            with self.subTest(kind=kind, day=day, today=today), self.assertRaises(Invalid) as raised:
+                dates.date_range(kind, day, today)
+            self.assertEqual(raised.exception.parameter, parameter)
 
 
 if __name__ == "__main__":

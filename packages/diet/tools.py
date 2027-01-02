@@ -154,12 +154,27 @@ DEFINITIONS: list[dict] = [
           "and of each target, with the percentage and what is left or over. target_starts gives the start day of the "
           "entry in force for each of the five, also when it says none, and null where there is no entry.",
           _DAY, read_only=True),
+    _tool("get_range", "Range of days",
+          "One range of days as the Week view shows it. kind week: a calendar week, Monday to Sunday. last7: the 7 days "
+          "that end today, or an earlier block of 7 before them. The answer has its start and end, the net summed over "
+          "the finished days that have one, the weight and its change, the calories eaten, protein, fat, carbs and fiber, the "
+          "calories of each type of food with its share, and each type of exercise with how many, its amounts and its "
+          "calories. In calories and in each tracker, average is per counted day and days has each day's own figures with "
+          "its words, for a tracker also the target that held that day as goal. Today is not counted in a sum or an average; "
+          "partial says which days are.",
+          {"kind": {"type": "string", "enum": list(dates.RANGES), "description": "Which kind of range."},
+           "date": {"type": "string", "description": "Any day of the range, YYYY-MM-DD. Not together with ago."},
+           "ago": {"type": "integer", "minimum": 0,
+                   "description": "0 for the current range, 1 for the one before it: last week with week. With neither, "
+                                  "the current range."}}, ("kind",), read_only=True),
     _tool("get_period", "Period totals",
           f"Totals and energy, as in get_day, for each of the last 1 to {views.MOST_DAYS} days up to a last day, the "
           "sums, the averages per day that has a food or exercise record (kcal_burned is exercise alone), the average "
-          "net over the days that have one, and the weight on each day with its change from the first to the last.",
+          "net over the days that have one, and the weight on each day with its change from the first to the last. "
+          "These are literally that many days up to a last day. A calendar week and the last 7 days are get_range, which "
+          "also knows which days count.",
           {"days": {"type": "integer", "minimum": 1, "maximum": views.MOST_DAYS,
-                    "description": "How many days, counting the last one: 7 for the last week."},
+                    "description": "How many days, counting the last one: 30 for the last 30 days."},
            "end_date": {"type": "string", "description": "The last day as a calendar date, YYYY-MM-DD. Not together "
                                                          "with end_days_ago."},
            "end_days_ago": {"type": "integer", "minimum": 0,
@@ -362,6 +377,18 @@ def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> 
     return _day_view(records.read(), _day(arguments, zone))
 
 
+def _get_range(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
+    kind, day, today = arguments["kind"], arguments.get("date"), dates.today(zone).isoformat()
+    if day is None:
+        day = dates.ranges_ago(kind, arguments.get("ago", 0), today)
+    elif "ago" in arguments:
+        raise Invalid("ago", "Give date or ago, not both.")
+    try:
+        return views.without_app_fields(views.date_range(records.read(), kind, day, today))
+    except Invalid as error:
+        raise Invalid("date" if error.parameter == "day" else error.parameter, error.message.replace("day must", "date must")) from None
+
+
 def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
     try:
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
@@ -416,7 +443,7 @@ def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn:
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),
         "log_scan": _log_scan, "update_record": _update_record, "delete_record": _delete_record, "get_day": _get_day,
-        "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
+        "get_range": _get_range, "get_period": _get_period, "get_records": _get_records, "get_scans": _get_scans, "get_latest_weight": _get_latest_weight,
         "set_weight_unit": _set_weight_unit, "set_targets": _set_targets, "delete_targets": _delete_targets, "set_resting_burn": _set_resting_burn,
         "delete_resting_burn": _delete_resting_burn, "recap_day": _recap_day, "save_day_summary": _save_day_summary}
 

@@ -282,7 +282,7 @@ class Edges(Views):
             self.assertEqual((status, answer["error"]["code"]), (503, "records_invalid"))
 
     def test_every_answer_has_the_set_unit(self):
-        paths = ("day/2026-03-10", "period/2026-03-10/7", "scans")
+        paths = ("day/2026-03-10", "period/2026-03-10/7", "range/week/2026-03-10/2026-03-10", "range/last7/2026-03-10/2026-03-10", "scans")
         for weighed in (False, True):   # the first without any record
             if weighed:
                 self.records.add_many("weight", [{"date": "2026-03-10", "time": None, "value": 82, "unit": "kg"}])
