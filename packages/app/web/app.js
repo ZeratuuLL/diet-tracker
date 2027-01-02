@@ -1251,7 +1251,7 @@ if (typeof document !== 'undefined') (() => {
     } finally {
       ui.remove.disabled = false;
     }
-    if (viewing(id)) location.hash = '#/';  // which reads the list again
+    if (viewing(id)) location.replace('#/chats');  // which reads the list again; Back skips the deleted chat
     else refreshList();
   }
 
@@ -1861,14 +1861,17 @@ if (typeof document !== 'undefined') (() => {
 
   function parseRoute() {
     const hash = location.hash.replace(/^#\/?/, '');
-    if (hash === 'new' || hash === 'dashboard') return { name: hash };
+    if (hash === 'new') return { name: 'new' };
+    if (hash === 'chats') return { name: 'home' };
     const match = /^c\/([0-9a-f]+)$/.exec(hash);
     if (match && ID.test(match[1])) return { name: 'conv', id: match[1] };
-    return { name: 'home' };
+    return { name: 'dashboard' };
   }
 
   function onRoute() {
     const route = parseRoute();
+    // The bare address is the dashboard's too; named, its link does not lead to it a second time.
+    if (route.name === 'dashboard') history.replaceState(null, '', '#/dashboard');
     const previous = state.route;
     state.token += 1;
     stopRetry();
@@ -1995,6 +1998,7 @@ if (typeof document !== 'undefined') (() => {
   async function start() {
     try { state.hideThinking = localStorage.getItem(THINKING_KEY) === 'hidden'; } catch { /* storage unavailable */ }
     wire();
+    ui.app.dataset.route = parseRoute().name;  // the right page is there while the server is asked
     // Saves this tab never saw confirmed, including one cut off by a reload, stay locked.
     for (const [id, pair] of Object.entries(storedUnconfirmed())) {
       if (!ID.test(id) || !pair || typeof pair.model !== 'string' || typeof pair.effort !== 'string') continue;

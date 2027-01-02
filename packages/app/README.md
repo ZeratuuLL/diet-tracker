@@ -48,7 +48,11 @@ from that chat stay.
 
 ## Dashboard
 
-"Dashboard", above the chat list, opens `#/dashboard`: Day, Week (the last 7 days), Month (the
+The page opens on the dashboard, in Day on today: the bare address and any it does not know become
+`#/dashboard`. On a narrow window the chat list is a page of its own, `#/chats`, and the dashboard
+has a New chat of its own in its header; `#/new` is a new chat and `#/c/{id}` a saved one.
+
+"Dashboard", above the chat list, leads back to it: Day, Week (the last 7 days), Month (the
 last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `app.js` calls
 `Dashboard.show(container, saveUnit)` and `Dashboard.hide()` and knows nothing else about it.
 
@@ -65,10 +69,9 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - A number is printed exactly as the server sends it. Nothing here adds, rounds or converts.
 - Day shows how the weight changed since the last earlier day with one: an arrow up or down, or a
   level mark, and the size without its sign, in one color for both directions. The day compared
-  with shows on hover, tap or focus. Under it a small line has the weigh-ins of `weight_trend`, the
-  fourteen days up to the day shown, placed by date. It has no axis, figures or hover, and what it
-  shows is in its label. Food and exercise are listed in the order of their times,
-  without the times.
+  with shows on hover, tap or focus. The weight and its change stay in one row, whose type follows
+  the width of the card: the longest, "181.7 lb" with "12.3 lb", has to fit at 320 px. Only enlarged
+  text may wrap it. Food and exercise are listed in the order of their times, without the times.
 - Opened, the lists are two panels, Food and Exercise, each with its own background, its count and
   its signed total of the day. Every item is its icon in a circle, the `title` small, the `detail`
   larger below it, and the calories at the right edge. An exercise without a `detail` has its `title`
@@ -120,9 +123,13 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
 - A nutrient has one color wherever a color means that nutrient (`--protein`, `--fat`, `--carbs`,
   `--other`, `--left`). They are told apart with color blindness too, so check a changed one
   against the others. The iPhone app uses the same values.
-- The color of a bar, and of the dot beside the calories' percentage, says how much is used:
-  `levelColor` blends the `--level-…` colors in OKLCH between the points in `LEVELS`, by the row's
-  `kind`. The percentage always stands beside it.
+- The color of a bar, and of the dot beside the calories' percentage, comes from the
+  server's `level`: `levelColor` goes from 0 for red over orange and yellow to 1 for green, mixing the
+  `--level-…` colors between those in OKLCH. Without a `level` the color is gray. Never work out a
+  color from a percentage here. The percentage always stands beside it.
+- The bar with the views and the dates is arranged by the width of the dashboard, not of the window,
+  because the chat list takes some of it (`@container dash`, in em for enlarged text). In Day the
+  name of the day stands over its date, between the arrows; "Today" under another day leads back.
 - In Week and Month, calories, protein and fat come first and larger, then carbs and fiber.
 - Today is this device's date. Days, weights and scans are listed newest first; charts run from
   old to new. A day in Week or Month opens it in Day.
@@ -135,4 +142,4 @@ last 30) and Scans, from the [dashboard API](../diet/README.md#dashboard-api). `
   of the same view stay, marked as possibly out of date, and those of another view are cleared. When
   the records themselves cannot be read (`records_invalid`, `records_unconverted`), all are cleared.
 - Charts are SVG built with attributes, because of the page policy above. Each value in a chart
-  is also in text beside it, except the earlier weigh-ins of the small line in Day.
+  is also in text beside it.
