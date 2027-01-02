@@ -492,9 +492,12 @@ private extension Columns {
 
 /// The size in which the longest of some texts is as wide as the room, or the size itself where that has room.
 private func size(of texts: [String], in room: Double, upTo size: Double, _ weight: UIFont.Weight = .regular) -> Double {
-    let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-    let longest = texts.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+    let longest = texts.map { width(of: $0, size, weight) }.max() ?? 0
     return longest <= room || room <= 0 ? size : size * room / longest
+}
+
+private func width(of text: String, _ size: Double, _ weight: UIFont.Weight) -> Double {
+    (text as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)]).width
 }
 
 /// Which goal held when, where it changes in the range.
@@ -576,7 +579,7 @@ private struct Instead: View {
         let room = max(to - from - 4, 0), alignment = hangs ? Alignment.top : .bottom, all = ["open", "no record"]  // in one size
         if columns.count > 7 {} else if let words = day.without {
             Group {
-                if textSize.isAccessibilitySize { Words(text: words, near: all, width: columns.each, height: room, alignment: alignment) } else {
+                if textSize.isAccessibilitySize { Words(text: words, near: all, width: columns.each, height: room, alignment: alignment, ground: .card) } else {
                     Lines(words: words.components(separatedBy: " "), near: all.flatMap { $0.components(separatedBy: " ") }, width: columns.each - 2).fixedSize(horizontal: false, vertical: true)
                         .frame(width: columns.each - 2, height: room, alignment: alignment)
                 }
@@ -588,7 +591,8 @@ private struct Instead: View {
     }
 }
 
-/// Each day's net from a real zero line, with the sign of the goal upward, and the goal as a line that steps where it changed.
+/// Each day's net from a real zero line, with the sign of the goal upward, and the goal as a line that steps where it changed. In a
+/// week the size of each net stands at the end of its bar.
 private struct NetPlot: View {
     let chart: WeekRecords.Calories.Net.Chart
     let goals: WeekRecords.Goals?
@@ -596,11 +600,34 @@ private struct NetPlot: View {
     let columns: Columns
     let height: Double
     let over, under: Double  // the room above and below for what stands beside the ends of the scale
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
+
+    /// On its end at the largest text sizes, as in Breakdown, or else in the size in which the longest leaves a gap beside it.
+    private struct Figure { let text: String, day: Int, size: Double, wide: Double, at: BarFigure }
+
+    private var figures: [Figure] {
+        let texts = days.isMonth ? [] : days.indices.compactMap { day in days[day].state == "counted" ? chart.days[day].figure.map { (day, number(of: $0)) } : nil }
+        let turned = textSize.isAccessibilitySize, size = turned ? caption2 : size(of: texts.map(\.1), in: columns.each - 7, upTo: caption2, .semibold)
+        return texts.compactMap { day, text in
+            guard let value = chart.days[day].value else { return nil }
+            let long = width(of: text, size, .semibold) + 2, digits = size * 0.72 + 2
+            return Figure(text: text, day: day, size: size, wide: turned ? digits : long, at: BarFigure(value: value, goal: chart.days[day].goal, high: turned ? long : digits))
+        }
+    }
 
     var body: some View {
-        let scale = chart.marks(height: height, word: columns.word) + chart.sideMarks(word: columns.word)
-        let free = chart.inset(scale, height: height, word: columns.word, over: over, under: under), own = height - free.top - free.bottom
-        drawing(scale, height: own).frame(height: own).padding(.top, free.top).padding(.bottom, free.bottom)
+        let scale = { chart.marks(height: $0, word: columns.word) + chart.sideMarks(word: columns.word) }, figures = figures
+        let free = chart.inset(height: height, word: columns.word, over: over, under: under, figures: figures.map(\.at), marks: scale), own = height - free.top - free.bottom
+        ZStack(alignment: .topLeading) {
+            drawing(scale(own), height: own)
+            ForEach(figures, id: \.day) { figure in
+                Text(figure.text).font(.system(size: figure.size, weight: .semibold)).monospacedDigit().fixedSize().rotationEffect(.degrees(textSize.isAccessibilitySize ? -90 : 0))
+                    .frame(width: figure.wide, height: figure.at.high).background(Color.card)  // no line goes through it
+                    .position(x: columns.middle(figure.day), y: chart.middle(of: figure.at, height: own))
+            }
+        }
+        .frame(height: own).padding(.top, free.top).padding(.bottom, free.bottom)
             .accessibilityHidden(true)
     }
 
@@ -614,13 +641,15 @@ private struct NetPlot: View {
                     let bar = chart.bar(value, height: height), tall = max(bar.long, 2)
                     BarShape(cut: chart.days[day].cut, down: bar.down).fill(Color.level(chart.days[day].level))
                         .frame(width: columns.bar, height: tall).position(x: columns.middle(day), y: zero + (bar.down ? tall : -tall) / 2)
-                } else {
-                    let room = chart.room(goal: chart.days[day].goal, height: height)
-                    Instead(day: days[day], at: day, columns: columns, from: room.from, to: room.to, hangs: room.hangs)
                 }
             }
             ForEach(Array(steps(chart.days.map { $0.goal.map(y) }).enumerated()), id: \.offset) { _, run in
                 Path { $0.addLines(run.map { CGPoint(x: columns.margin + $0.x * columns.each, y: $0.y) }) }.stroke(Color.goal, lineWidth: 2)
+            }
+            ForEach(chart.days.indices.filter { days[$0].state != "counted" || chart.days[$0].value == nil }, id: \.self) { day in
+                // On its end it needs all the height there is, and like a figure stands before the goal's line.
+                let room = chart.room(goal: textSize.isAccessibilitySize ? nil : chart.days[day].goal, height: height)
+                Instead(day: days[day], at: day, columns: columns, from: room.from, to: room.to, hangs: room.hangs)
             }
             ForEach(scale, id: \.words) { Scale(words: $0.words, columns: columns, at: y($0.value) + $0.shift) }
         }
@@ -633,10 +662,11 @@ private struct Words: View {
     var near: [String] = []
     let width, height: CGFloat
     let alignment: Alignment
+    var ground = Color.clear  // behind them, where a line would go through them
     @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
 
     var body: some View {
-        Turned { Text(text).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5).rotationEffect(.degrees(-90)) }
+        Turned { Text(text).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5).background(ground).rotationEffect(.degrees(-90)) }
             .font(.system(size: size(of: near + [text], in: height - 1, upTo: min(caption2, 20)))).frame(width: width, height: height, alignment: alignment).accessibilityHidden(true)
     }
 }
@@ -656,7 +686,7 @@ private struct Turned: Layout {
 
 /// Two views that take the same room, so that nothing moves between them. Net: each day's net against its goal. Breakdown:
 /// two bars a day, what was burned, the base burn with the exercise on it, and what was eaten, by type, or for a month three rows
-/// of thin bars. In a week the day's net stands above both. Without a base burn there is no net, and only the breakdown.
+/// of thin bars. In a week the day's net stands at its bar in Net, and in a row above the bars of Breakdown. Without a base burn there is no net, and only the breakdown.
 private struct CaloriesCard: View {
     let calories: WeekRecords.Calories
     let days: [WeekRecords.Entry]
@@ -697,11 +727,9 @@ private struct CaloriesCard: View {
         VStack(alignment: .leading, spacing: 6) {
             line
             goals.opacity(breakdown ? 0 : 1).accessibilityHidden(breakdown)
-            figures
-            plot { columns, height in
-                if !breakdown, let chart {
-                    ZStack { NetPlot(chart: chart, goals: calories.net.goals, days: days, columns: columns, height: height, over: 18, under: 30); choice(columns) }  // the row of nets
-                } else {
+            VStack(alignment: .leading, spacing: 6) {
+                figures
+                plot { columns, _ in
                     let places = places(columns)
                     ZStack {
                         parts(columns, places)
@@ -712,8 +740,16 @@ private struct CaloriesCard: View {
                         }
                     }
                 }
+                .frame(height: height)
             }
-            .frame(height: height)
+            .opacity(breakdown ? 1 : 0).accessibilityHidden(!breakdown)
+            .overlay {
+                if !breakdown, let chart {
+                    plot { columns, height in
+                        ZStack { NetPlot(chart: chart, goals: calories.net.goals, days: days, columns: columns, height: height, over: 0, under: 30); choice(columns) }
+                    }
+                }
+            }
             row { day in name(day) }
         }
     }
@@ -788,7 +824,8 @@ private struct CaloriesCard: View {
         ZStack(alignment: .leading) {
             if let chart { headline(chart).opacity(breakdown || detail != nil ? 0 : 1).accessibilityHidden(breakdown) }
             legend.opacity(breakdown && detail == nil ? 1 : 0)
-            DetailBox(text: days.indices.map(line).max { $0.count < $1.count } ?? "").hidden()
+            DetailBox(text: calories.days.compactMap(\.line).max { $0.count < $1.count } ?? "").hidden()
+            DetailBox(text: chart?.days.compactMap(\.detail).max { $0.count < $1.count } ?? "").hidden()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay { if let detail { AboveDay(margin: margin.width, count: days.count, day: detail.day) { DetailBox(text: detail.text) } } }
@@ -814,21 +851,20 @@ private struct CaloriesCard: View {
         }
     }
 
-    /// The size of the net, which stands above a day; in Net only where there is a bar.
-    private func net(_ day: Int) -> String? { breakdown || days[day].state == "counted" ? netSize(day) : nil }
-    private func netSize(_ day: Int) -> String? { chart?.days[day].figure.map(number) }
+    /// The size of a day's net.
+    private func net(_ day: Int) -> String? { chart?.days[day].figure.map(number) }
 
-    /// The nets in a row above the bars, all in the size in which the longest leaves a gap beside it.
+    /// The nets in a row above the bars of Breakdown, all in the size in which the longest leaves a gap beside it.
     private var figures: some View {
         let columns = Columns(margin: margin.width, width: figuresWidth, count: days.count)
-        let size = size(of: days.indices.compactMap(netSize), in: columns.each - 7, upTo: caption2, .semibold)
+        let size = size(of: days.indices.compactMap(net), in: columns.each - 7, upTo: caption2, .semibold)
         return ZStack(alignment: .bottomLeading) {
             row(.bottom) { day in
                 upright {
                     Text(net(day) ?? " ").font(textSize.isAccessibilitySize ? .caption2 : .system(size: size)).fontWeight(.semibold).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
                 }
             }
-            if breakdown, chart != nil {
+            if chart != nil {
                 Text("Net").foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5).frame(width: margin.width - 4, alignment: .leading)
             }
         }

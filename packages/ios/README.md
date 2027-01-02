@@ -206,7 +206,10 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
   there the words move and the bars keep their height. All words of a scale have the size in which "surplus" has room in the
   margin, which grows with the text (`Columns.word`). At the accessibility text sizes the net of that view
   has two lines over it, as a chosen day's net and base burn need them there.
-  A bar with `cut` ends jagged at the edge of the drawing. Breakdown has two
+  A bar with `cut` ends jagged at the edge of the drawing. In Week each net stands directly beyond the end of its bar
+  (`middle(of:)`), and the drawing leaves room for it. It has the card's background, so that a goal's line goes behind it, and
+  moves beyond a line that would touch its near edge. At the accessibility text sizes it stands on its end, as "no record" does.
+  Breakdown has the nets in a row over its bars, and Month has none. Breakdown has two
   bars a day: burned, and eaten by type. There a tap takes the nearest part of the bar under it, because a small one is lower
   than a finger, or where there is none the day. Without a base burn there is no net, and only Breakdown shows.
 - A nutrient's bar stands on zero and fills a gray track up to the day's goal. Above the goal it goes on, with a line across it

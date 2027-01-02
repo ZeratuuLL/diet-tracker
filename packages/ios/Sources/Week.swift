@@ -53,6 +53,9 @@ protocol Upright {
 /// Words under each other beside a scale, with their middle at a level of it or so much lower.
 struct Mark: Equatable { let words: [String]; let value, shift: Double }
 
+/// What stands at the end of a day's bar: how high it is drawn, and the goal whose line can come near it.
+struct BarFigure: Equatable { let value: Double; let goal: Double?; let high: Double }
+
 extension Upright {
     /// Where a value stands, from 0 at the top of the drawing to 1 at its bottom. One beyond an end stands there.
     func place(_ value: Double) -> Double {
@@ -90,16 +93,30 @@ extension Upright {
         }
     }
 
+    /// The middle of a bar's figure, which is so high and stands directly beyond the bar's end. A goal's line that would touch its near
+    /// edge goes between the two; any other that meets it goes behind it, and never along its far edge.
+    func middle(of figure: BarFigure, height: Double) -> Double {
+        let bar = bar(figure.value, height: height), way = bar.down ? 1.0 : -1
+        let near = place(0) * height + way * (max(bar.long, 2) + 2)
+        let line = figure.goal.map { way * (place($0) * height - near) } ?? -.infinity  // from the near edge, and 1 to both sides
+        let more = line > -2 && line < 3 ? line + 2 : abs(line - figure.high) < 1 ? line + 1 - figure.high : 0
+        return near + way * (more + figure.high / 2)
+    }
+
     /// How much lower the drawing begins, and higher it ends, so that its marks reach no further than `over` and `under` beyond the
-    /// height that it has.
-    func inset(_ marks: [Mark], height: Double, word: Double, over: Double, under: Double) -> (top: Double, bottom: Double) {
+    /// height that it has, and the figures of its bars not at all.
+    func inset(height: Double, word: Double, over: Double, under: Double, figures: [BarFigure] = [], marks: (Double) -> [Mark]) -> (top: Double, bottom: Double) {
         var top = 0.0, bottom = 0.0
-        for _ in 0..<5 {  // each of the two changes the other a little
-            let ends = marks.map { mark in
-                let middle = place(mark.value) * (height - top - bottom) + mark.shift, half = Double(mark.words.count) * word / 2
-                return (half - middle - over, middle + half - (height - top - bottom) - under)
+        for _ in 0..<20 {  // each of the two changes the other a little
+            let own = height - top - bottom
+            for mark in marks(own) {
+                let middle = place(mark.value) * own + mark.shift, half = Double(mark.words.count) * word / 2
+                (top, bottom) = (max(top, half - middle - over), max(bottom, middle + half - own - under))
             }
-            (top, bottom) = (max(ends.map(\.0).max() ?? 0, 0), max(ends.map(\.1).max() ?? 0, 0))
+            for figure in figures {
+                let middle = middle(of: figure, height: own), half = figure.high / 2
+                (top, bottom) = (max(top, half - middle), max(bottom, middle + half - own))
+            }
         }
         return (top, bottom)
     }
