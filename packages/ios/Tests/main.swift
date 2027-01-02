@@ -615,7 +615,7 @@ func netBars(_ row: WeekRecords.Calories.Row, _ values: [Double]) -> [[Double]] 
 check(try netBars(early("negative", -500, 0), [-446, -256, 46, -600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [2, 0, 0]], "a bar goes the way of its sign, also where the scale has no room for it")
 check(try netBars(early("positive", 0, 500), [446, 256, -46, 600, 0]) == [[45, 0, 0], [26, 0, 0], [4, 1, 1], [50, 0, 1], [2, 0, 0]], "and with a goal above zero")
 func overRows(_ day: Int, isToday: Bool = false) -> [String] { rows.map { monthly.words(of: $0, on: day, isToday: isToday) } }
-check(overRows(0) == ["1681 kcal", "387 kcal", "446 kcal deficit · base burn 1740"] && overRows(1) == ["no record", "none", "—"]
+check(overRows(0) == ["1681 kcal", "387 kcal", "446 kcal deficit\u{a0}· base\u{a0}burn\u{a0}1740"] && overRows(1) == ["no record", "none", "—"]
       && overRows(2, isToday: true) == ["1919 kcal so far", "none", "179 kcal surplus so far"] && overRows(1, isToday: true) == ["no record so far", "none", "—"], "a chosen day over them")
 let wide = Columns(margin: 34, width: 349, count: 7), thin = Columns(margin: 34, width: 344, count: 31)
 check(thin.each == 10 && thin.middle(0) == 39 && thin.middle(30) == 339 && [43.9, 44, 343.9].map(thin.day) == [0, 1, 30], "the columns of a month")

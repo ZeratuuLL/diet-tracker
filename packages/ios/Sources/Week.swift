@@ -250,7 +250,7 @@ struct WeekRecords: Decodable, Equatable {
             guard row.name == "net" else { return (row.values[day].map { figure($0, "kcal") } ?? (row.name == "eaten" ? "no record" : "none")) + soFar }
             guard let net = net.chart?.days[day].figure else { return "—" }
             let base = days[day].burned?.parts.first { $0.type == "base" }
-            return net + (base.map { " · base burn \(figure($0.kcal))" } ?? "")
+            return net + (base.map { "\u{a0}· base\u{a0}burn\u{a0}\(figure($0.kcal))" } ?? "")
         }
     }
     struct Share: Decodable, Equatable, Identifiable {

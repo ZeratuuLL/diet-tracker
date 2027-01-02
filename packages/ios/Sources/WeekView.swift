@@ -675,7 +675,8 @@ private struct CaloriesCard: View {
     private struct Place { let id: String, day: Int, kind: String, part: WeekRecords.Calories.Part, frame: CGRect }
 
     private var chart: WeekRecords.Calories.Net.Chart? { calories.net.chart }
-    private var caption: Double { min(scaledCaption, 44) }  // over each of a month's rows
+    private var caption: Double { min(scaledCaption, 44) }  // a line over a month's rows
+    private var netLines: Double { textSize.isAccessibilitySize ? 2 : 1 }  // of them, for a day's net and its base burn
     private var word: Double { Columns(margin: margin.width, width: 0, count: 1).word }  // on a scale; two of them need room beside a row
     private var breakdown: Bool { wanted || chart == nil }
     private var chosen: Int? { days.indices.first { selected == id($0) } }
@@ -726,7 +727,7 @@ private struct CaloriesCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             ZStack {
                 if let chart { VStack(spacing: 6) { ZStack { netHead; headline(chart) }; goals; Color.clear.frame(height: height + 2 * air) } }
-                VStack(spacing: 4) { rowsHead; Color.clear.frame(height: max(height, 3 * (caption + 2.45 * word)) + 2 * air) }
+                VStack(spacing: 4) { rowsHead; Color.clear.frame(height: max(height, (2 + netLines) * caption + 3 * 2.45 * word) + 2 * air) }
             }
             .hidden()
             .overlay {
@@ -918,14 +919,15 @@ private struct CaloriesCard: View {
     /// A month's breakdown, under each other on the same days: over its bars the name of each row and its figure, or what the chosen
     /// day has there. The net has the scale and the colors of the other view.
     private func rows(_ columns: Columns, _ height: Double) -> some View {
-        let rows = calories.rows ?? [], each = (height + air) / Double(max(rows.count, 1)), tall = each - air - caption
+        let rows = calories.rows ?? [], over = rows.map { $0.name == "net" ? netLines * caption : caption }
+        let tall = (height + air - over.reduce(0, +)) / Double(max(rows.count, 1)) - air
         return ZStack(alignment: .topLeading) {
             ForEach(Array(rows.enumerated()), id: \.element.name) { index, row in
-                let top = each * Double(index), y = { (value: Double) in top + caption + row.place(value) * tall }, zero = y(0)
+                let top = over[..<index].reduce(0, +) + (tall + air) * Double(index), y = { (value: Double) in top + over[index] + row.place(value) * tall }, zero = y(0)
                 let said = chosen.map { calories.words(of: row, on: $0, isToday: days[$0].isToday) } ?? row.figure ?? ""
                 Text("\(Text(row.title).fontWeight(.semibold).foregroundStyle(.primary)) \(said)").foregroundStyle(chosen == nil ? .secondary : .primary).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .frame(width: columns.width - columns.margin, height: caption, alignment: .leading).offset(x: columns.margin, y: top)
+                    .lineLimit(over[index] > caption ? 2 : 1).minimumScaleFactor(0.5)
+                    .frame(width: columns.width - columns.margin, height: over[index], alignment: over[index] > caption ? .bottomLeading : .leading).offset(x: columns.margin, y: top)
                 ForEach(row.marks(height: tall, word: columns.word, under: 6), id: \.value) { mark in
                     columns.level(y(mark.value)).stroke(Color.track, lineWidth: 1)
                     Scale(words: mark.words, columns: columns, at: y(mark.value) + mark.shift)
