@@ -402,27 +402,29 @@ private struct BarShape: Shape {
     }
 }
 
-/// On a day without a bar: why, over the line from which the bars go, level or with very large text upright, or a dash.
+/// On a day without a bar: why, over the line from which the bars go or hanging from it, level or with very large text upright,
+/// or a dash.
 private struct Instead: View {
     let day: WeekRecords.Entry
     let at: Int
     let columns: Columns
-    var top = 0.0
-    let zero: Double  // that line
+    var from = 0.0
+    let to: Double  // that line, or the end of the drawing when they hang
+    var hangs = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let room = max(zero - 4 - top, 0)
+        let room = max(to - from - 4, 0), alignment = hangs ? Alignment.top : .bottom
         if let words = day.without {
             Group {
-                if textSize.isAccessibilitySize { Words(text: words, width: columns.each, height: room, alignment: .bottom) } else {
+                if textSize.isAccessibilitySize { Words(text: words, width: columns.each, height: room, alignment: alignment) } else {
                     Lines(words: words.components(separatedBy: " ")).fixedSize(horizontal: false, vertical: true)
-                        .frame(width: columns.each - 2, height: room, alignment: .bottom)
+                        .frame(width: columns.each - 2, height: room, alignment: alignment)
                 }
             }
-            .position(x: columns.middle(at), y: top + room / 2)
+            .position(x: columns.middle(at), y: from + (hangs ? 4 : 0) + room / 2)
         } else if day.state == "counted" {
-            Capsule().fill(.secondary).frame(width: 10, height: 2).position(x: columns.middle(at), y: zero - 6)
+            Capsule().fill(.secondary).frame(width: 10, height: 2).position(x: columns.middle(at), y: hangs ? from + 6 : to - 6)
         }
     }
 }
@@ -444,9 +446,8 @@ private struct NetPlot: View {
                     BarShape(cut: chart.days[day].cut, down: down).fill(Color.level(chart.days[day].level))
                         .frame(width: columns.bar, height: tall).position(x: columns.middle(day), y: zero + (down ? tall : -tall) / 2)
                 } else {
-                    // The line of a goal above zero does not cross the words: they stand below it, or over it where it leaves no room.
-                    let goal = min(chart.days[day].goal.map(y) ?? 0, zero), below = zero - goal >= 32
-                    Instead(day: days[day], at: day, columns: columns, top: below ? goal : 0, zero: below ? zero : goal)
+                    let room = chart.room(goal: chart.days[day].goal, height: height)
+                    Instead(day: days[day], at: day, columns: columns, from: room.from, to: room.to, hangs: room.hangs)
                 }
             }
             ForEach(Array(steps(chart.days.map { $0.goal.map(y) }).enumerated()), id: \.offset) { _, run in
@@ -781,7 +782,7 @@ private struct TrackPlot: View {
                         Rectangle().fill(Color.card).frame(width: columns.bar, height: 2).position(x: columns.middle(day), y: height * (1 - tracker.height(goal)))
                     }
                 } else {
-                    Instead(day: days[day], at: day, columns: columns, zero: height)
+                    Instead(day: days[day], at: day, columns: columns, to: height)
                 }
             }
         }

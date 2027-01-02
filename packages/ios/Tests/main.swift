@@ -513,6 +513,10 @@ func chart(_ up: String, _ low: Double, _ high: Double) throws -> WeekRecords.Ca
 check(try [-700, 300, 50].map(chart("positive", -700, 300).place) == [1, 0, 0.25], "without a negative goal more is up")
 check(try chart("negative", -900, 100).aside(-100) == -1 && chart("negative", -900, 100).aside(-160) == 0 && chart("negative", -900, 100).aside(50) == 1
       && chart("positive", -900, 100).aside(-50) == 1 && chart("negative", -900, 100).aside(0) == -1, "a goal's name stands away from a zero that is near")
+func room(_ up: String, _ low: Double, _ high: Double, _ goal: Double?) throws -> [Double] { let room = try chart(up, low, high).room(goal: goal, height: 150); return [room.from, room.to, room.hangs ? 1 : 0] }
+check(try room("negative", -900, 100, -450) == [67.5, 135, 0] && room("negative", -900, 100, -60) == [0, 126, 0] && room("positive", -300, 200, nil) == [0, 60, 0],
+      "the words of a day without a bar stand on the zero line, and its goal does not cross them")
+check(try room("positive", -700, 0, nil) == [0, 150, 1] && room("negative", -100, 900, -50) == [15, 150, 1], "they hang from it when there is no room above")
 let noNet = try AgentAPI.decoder.decode(WeekRecords.Calories.Net.self, from: Data(#"{"up": null, "low": null, "high": null, "ticks": [], "headline": null, "notice": "No base burn set. You can set it in chat.", "days": null}"#.utf8))
 check(noNet.chart == nil && noNet.notice == "No base burn set. You can set it in chat.", "no net without a base burn, and why")
 check(["today", "empty", "counted", "future"].map { WeekRecords.Entry(date: Day("2026-12-31")!, state: $0).without } == ["open", "no record", nil, nil], "the words of a day without a bar")

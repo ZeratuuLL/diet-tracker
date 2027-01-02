@@ -92,6 +92,13 @@ struct WeekRecords: Decodable, Equatable {
                     return (up == "negative" ? held - low : high - held) / (high - low)
                 }
 
+                /// Where the words of a day without a bar have room in a drawing of this height: over the zero line and below the
+                /// day's goal, or over a goal that leaves none, or else they hang from the zero line.
+                func room(goal: Double?, height: Double, least: Double = 32) -> (from: Double, to: Double, hangs: Bool) {
+                    let zero = place(0) * height, line = min(goal.map { place($0) * height } ?? 0, zero)
+                    return zero - line >= least ? (line, zero, false) : line >= least ? (0, line, false) : (zero, height, true)
+                }
+
                 /// On which side of its line the name of a goal stands: beside it, or beyond it where the zero is too near,
                 /// above (-1) or below (1).
                 func aside(_ goal: Double) -> Int {
