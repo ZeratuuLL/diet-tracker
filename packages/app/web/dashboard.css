@@ -158,9 +158,6 @@
 
 .range-back::after { content: ""; position: absolute; inset: -26px -20px -2px; }
 
-/* Without the arrows, the days of a month start at the edge. */
-.step[hidden] + .range-text { text-align: left; }
-
 /* The ways to choose the days of a range: small and close under its dates, and 44 px to press. */
 .range-kinds {
   display: grid;
@@ -294,8 +291,6 @@
   color: var(--muted);
 }
 
-.aside + .figures, .aside + .chart { margin-top: 12px; }
-
 .dash-content > .none {
   padding: 72px 0;
   font-size: 16px;
@@ -323,42 +318,6 @@
 /* ---------- figures ---------- */
 
 .dash dl, .dash dd { margin: 0; }
-
-/* Twelve columns: the calorie figures, then protein and fat wider than carbs and fiber. */
-.figures {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.figure { grid-column: span 4; }
-
-.figure dt {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.figure dd {
-  font-size: 32px;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-}
-
-.figure .unit { font-size: 16px; letter-spacing: 0; }
-
-.figure.eaten dd { font-size: 48px; line-height: 1.1; }
-
-.figure.exercise { align-self: end; }
-
-.figure.protein { grid-column: 1 / span 4; }
-
-.figure.carbs, .figure.fiber { grid-column: span 2; align-self: end; }
-
-.figure.carbs dd, .figure.fiber dd { font-size: 18px; line-height: 1.6; }
-
-.figure.carbs .unit, .figure.fiber .unit { font-size: 14px; }
 
 /* The weight and its change in one row, in the middle of the height it shares with the calories. The
    type follows the width of the card, so that the longest row fits: "181.7 lb", "↓ 12.3 lb". */
@@ -783,8 +742,6 @@ button.step-column { cursor: help; }
 
 .lists > .aside { padding: 0 8px; }
 
-.points { margin: 0; padding: 0; list-style: none; }
-
 .record-panel { padding: 0 12px; background: var(--panel); border-radius: 10px; }
 
 .record-panel.food { --panel: var(--food-panel); --line: var(--food-line); --circle: var(--food-circle); --icon: var(--food-icon); }
@@ -874,18 +831,6 @@ button.step-column { cursor: help; }
 }
 
 @container (max-width: 639.98px) {
-  .figures { gap: 14px 12px; }
-
-  .figure { grid-column: span 6; }
-
-  .figure.eaten { grid-column: 1 / -1; }
-
-  .figure.protein { grid-column: 1 / span 6; }
-
-  .figure.carbs, .figure.fiber { grid-column: span 6; }
-
-  .figure.exercise dd, .figure.protein dd, .figure.fat dd { font-size: 28px; }
-
   .targets { gap: 12px; }
 
   /* In every column, so that the bars stay on one line. */
@@ -989,20 +934,21 @@ button.step-column { cursor: help; }
 .week-weight > .change { padding: 0 14px; }
 
 /* The names beside the chart, or over it where there is no room. The chart's own left edge is for
-   its scale, so the days begin at the same place in every card. */
+   its scale, so the days begin at the same place in every card. It is as wide as "surplus". */
 .week-card {
-  --gutter: 36px;
+  --gutter: max(47px, 4em);  /* of the chart's text */
   --plot: 64px;
   --over: 26px;
   --goal: color-mix(in srgb, var(--text) 80%, var(--surface));
   display: grid;
   grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   column-gap: 12px;
   padding-top: 10px;
   padding-bottom: 12px;
 }
 
-.week-head { grid-column: 1; padding-top: 8px; }
+.week-head { grid-row: 1 / 3; grid-column: 1; padding-top: 8px; }
 
 .week-head h3 { margin: 0; }
 
@@ -1010,14 +956,23 @@ button.step-column { cursor: help; }
 
 .week-figure .unit { font-size: 14px; line-height: 1; }
 
+/* Which goal held when, where it changes, and the line at which another one begins. */
+.week-goals { grid-row: 1; grid-column: 2; margin: 11px 0 0; padding-left: var(--gutter); font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.week-goals > span { display: inline-block; font-size: 13px; }
+
+.week-start { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--muted); }
+
 .week-chart { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
+
+.week-goals + .week-chart { grid-row: 2; }
 
 .week-chart {
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--days), minmax(0, 1fr));
   align-items: start;
-  padding: var(--over) 0 0 var(--gutter);
+  padding: var(--top, var(--over)) 0 0 var(--gutter);
   font-size: 12px;
   touch-action: pan-y pinch-zoom;  /* sideways a finger selects the days */
   -webkit-user-select: none;
@@ -1043,7 +998,7 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 
 .week-plot { position: relative; display: block; height: var(--plot); border-bottom: 1px solid var(--no-goal); }
 
-.week-back { position: absolute; top: var(--over); right: 0; left: 0; height: var(--plot); pointer-events: none; }
+.week-back { position: absolute; top: var(--top, var(--over)); right: 0; left: 0; height: var(--plot); pointer-events: none; }
 
 .week-back svg, .week-grid { position: absolute; right: 0; left: var(--gutter); }
 
@@ -1111,25 +1066,40 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 .week-edge { position: absolute; left: 50%; width: min(56%, 32px); height: 2px; margin-bottom: -1px; background: var(--surface); transform: translateX(-50%); }
 
 /* Below the zero line, and past the end of the drawing. */
-.week-bar.down { border-radius: 0 0 4px 4px; }
+.week-bar.down { bottom: auto; border-radius: 0 0 4px 4px; }
 
-.week-bar.cut { border-radius: 0; clip-path: polygon(0 5px, 25% 0, 50% 5px, 75% 0, 100% 5px, 100% 100%, 0 100%); }
+.week-bar.cut { --teeth: min(5px, 60%); min-height: 4px; border-radius: 0; clip-path: polygon(0 var(--teeth), 25% 0, 50% var(--teeth), 75% 0, 100% var(--teeth), 100% 100%, 0 100%); }
 
-.week-bar.cut.down { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), 75% 100%, 50% calc(100% - 5px), 25% 100%, 0 calc(100% - 5px)); }
+.week-bar.cut.down { --teeth: max(100% - 5px, 40%); clip-path: polygon(0 0, 100% 0, 100% var(--teeth), 75% 100%, 50% var(--teeth), 25% 100%, 0 var(--teeth)); }
 
 .week-zero { position: absolute; right: 0; left: 0; height: 1px; margin-bottom: -1px; background: var(--no-goal); }
 
 /* The net goes both ways from its own zero line. */
 [data-shows="net"] .week-plot { border-color: transparent; }
 
-/* The nets stand over it, at the same place as in Breakdown. */
-[data-shows="net"] .week-back { top: calc(var(--over) + 22px); }
+/* The words of the scale can stand higher than the chart. */
+[data-shows="net"] .week-chart { --nets: 0px; --top: max(var(--over), var(--name) - var(--nets)); }
 
-.week-tick.over { transform: none; }
+/* In a week the nets stand over it, at the same place as in Breakdown. */
+[data-shows="net"] .week-chart:not(.thin) { --nets: 22px; }
 
-.week-tick.below { transform: translateY(100%); }
+[data-shows="net"] .week-chart:not(.thin) .week-back { top: calc(var(--top) + var(--nets)); }
 
-.week-tick > span { display: block; line-height: 12px; text-align: right; }
+.week-tick > span { display: block; line-height: 1.1em; text-align: right; }
+
+.week-tick.goal { transform: translateY(calc(50% - var(--shift))); }
+
+/* With a goal of 0 the "0" stays at its line, and "goal" stands over it. */
+.week-tick.goal-zero { transform: translateY(0.55em); }
+
+/* The name of a side, next to the "0". It can go on past the end of the chart, where nothing stands. */
+.week-tick:is(.up, .down) { line-height: 1.1em; }
+
+.week-tick.up { transform: translateY(-0.8em); }
+
+.week-tick.up.higher { transform: translateY(-1.9em); }
+
+.week-tick.down { transform: translateY(calc(100% + 0.8em)); }
 
 .week-dash { position: absolute; bottom: 0; left: 50%; width: 10px; height: 2px; margin: 0 0 6px -5px; background: var(--muted); }
 
@@ -1139,12 +1109,12 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 .week-rise { position: absolute; left: -1px; width: 2px; background: var(--goal); }
 
 /* The day that is pointed at or selected. */
-.week-column.open .week-plot, .week-aim.open .week-plot { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.week-column:is(.open, .picked) .week-plot, .week-aim.open .week-plot { background: color-mix(in srgb, var(--text) 14%, transparent); }
 
 /* The part that is pointed at stands out, and the unfinished day is lighter. */
 .week-fill { transition: opacity 0.12s; }
 
-.is-today .week-fill { opacity: 0.5; }
+.is-today :is(.week-fill, .week-row .week-bar) { opacity: 0.5; }
 
 .week-chart:has(.week-part.open) .week-part:not(.open) .week-fill { opacity: 0.45; }
 
@@ -1161,6 +1131,9 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 
 .week-card[data-testid="dash-week-calories"] { --plot: 180px; display: block; }
 
+/* Three charts need more height than one, which takes the same. */
+.week-card[data-testid="dash-week-calories"]:has(.thin) { --air: 14px; --plot: 208px; }
+
 .week-card .week-switch { margin: 0; }
 
 .week-card .week-switch h3 { font-size: inherit; }
@@ -1168,11 +1141,16 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 /* Both views in one place: the higher one gives it its height, so that nothing below moves. */
 .week-views { display: grid; }
 
-.week-view { display: grid; grid-area: 1 / 1; grid-template-columns: 148px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+.week-view { display: grid; grid-area: 1 / 1; grid-template-columns: 148px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 12px; align-items: start; }
+
+.week-view > :first-child:not(.sr-only), .week-view > .day-head { grid-row: 1 / 3; }
+
+/* The days of both views on one line, also with the goals over them in one. */
+.week-views:has(.week-goals) .week-chart { align-self: end; }
+
+.week-view .week-goals { margin-top: 1px; }
 
 .week-view.away { visibility: hidden; }
-
-.week-view .week-chart { grid-row: auto; }
 
 .week-lead .week-figure { font-size: 15px; line-height: 20px; }
 
@@ -1247,6 +1225,95 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
 .week-legend .eaten::before { background: var(--gain); }
 
+/* ---------- the days of a long range ---------- */
+
+/* The chart takes the press and the pointer, over the whole height of a day. A finger that goes up
+   or down scrolls the page. */
+.week-chart.thin { --label: max(20px, 1.4em + 3px); cursor: pointer; border-radius: 6px; outline-offset: -3px; }
+
+.thin .week-bar { border-radius: 2px 2px 0 0; }
+
+.thin .week-bar.down { border-radius: 0 0 2px 2px; }
+
+.thin .week-bar.cut { border-radius: 0; }
+
+.thin .week-point { width: 5px; height: 5px; border-width: 1px; }
+
+/* One in seven days has a label, wider than its column. */
+.week-card .thin .week-day { display: flex; justify-content: center; height: var(--label); min-height: 0; padding-top: 3px; font-size: inherit; white-space: nowrap; }
+
+/* What was eaten, the exercise and the net: three charts in the height of the one in Net, or higher
+   where the text needs it. The room over each is for its name and figure. */
+.rows .week-plot, .rows .week-back { display: grid; height: auto; }
+
+.rows .week-plot { border-color: transparent; }
+
+.week-row { --lines: 1; position: relative; height: max(28px, 2.5em, (var(--plot) - 2 * var(--air)) / 3 - 1.5em); margin-top: calc(var(--lines) * 1.5em); }
+
+/* Air over a name, so that it belongs to what is under it. */
+.week-row + .week-row { margin-top: calc(var(--lines) * 1.5em + var(--air)); }
+
+.week-back .week-row { margin-left: var(--gutter); }
+
+.week-row .week-grid { left: 0; }
+
+.week-row .week-tick { right: calc(100% + 5px); }
+
+.week-caption { position: absolute; right: 0; bottom: 100%; left: 0; margin: 0; line-height: 1.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The base burn goes to the next line whole. */
+.week-caption span span + span { display: inline-block; }
+
+.week-caption strong { margin-right: 4px; font-weight: 600; color: var(--text); }
+
+.rows:has(.week-column.picked) .week-caption span { color: var(--text); }
+
+.week-row.eaten .week-bar { background: var(--gain); }
+
+.week-row.exercise .week-bar { background: var(--loss); }
+
+/* The day that is chosen stands in the place of the card's own figure. Every day lies there, so that
+   the longest one gives the height and nothing moves. */
+.day-head { display: grid; align-items: start; min-width: 0; }
+
+.day-head > * { grid-area: 1 / 1; }
+
+.day-figures:not(.picked), .day-head:has(> .picked) > :not(.picked) { visibility: hidden; }
+
+.day-figures { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 8px; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+.day-words { font-weight: 600; }
+
+.day-words > span { display: inline-block; }
+
+.day-link {
+  position: relative;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  white-space: nowrap;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.day-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* A line of text to look at, and more to press, but not over the chart. */
+.day-link::after { content: ""; position: absolute; inset: -14px -8px -6px; }
+
+.week-view .day-link::after { inset: -4px -8px -18px; }
+
+.day-meals { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 0; padding: 0; font-size: 13px; color: var(--muted); list-style: none; }
+
+.day-meals li { display: flex; align-items: center; gap: 3px; }
+
+.day-meals .type-icon { width: 15px; height: 15px; color: var(--food-icon); }
+
 /* ---------- the week's types ---------- */
 
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -1297,7 +1364,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 @container (max-width: 639.98px) {
   .pair { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
-  .week-card { --gutter: 34px; --plot: 56px; --over: 6px; display: block; }
+  .week-card { --plot: 56px; --over: 6px; display: block; }
 
   .week-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; min-height: 24px; padding: 0; }
 
@@ -1322,7 +1389,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .week-net { letter-spacing: -0.03em; }
 
-  .week-card .description:not(.under) { top: auto; bottom: calc(100% + 1px); }
+  .week-card .description:not(.under) { top: auto; bottom: calc(100% + 1px + var(--goals)); }
 
   /* A whole day in one line, also one that is "so far". */
   [data-shows="breakdown"] .week-column > .description { font-size: 13px; }
@@ -1331,18 +1398,59 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
   .week-card:has(.open > .description:not(.under)) .week-figure,
   .week-view:has(.open > .description:not(.under)) .week-lead { visibility: hidden; }
 
+  /* On a line of its own where the date has no room beside the name, as with enlarged text. */
+  .week-head .day-head { flex: 1; min-width: min-content; text-align: right; }
+
+  .week-head .day-figures { justify-content: flex-end; }
+
+  /* The meals beside the date, so that two lines are enough. */
+  .week-view .day-link { order: -2; }
+
+  .week-view .day-meals { gap: 0 5px; order: -1; font-size: 12px; }
+
+  .week-view .day-meals li { gap: 2px; }
+
+  .week-view .day-meals .type-icon { width: 14px; height: 14px; }
+
+  .week-view .day-words { flex-basis: 100%; }
+
   .week-card .week-switch .tabs button { padding: 0 8px; }
 
-  /* The days of both views on one line, also where their first lines differ in height. */
+  .week-card .week-goals { margin-top: 4px; padding: 0; }
+
   .week-view { display: flex; flex-direction: column; align-items: stretch; }
 
   .week-view .week-chart { margin-top: auto; }
 
+  .week-views:has(.week-goals) .week-chart { align-self: auto; }
+
   .week-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 26px; margin-top: 4px; }
+
+  /* One line for the chosen day's date, and the rows take the rest of the height that Net has. Over
+     the labels the back ends where the columns do. */
+  .week-view.rows { --over: 0px; }
+
+  .rows .week-lead { min-height: 20px; }
+
+  .rows .week-chart { flex: 1; align-items: stretch; margin-top: 0; }
+
+  .rows .week-column { display: flex; flex-direction: column; align-items: stretch; }
+
+  .rows :is(.week-plot, .week-back) { grid-template-rows: repeat(3, 1fr); }
+
+  .rows .week-plot { flex: 1; }
+
+  .rows .week-back { bottom: calc(var(--label) + 1px); }
+
+  .rows .week-row { height: auto; min-height: max(28px, 2.5em, var(--plot) / 3 - var(--air) - 1.5em); margin-top: calc(var(--lines) * 1.5em + var(--air)); }
 
   .week-card[data-testid="dash-week-line"] { --over: 12px; }
 
+  .week-card[data-testid="dash-week-line"]:has(.thin) { --over: 8px; }
+
   .week-card[data-testid="dash-week-calories"] { --plot: 150px; display: block; }
+
+  .week-card[data-testid="dash-week-calories"]:has(.thin) { --plot: 178px; }
 
   .trackers .week-card { --over: 12px; }
 
@@ -1365,6 +1473,8 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .from-to .unit { font-size: 13px; }
 
+  .day-figures { gap: 0 5px; font-size: 13px; }
+
   [data-shows="breakdown"] .week-column > .description { max-width: 100%; padding: 2px 4px; font-size: 10.5px; }
 }
 
@@ -1373,8 +1483,6 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
   .week-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
   .week-half + .week-half { padding: 12px 0 0; border-top: 1px solid var(--border); border-left: 0; }
-
-  .week-card { --gutter: 2.6em; }
 
   .week-day > :first-child { display: none; }
 
@@ -1386,7 +1494,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .week-net { height: 3.2em; font-size: inherit; }
 
-  [data-shows="net"] .week-back { top: calc(var(--over) + 3.2em + 4px); }
+  [data-shows="net"] .week-chart:not(.thin) { --nets: calc(3.2em + 4px); }
 
   .week-none { width: auto; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
 
@@ -1399,6 +1507,20 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
   .type-detail, .type-share, .type-pct { grid-row: 3; }
 
   .type .item-icon { grid-row: 1 / span 3; }
+}
+
+/* The base burn of a chosen day goes on a line of its own over the net, and in very large text every
+   row has two lines. The room for them is there all the time, so the card keeps its height. */
+@container (max-width: 20.3em) {
+  .week-row:last-child { --lines: 2; }
+}
+
+@container (max-width: 14.4em) {
+  .week-row:last-child { --lines: 3; }
+}
+
+@container (max-width: 11.5em) {
+  .week-row:not(:last-child) { --lines: 2; }
 }
 
 /* ---------- line charts ---------- */
@@ -1425,20 +1547,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
 .chart .chart-value { font-size: 14px; font-weight: 650; fill: var(--text); }
 
-.points {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-  gap: 2px 24px;
-  padding-top: 12px;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.points li { display: flex; justify-content: space-between; gap: 8px; }
-
-.points li > span:first-child { color: var(--muted); }
-
-/* ---------- days and scans ---------- */
+/* ---------- scans ---------- */
 
 .grid-table {
   width: 100%;
@@ -1467,8 +1576,6 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
 .grid-table td .unit { font-size: 13px; }
 
-.grid-table td.minor { font-size: 13px; color: var(--muted); }
-
 .method {
   display: block;
   font-size: 14px;
@@ -1476,22 +1583,6 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-
-.day-link {
-  padding: 0;
-  font-size: inherit;
-  font-weight: 600;
-  text-align: left;
-  color: var(--accent);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.day-link:hover { text-decoration: underline; text-underline-offset: 2px; }
-
-.blank .day-link { font-weight: 400; color: var(--muted); }
 
 /* Too narrow for the columns, on a phone or beside the sidebar: each row becomes a block, its name,
    then the figures under their labels. In em, so that enlarged text counts as less room. */
@@ -1502,7 +1593,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .grid-table tr {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px 8px;
     padding: 12px 0;
     border-top: 1px solid var(--border);
@@ -1515,9 +1606,7 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .grid-table tbody th { grid-column: 1 / -1; }
 
-  .grid-table td { grid-column: span 4; font-weight: 600; }
-
-  .grid-table td.quarter { grid-column: span 3; }
+  .grid-table td { font-weight: 600; }
 
   .grid-table td::before {
     content: attr(data-label);
@@ -1526,22 +1615,12 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
     font-weight: 400;
     color: var(--muted);
   }
-
-  .grid-table td.minor { font-weight: 400; }
-
-  .grid-table .blank { padding: 2px 0; }
-
-  .grid-table .blank td { display: none; }
-
-  .day-link { min-height: 32px; }
 }
 
 /* ---------- phone ---------- */
 
 @media (max-width: 719.98px) {
   .dash-bar { gap: 6px; padding: 8px 12px; }
-
-  .step[hidden] + .range-text { padding-left: 4px; }
 
   .dash-body { padding: 12px 12px max(20px, env(safe-area-inset-bottom)); }
 
