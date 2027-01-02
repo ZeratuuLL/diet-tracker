@@ -612,7 +612,7 @@ private struct NetPlot: View {
         return texts.compactMap { day, text in
             guard let value = chart.days[day].value else { return nil }
             let long = width(of: text, size, .semibold) + 2, digits = size * 0.72 + 2
-            return Figure(text: text, day: day, size: size, wide: turned ? digits : long, at: BarFigure(value: value, goal: chart.days[day].goal, high: turned ? long : digits))
+            return Figure(text: text, day: day, size: size, wide: turned ? digits : long, at: BarFigure(value: value, goal: chart.days[day].goal, high: turned ? long : digits, turned: turned))
         }
     }
 

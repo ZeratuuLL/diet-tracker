@@ -544,15 +544,16 @@ check(free.top == 15.5 && free.bottom == 0 && atTop.inset(height: 178, word: 13,
 let shallow = try chart("negative", -950, 50).inset(height: 178, word: 13, over: 4, under: 6) { _ in [words[1]] }
 check(shallow.top == 0 && abs((178 - shallow.bottom) * 0.95 + 19.5 - 184) < 0.1, "and ends higher")
 // A figure 10 high at the end of its bar, in a drawing 150 high with the zero line at 135 and a goal of −400 at 75: its edges.
-func edges(_ up: String, _ low: Double, _ high: Double, _ value: Double, _ goal: Double?) throws -> [Double] {
-    let middle = try chart(up, low, high).middle(of: .init(value: value, goal: goal, high: 10), height: 150)
+func edges(_ up: String, _ low: Double, _ high: Double, _ value: Double, _ goal: Double?, turned: Bool = false) throws -> [Double] {
+    let middle = try chart(up, low, high).middle(of: .init(value: value, goal: goal, high: 10, turned: turned), height: 150)
     return [middle - 5, middle + 5].map { ($0 * 10).rounded() / 10 }
 }
 check(try edges("negative", -900, 100, -800, -400) == [3, 13] && edges("negative", -900, 100, 80, -400) == [149, 159] && edges("negative", -900, 100, -3000, -400) == [-12, -2]
       && edges("positive", -900, 100, -200, nil) == [47, 57], "over a bar that goes up, also over one that is cut, and under one that goes down")
 check(try edges("negative", -900, 100, 0, -400) == [121, 131] && edges("negative", -900, 100, -2, -400) == [121, 131], "clear of the zero line also without a bar to speak of")
-check(try edges("negative", -900, 100, -400, -400) == [63, 73] && edges("negative", -900, 100, -380, -400) == [63, 73] && edges("negative", -900, 100, -340, -400) == [72, 82]
-      && edges("negative", -900, 100, -320, -400) == [74, 84], "a goal's line goes under it, or behind it, and not along its edge")
+check(try edges("negative", -900, 100, -400, -400) == [63, 73] && edges("negative", -900, 100, -380, -400) == [63, 73] && edges("negative", -900, 100, -320, -400) == [63, 73]
+      && edges("negative", -900, 100, -290, -400) == [79.5, 89.5], "a goal's line that it would meet goes under it")
+check(try edges("negative", -900, 100, -340, -400, turned: true) == [72, 82], "but behind one that stands on its end")
 let ends = try chart("negative", -900, 100).inset(height: 170, word: 13, over: 4, under: 30, figures: [-900, 100].map { .init(value: $0, goal: nil, high: 10) }) { _ in [] }
 check(abs(ends.top - 12) < 0.1 && abs(ends.bottom - 12) < 0.1, "the drawing leaves room for the figures at its ends")
 func room(_ up: String, _ low: Double, _ high: Double, _ goal: Double?) throws -> [Double] { let room = try chart(up, low, high).room(goal: goal, height: 150); return [room.from, room.to, room.hangs ? 1 : 0] }

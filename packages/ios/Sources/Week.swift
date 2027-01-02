@@ -53,8 +53,8 @@ protocol Upright {
 /// Words under each other beside a scale, with their middle at a level of it or so much lower.
 struct Mark: Equatable { let words: [String]; let value, shift: Double }
 
-/// What stands at the end of a day's bar: how high it is drawn, and the goal whose line can come near it.
-struct BarFigure: Equatable { let value: Double; let goal: Double?; let high: Double }
+/// What stands at the end of a day's bar: how high it is drawn, the goal whose line can come near it, and whether it stands on its end.
+struct BarFigure: Equatable { let value: Double; let goal: Double?; let high: Double; var turned = false }
 
 extension Upright {
     /// Where a value stands, from 0 at the top of the drawing to 1 at its bottom. One beyond an end stands there.
@@ -93,13 +93,14 @@ extension Upright {
         }
     }
 
-    /// The middle of a bar's figure, which is so high and stands directly beyond the bar's end. A goal's line that would touch its near
-    /// edge goes between the two; any other that meets it goes behind it, and never along its far edge.
+    /// The middle of a bar's figure, which is so high and stands directly beyond the bar's end, or beyond a goal's line
+    /// that it would meet there: with the line cut behind it, what is left of that reads as a minus. One on its end would stand too far
+    /// away there, and the line goes behind it.
     func middle(of figure: BarFigure, height: Double) -> Double {
         let bar = bar(figure.value, height: height), way = bar.down ? 1.0 : -1
         let near = place(0) * height + way * (max(bar.long, 2) + 2)
         let line = figure.goal.map { way * (place($0) * height - near) } ?? -.infinity  // from the near edge, and 1 to both sides
-        let more = line > -2 && line < 3 ? line + 2 : abs(line - figure.high) < 1 ? line + 1 - figure.high : 0
+        let more = !figure.turned && line > -2 && line < figure.high + 3 ? line + 2 : 0
         return near + way * (more + figure.high / 2)
     }
 

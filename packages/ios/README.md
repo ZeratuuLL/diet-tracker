@@ -207,8 +207,8 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
   margin, which grows with the text (`Columns.word`). At the accessibility text sizes the net of that view
   has two lines over it, as a chosen day's net and base burn need them there.
   A bar with `cut` ends jagged at the edge of the drawing. In Week each net stands directly beyond the end of its bar
-  (`middle(of:)`), and the drawing leaves room for it. It has the card's background, so that a goal's line goes behind it, and
-  moves beyond a line that would touch its near edge. At the accessibility text sizes it stands on its end, as "no record" does.
+  (`middle(of:)`), or beyond a goal's line that it would meet there, and the drawing leaves room for it. At the accessibility
+  text sizes it stands on its end, as "no record" does, and has the card's background, so that the line goes behind it.
   Breakdown has the nets in a row over its bars, and Month has none. Breakdown has two
   bars a day: burned, and eaten by type. There a tap takes the nearest part of the bar under it, because a small one is lower
   than a finger, or where there is none the day. Without a base burn there is no net, and only Breakdown shows.
