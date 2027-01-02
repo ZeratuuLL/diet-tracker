@@ -125,20 +125,34 @@ class Calc(unittest.TestCase):
                                        "budget": budget, "pct": pct, "left": left, "over": over})
                 self.assertNotIn(".0", str(row))
 
-    def test_how_good_an_amount_is(self):
-        for name, arguments, expected in (
-                ("nothing of a goal", (0, 130, True), 0), ("part of a goal", (100, 130, True), 0.7692),
-                ("a goal reached", (130, 130, True), 1), ("more than a goal", (150, 130, True), 1),
-                ("nothing of a limit", (0, 60, False), 1), ("part of a limit", (45.5, 60, False), 0.2417),
-                ("at a limit", (60, 60, False), 0), ("past a limit", (75, 60, False), 0)):
+    def test_compare(self):
+        for value, target, rule, *expected in (
+                (95.8, 130, "ge", 74, False, 0.7369), (130, 130, "ge", 100, True, 1), (0, 130, "ge", 0, False, 0), (150, 130, "ge", 115, True, 1),
+                (52.2, 60, "le", 87, True, 0.13), (60, 60, "le", 100, True, 0), (75, 60, "le", 125, False, 0), (0, 60, "le", 0, True, 1),
+                (266.5, 180, "le", 148, False, 0), (266.5, 150, "ge", 178, True, 1), (24.7, 28, "ge", 88, False, 0.8821),
+                (179, -400, "le", -45, False, 0), (-20, -400, "le", 5, False, 0.05), (-157, -400, "le", 39, False, 0.3925),
+                (-400, -400, "le", 100, True, 1), (-665, -400, "le", 166, True, 1),
+                (179, 300, "ge", 60, False, 0.5967), (350, 300, "ge", 117, True, 1), (-100, 300, "ge", -33, False, 0),
+                (150, 300, "le", 50, True, 0.5), (400, 300, "le", 133, False, 0), (-200, 300, "le", -67, True, 1),
+                (-200, -400, "ge", 50, True, 0.5), (-500, -400, "ge", 125, False, 0), (100, -400, "ge", -25, True, 1),
+                (175.6, 180, "eq", 98, True, 0.9756), (198, 180, "eq", 110, True, 0.9), (200, 180, "eq", 111, False, 0.8889),
+                (162, 180, "eq", 90, True, 0.9), (113.4, 180, "eq", 63, False, 0.63), (266.5, 180, "eq", 148, False, 0.5194),
+                (360, 180, "eq", 200, False, 0), (-430, -400, "eq", 108, True, 0.925), (100, -400, "eq", -25, False, 0),
+                (-20, 0, "le", None, True, 1), (0, 0, "le", None, True, 1), (20, 0, "le", None, False, 0),
+                (-20, 0, "ge", None, False, 0), (0, 0, "ge", None, True, 1), (20, 0, "ge", None, True, 1)):
+            with self.subTest(value=value, target=target, rule=rule):
+                self.assertEqual(calc.compare(value, target, rule), dict(zip(("pct", "met", "level"), expected)))
+
+    def test_net_scale(self):
+        week = [-157, 179, -20, -665, -616, -159]
+        for name, nets, goals, low, high in (
+                ("known", week, [-400], -700, 200), ("a goal above", week, [300], -700, 300), ("a far day", [*week, 5610], [-400], -700, 1200),
+                ("far is 1000 for small ones", [-100, -4000], [], -1000, 0), ("three times the typical", [-900, -800, 9000], [], -900, 2700),
+                ("three times the goal", [100, 9000], [-500], -500, 1500), ("none but a goal", [], [-400], -400, 0),
+                ("nothing", [], [], -100, 100), ("only 0", [0], [0], -100, 100), ("whole hundreds", [-700, 200], [], -700, 200)):
             with self.subTest(name):
-                self.assertEqual(calc.level(*arguments), expected)
-        for name, net, of, expected in (
-                ("losing more", -665, -400, 1), ("losing less", -159, -400, 0.3975), ("gaining instead", 179, -400, 0),
-                ("exactly", -400, -400, 1), ("gaining less", 299, 300, 0.9967), ("losing instead", -100, 300, 0),
-                ("even, with less", -20, 0, 1), ("even", 0, 0, 1), ("even, with more", 20, 0, 0)):
-            with self.subTest(name):
-                self.assertEqual(calc.toward(net, of), expected)
+                self.assertEqual(calc.net_scale(nets, goals), {"low": low, "high": high})
+
 
     def test_estimate_flags(self):
         stated = food(210, 20, 7, 22, 5, estimated=False)

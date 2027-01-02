@@ -1,4 +1,4 @@
-// The dashboard's three answers, as packages/diet/README.md describes them, and how their figures are written.
+// The dashboard's answers but the week's, as packages/diet/README.md describes them, and how their figures are written.
 // Every figure is final: nothing here adds, rounds or converts.
 // Foundation only, so it also compiles into the macOS checks.
 import Foundation
@@ -47,7 +47,26 @@ struct Day: Decodable, Hashable {
     /// "Wed, Dec 30, 2026"
     var full: String { noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day().year()) }
 
+    /// "Wed", or "W", or "Wednesday".
+    func weekday(_ width: Date.FormatStyle.Symbol.Weekday = .abbreviated) -> String {
+        noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).weekday(width))
+    }
+
+    /// How many days it is after another, or after the Monday of its week.
+    func days(after day: Day) -> Int { Int((noon.timeIntervalSince(day.noon) / 86400).rounded()) }
+    var daysAfterMonday: Int { (Self.calendar.component(.weekday, from: noon) + 5) % 7 }
+
     func adding(_ days: Int) -> Day { Day(noon: Self.calendar.date(byAdding: .day, value: days, to: noon)!) }
+
+    /// "Dec 21 – 27" or "Dec 28 – Jan 3"; when none of it is in the year of the given day "Nov 3 – 9, 2025", or
+    /// "Dec 29, 2025 – Jan 4, 2026" from one year to the next.
+    func text(to end: Day, seen today: Day) -> String {
+        let parts = { Self.calendar.dateComponents([.year, .month, .day], from: $0) }, last = parts(end.noon)
+        let first = parts(noon), old = ![first.year, last.year].contains(parts(today.noon).year)
+        if old, first.year != last.year { return "\(text(year: true)) – \(end.text(year: true))" }
+        let days = "\(text(weekday: false)) – \(last.month == first.month ? "\(last.day!)" : end.text(weekday: false))"
+        return old ? "\(days), \(last.year!)" : days
+    }
 
     /// "Wed, Dec 30", or "Dec 30" without the weekday, or "Dec 30, 2026" with the year.
     func text(year: Bool = false, weekday: Bool = true) -> String {
@@ -67,6 +86,18 @@ func signed(_ value: Double, _ unit: String = "") -> String {
     (value < 0 ? "\u{2212}" : value > 0 ? "+" : "") + figure(abs(value), unit)
 }
 
+/// Which way a value changed, in a word and as the one arrow for it: 45 degrees up or down, or level.
+enum Way: String, Decodable {
+    case up, down, level
+
+    init(_ change: Double) { self = change < 0 ? .down : change > 0 ? .up : .level }
+
+    var symbol: String { self == .up ? "arrow.up.right" : self == .down ? "arrow.down.right" : "arrow.right" }
+
+    /// "down 0.5 kg", or "no change"
+    func words(_ unit: String, _ change: Double) -> String { self == .level ? "no change" : "\(rawValue) \(figure(abs(change), unit))" }
+}
+
 struct Totals: Decodable, Equatable {
     let kcalEaten, proteinG, fatG, carbsG, fiberG: Double
 }
@@ -80,12 +111,13 @@ struct Energy: Decodable, Equatable {
 /// A day against its calorie budget or one of its targets, computed by the server.
 struct TargetRow: Decodable, Equatable, Identifiable {
     let name, unit: String
+    let rule: String  // le, ge or eq: at most, at least or exactly
     let level: Double?  // for `Color.level`; none before anything was eaten
     let target, extra, budget, eaten, pct, left, over: Double  // the budget is the target and what exercise adds
 
     var id: String { name }
     var title: String {
-        ["kcal": "Calorie budget", "protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"][name] ?? name
+        ["kcal": rule == "le" ? "Calorie budget" : "Calorie target", "protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"][name] ?? name
     }
     var ofBudget: String { "of \(figure(budget, unit))" }
     var rest: String { over > 0 ? "\(figure(over, unit)) over" : "\(figure(left, unit)) left" }
@@ -197,13 +229,11 @@ struct DayRecords: Decodable, Equatable {
     struct WeightChange: Decodable, Equatable {
         let value: Double
         let since: Day
-
-        var arrow: String { value < 0 ? "↓" : value > 0 ? "↑" : "=" }
-        var direction: String { value < 0 ? "down" : "up" }
     }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
     let weightUnit: String  // the one set, also without any weight
+    let profileName: String?  // none was given
     let date: Day
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
@@ -242,7 +272,7 @@ struct DayRecords: Decodable, Equatable {
     /// "down 0.5 kg since Dec 29", or "no change since Dec 29"
     var weightChangeWords: String? {
         guard let weight, let change = weightChange, let since = weightSince else { return nil }
-        return "\(change.value == 0 ? "no change" : "\(change.direction) \(figure(abs(change.value), weight.unit))") \(since)"
+        return "\(Way(change.value).words(weight.unit, change.value)) \(since)"
     }
 
     /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29".
@@ -385,6 +415,7 @@ struct PeriodRecords: Decodable, Equatable {
     struct Trend: Decodable, Equatable { let unit: String?; let points: [Point]; let change: Double? }
 
     let weightUnit: String
+    let profileName: String?
     let start, end: Day
     let daysWithRecords: Int
     let perDay: [Entry]  // every day, oldest first
@@ -437,6 +468,7 @@ struct ScanRecords: Decodable, Equatable {
     }
 
     let weightUnit: String
+    let profileName: String?
     let unit: String?
     let scans: [Scan]  // oldest first
     let change: Change?

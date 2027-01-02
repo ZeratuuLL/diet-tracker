@@ -11,8 +11,8 @@ A day summary needs two chat turns: ``open_close`` when a recap is shown, then
 ``save_summary`` in a later turn of the same chat, with the day's records unchanged.
 The store cannot know whether the person confirmed; the assistant judges that.
 
-The calorie budget, each daily target and the base burn are series of entries by date, in
-``targets`` and ``resting``. An entry holds from its day until the next one of its series, so a
+The net target, each nutrient's target and the base burn are series of entries by date, in
+the ``targets`` and ``resting`` of the ``profile``. An entry holds from its day until the next one of its series, so a
 change alters no day before the one it starts on, which can be any day, also a past one.
 """
 import hashlib
@@ -137,11 +137,12 @@ def _need_start(name: str, entries: list[dict], day: str) -> None:
 
 
 def _digest(document: dict, day: str) -> str:
-    """Changes whenever a record, the budget, a target or the base burn that the day's recap shows does,
+    """Changes whenever a record, a target, its rule or the base burn that the day's recap shows does,
     and with the version of the records."""
     recapped = [document["version"], *(on_day(document, kind, day) for kind in ("food", "exercise", "weight"))]
-    recapped.append((in_force(document["resting"], day) or {}).get("kcal"))
-    recapped += [(in_force(entries, day) or {}).get("value") for entries in document["targets"].values()]
+    recapped.append((in_force(document["profile"]["resting"], day) or {}).get("kcal"))
+    held = [in_force(entries, day) or {} for entries in document["profile"]["targets"].values()]
+    recapped += [(entry.get("value"), entry.get("rule")) for entry in held]
     return hashlib.sha256(json.dumps(recapped, sort_keys=True).encode()).hexdigest()
 
 
@@ -190,7 +191,7 @@ class Records:
     @staticmethod
     def _in_kilograms(document: dict, kind: str, item: dict) -> dict:
         """Settled with the setting in the document being written, so that no change of it comes in between."""
-        return schema.in_kilograms(kind, item, document["preferences"]["weight_unit"])
+        return schema.in_kilograms(kind, item, document["profile"]["weight_unit"])
 
     def change(self, record_id: str, changes: dict) -> dict:
         """Change some of a record's own fields, given as in ``add_many``; returns the record as it is now saved."""
@@ -217,8 +218,15 @@ class Records:
         """Set the unit in which weights are shown, and taken when they come without one. No record changes."""
         unit = schema.WEIGHT_UNIT.given("unit", unit)
         with self._writing() as document:
-            document["preferences"]["weight_unit"] = unit
+            document["profile"]["weight_unit"] = unit
             return unit
+
+    def set_name(self, name: str | None) -> str | None:
+        """Set the name of the profile, None for none."""
+        name = schema.NAME.given("name", name)
+        with self._writing() as document:
+            document["profile"]["name"] = name
+            return name
 
     def open_close(self, date: str, turn: str) -> None:
         """Note that ``turn`` shows the recap of ``date`` as its records are now."""
@@ -247,17 +255,36 @@ class Records:
             return summary
 
     def set_targets(self, date: str, changes: dict) -> dict[str, list[dict]]:
-        """Set the calorie budget and targets named in ``changes`` from ``date`` on, None for none; returns every entry.
+        """Set the targets named in ``changes`` from ``date`` on, None for none; returns every entry.
 
-        Each holds until its own next later entry and replaces one of the same date.
+        Each holds until its own next later entry and replaces one of the same date. Its rule is in ``changes`` with
+        ``_rule`` after its name, and the usual one without. ``eat_kcal``, calories to eat before exercise, is saved as
+        the net target that it is with the base burn in force on ``date``.
         """
         day = valid_date(date)
         given = {name: schema.TARGET[name].given(name, changes[name]) for name in TARGETS if name in changes}
-        if not given:
-            raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)}.")
+        eat = schema.EAT_KCAL.given("eat_kcal", changes["eat_kcal"]) if "eat_kcal" in changes else None
+        if eat is not None and "net_kcal" in given:
+            raise Invalid("eat_kcal", "Give net_kcal or eat_kcal, not both.")
+        rules = {name: schema.RULE.given(f"{name}_rule", changes.get(f"{name}_rule")) for name in TARGETS}
+        for name, rule in rules.items():
+            if rule is not None and given.get(name, eat if name == "net_kcal" else None) is None:
+                raise Invalid(f"{name}_rule", f"Give {name}{' or eat_kcal' if name == 'net_kcal' else ''} with its rule.")
+        if eat is None and not given:
+            raise Invalid("targets", f"Give at least one of {', '.join(TARGETS)} or eat_kcal.")
         with self._writing() as document:
-            series = document["targets"]
-            series.update({name: _with(series[name], {"date": day, "value": value}) for name, value in given.items()})
+            if eat is not None:
+                resting = (in_force(document["profile"]["resting"], day) or {}).get("kcal")
+                if resting is None:
+                    raise Invalid("eat_kcal", f"No base burn is set on {day}, so calories to eat cannot become a net target. "
+                                              "Set the base burn first, or give the net target itself.")
+                given["net_kcal"] = eat - resting
+            series = document["profile"]["targets"]
+            for name, value in given.items():
+                rule = rules[name] or schema.usual_rule(name, value)
+                if wrong := schema.rule_fault(value, rule):
+                    raise Invalid(f"{name}_rule", wrong)
+                series[name] = _with(series[name], {"date": day, "value": value, "rule": rule})
             return series
 
     def delete_targets(self, date: str, names: list[str]) -> dict[str, list[dict]]:
@@ -267,7 +294,7 @@ class Records:
         if not names or any(name not in TARGETS for name in names):
             raise Invalid("names", f"names must be one or more of {', '.join(TARGETS)}.")
         with self._writing() as document:
-            series = document["targets"]
+            series = document["profile"]["targets"]
             for name in names:
                 _need_start(name, series[name], day)
             series.update({name: _without(series[name], day) for name in names})
@@ -280,14 +307,15 @@ class Records:
         """
         entry = {"date": valid_date(date), "kcal": schema.RESTING.given("kcal", kcal)}
         with self._writing() as document:
-            document["resting"] = _with(document["resting"], entry)
-            return document["resting"]
+            profile = document["profile"]
+            profile["resting"] = _with(profile["resting"], entry)
+            return profile["resting"]
 
     def delete_resting(self, date: str) -> list[dict]:
         """Remove the entry of ``date``, so that the one before it holds on; returns the entries left."""
         day = valid_date(date)
         with self._writing() as document:
-            entries = document["resting"]
-            _need_start("base burn", entries, day)
-            document["resting"] = _without(entries, day)
-            return document["resting"]
+            profile = document["profile"]
+            _need_start("base burn", profile["resting"], day)
+            profile["resting"] = _without(profile["resting"], day)
+            return profile["resting"]

@@ -1,4 +1,4 @@
-"""Older records become version 3, whole, or the file stays as it is."""
+"""Older records become version 4, whole, or the file stays as it is."""
 import contextlib
 import io
 import json
@@ -38,6 +38,11 @@ def scan(number, unit, date=DAY, **measures):
             **measures, "note": None, **STAMPS}
 
 
+def old_targets(kcal=None):
+    """Of versions 2 and 3."""
+    return {**{name: [] for name in schema.OLD_TARGET}, "kcal": [{"date": DAY, "value": kcal}] if kcal else []}
+
+
 def second(**changes):
     """Version 2, with weights and scans in both units."""
     return {"version": 2, "next": {"food": 2, "exercise": 2, "weight": 9, "scan": 9},
@@ -47,8 +52,7 @@ def second(**changes):
             "weight": [weight(1, 82.41, "kg"), weight(2, 180.2, "lb", "2026-03-11"), weight(3, 181.65, "lb", "2026-03-01")],
             "scan": [scan(1, "lb", total_mass=180.4, fat_mass=39.6, lean_mass=133.5, visceral_fat=1.09, body_fat_pct=22),
                      scan(2, "kg", "2026-03-20", total_mass=82.81), scan(3, None, body_fat_pct=21.55)],
-            "day_summary": [], "targets": {**schema.empty()["targets"], "kcal": [{"date": DAY, "value": 1800}]},
-            "resting": [{"date": DAY, "kcal": 1700}], "closes": {DAY: {"turn": "chat:1", "digest": "0f"}}, **changes}
+            "day_summary": [], "targets": old_targets(1800), "resting": [{"date": DAY, "kcal": 1700}], "closes": {DAY: {"turn": "chat:1", "digest": "0f"}}, **changes}
 
 
 def old():
@@ -70,7 +74,7 @@ def old():
 TYPES = {"f1": "breakfast", "f3": "drink", "e12": "other", "e13": "strength"}
 
 
-class Convert(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.maxDiff = None
         self.home = scratch()
@@ -107,6 +111,8 @@ class Convert(unittest.TestCase):
         self.assertEqual(tuple(sorted(path.name for path in self.records.folder.iterdir())), left)
         self.assertEqual([path.name for path in self.home.iterdir() if path.name not in ("diet", "types.json")], [])
 
+
+class Convert(Base):
     def test_everything(self):
         document = old()
         self.write(document)
@@ -123,8 +129,8 @@ class Convert(unittest.TestCase):
         self.assertEqual(new["food"], [{**record, "type": TYPES[record["id"]]} for record in document["food"]])
         for key in ("next", "day_summary", "closes"):
             self.assertEqual(new[key], document[key])
-        self.assertEqual((new["version"], new["preferences"], new["weight"][0]["kg"], new["scan"][0]["total_mass_kg"]),
-                         (3, {"weight_unit": "kg"}, 82.41, 84.005))
+        self.assertEqual((new["version"], new["profile"]["weight_unit"], new["weight"][0]["kg"], new["scan"][0]["total_mass_kg"]),
+                         (4, "kg", 82.41, 84.005))
         self.assertEqual([record["type"] for record in new["exercise"]],
                          ["walking", "running", "cycling", "swimming", "strength", "other", "walking", "other", "other", "other",
                           "running", "other", "strength"])
@@ -133,15 +139,15 @@ class Convert(unittest.TestCase):
                 **dict.fromkeys(schema.RECORDS["exercise"]), **{key: before[key] for key in before if key not in ("name", *LATER)},
                 "type": after["type"], "minutes": before.get("minutes"), "note": before["name"],
                 "distance_km": 4.989 if before["id"] == "e11" else None})
-        self.assertEqual(new["resting"], [])
-        self.assertEqual({name: [(entry["date"][-2:], entry["value"]) for entry in entries] for name, entries in new["targets"].items()},
-                         {"kcal": [("01", 1800), ("09", 1700)], "protein_g": [], "fat_g": [("05", 60), ("09", None)], "carbs_g": [],
+        self.assertEqual(new["profile"]["resting"], [])
+        self.assertEqual({name: [(entry["date"][-2:], entry["value"]) for entry in entries] for name, entries in new["profile"]["targets"].items()},
+                         {"net_kcal": [("01", None), ("09", None)], "protein_g": [], "fat_g": [("05", 60), ("09", None)], "carbs_g": [],
                           "fiber_g": [("01", 30)]})
         with self.assertRaises(CloseRefused) as raised:   # a recap from before is asked for again
             self.records.save_summary(DAY, "Yogurt.", "chat:2")
         self.assertEqual(raised.exception.reason, "records_changed")
         status, text = self.run_()
-        self.assertEqual((status, text), (0, "These records are version 3 already and valid.\n"))
+        self.assertEqual((status, text), (0, "These records are version 4 already and valid.\n"))
 
     def test_version_2(self):
         document = second()
@@ -155,15 +161,17 @@ class Convert(unittest.TestCase):
         self.assertIn(backup.name, text)
         self.assertEqual((backup.read_bytes(), replaced[0], replaced.count("records.json")), (raw, backup.name, 1))
         new = self.records.read()
-        for part in ("next", "food", "exercise", "day_summary", "targets", "resting", "closes"):
+        for part in ("next", "food", "exercise", "day_summary", "closes"):
             self.assertEqual(new[part], document[part])
-        self.assertEqual(new["preferences"], {"weight_unit": "lb"})
+        self.assertEqual((new["profile"]["name"], new["profile"]["resting"]), (None, document["resting"]))
+        self.assertEqual(new["profile"]["targets"], {**schema.empty()["profile"]["targets"], "net_kcal": [{"date": DAY, "value": 100, "rule": "ge"}]})
+        self.assertEqual(new["profile"]["weight_unit"], "lb")
         self.assertEqual([record["kg"] for record in new["weight"]], [82.41, 81.737, 82.395])
         self.assertEqual({**new["weight"][1], "value": 180.2, "unit": "lb"}, {**document["weight"][1], "kg": 81.737})
         self.assertEqual([[record[field] for field in ("total_mass_kg", "fat_mass_kg", "lean_mass_kg", "visceral_fat_kg", "body_fat_pct")]
                           for record in new["scan"]],
                          [[81.828, 17.962, 60.555, 0.494, 22], [82.81, None, None, None, None], [None, None, None, None, 21.55]])
-        self.assertEqual(self.run_(), (0, "These records are version 3 already and valid.\n"))
+        self.assertEqual(self.run_(), (0, "These records are version 4 already and valid.\n"))
         self.assertEqual(len(list(self.records.folder.glob("records.v*"))), 1)
 
     def test_the_unit_shown_after_it(self):
@@ -176,13 +184,13 @@ class Convert(unittest.TestCase):
             with self.subTest(unit=unit, weights=len(weights), scans=len(scans)):
                 self.write(second(weight=weights, scan=scans))
                 self.assertEqual(self.run_()[0], 0)
-                self.assertEqual(self.records.read()["preferences"], {"weight_unit": unit})
+                self.assertEqual(self.records.read()["profile"]["weight_unit"], unit)
 
         self.write({**old(), "next": dict.fromkeys(schema.KINDS, 3), "food": [], "exercise": [],
                     "weight": [weight(1, 82, "kg"), weight(2, 180.2, "lb", "2026-03-11")]})
         self.assertEqual(self.run_()[0], 0)   # both steps at once, for a version 1 file in which nothing needs a type
         new = self.records.read()
-        self.assertEqual((new["preferences"], [record["kg"] for record in new["weight"]]), ({"weight_unit": "lb"}, [82, 81.737]))
+        self.assertEqual((new["profile"]["weight_unit"], [record["kg"] for record in new["weight"]]), ("lb", [82, 81.737]))
 
     def test_every_figure_of_version_2_comes_back(self):
         for hundredths in range(1, 70000, 7):
@@ -201,31 +209,18 @@ class Convert(unittest.TestCase):
                 self.write(second(**changes))
                 self.refused("The version 2 records are not valid: " + words)
 
-    def test_a_record_lost_in_any_step_is_refused(self):
-        """Also one taken out of a list that the step's result shares with what it was given."""
-        for document, answers, step, part in ((old(), True, "typed", "closes"), (second(), None, "in_kilograms", "food")):
-            self.write(document)
-            given, convert_ = self.answers() if answers else None, getattr(convert, step)
-
-            def losing(*arguments):
-                new = convert_(*arguments)
-                new[part].clear()
-                return new
-            with self.subTest(step), mock.patch.object(convert, step, losing):
-                self.refused(f"{part} would change", "Nothing was changed.", answers=given)
-
     def test_other_old_shapes(self):
-        series = {**schema.empty()["targets"], "kcal": [{"date": DAY, "value": 1800}]}
+        net = {**schema.empty()["profile"]["targets"], "net_kcal": [{"date": DAY, "value": 100, "rule": "ge"}]}
         for changes, targets, resting in (
-                ({"targets": None}, schema.empty()["targets"], []),
-                ({"targets": series, "resting": [{"date": DAY, "kcal": 1700}]}, series, [{"date": DAY, "kcal": 1700}])):
+                ({"targets": None}, schema.empty()["profile"]["targets"], []),
+                ({"targets": old_targets(1800), "resting": [{"date": DAY, "kcal": 1700}]}, net, [{"date": DAY, "kcal": 1700}])):
             with self.subTest(changes=changes):
                 document = {**old(), "food": [], "exercise": [], **changes}
                 if changes["targets"] is None:
                     del document["targets"]
                 self.write(document)
                 self.assertEqual(self.run_()[0], 0)
-                self.assertEqual((self.records.read()["targets"], self.records.read()["resting"]), (targets, resting))
+                self.assertEqual((self.records.read()["profile"]["targets"], self.records.read()["profile"]["resting"]), (targets, resting))
 
     def test_a_types_file_must_be_the_answer_to_this_list(self):
         self.write(old())
@@ -303,8 +298,8 @@ class Convert(unittest.TestCase):
     def test_other_files(self):
         self.write({**schema.empty(), "food": [{}]})
         self.refused("food number 1 in the list: id is missing")
-        self.write({"version": 4})
-        self.refused("version 4", "Update the app")
+        self.write({"version": 5})
+        self.refused("version 5", "Update the app")
         self.records.path.write_text("{")
         self.refused("not JSON")
         self.records.path.write_text("")
@@ -341,6 +336,106 @@ class Convert(unittest.TestCase):
         self.assertIn(f"The backup {backup.name} stays.", text)
         self.assertEqual(backup.read_bytes(), raw)
         self.assertEqual(sorted(path.name for path in self.records.folder.iterdir()), ["records.json", "records.lock", backup.name])
+
+
+def third(kcal, resting, **changes):
+    """Version 3, from (day of March, value) pairs of the calorie target and of the base burn."""
+    parts = {part: value for part, value in schema.empty().items() if part != "profile"}
+    return {**parts, "version": 3, "preferences": {"weight_unit": "kg"}, "targets": {**old_targets(), "kcal": [{"date": f"2026-03-{day}", "value": value} for day, value in kcal]},
+            "resting": [{"date": f"2026-03-{day}", "kcal": value} for day, value in resting], **changes}
+
+
+class NetTarget(Base):
+    def test_every_day_keeps_its_calories_to_eat(self):
+        for name, kcal, resting, net, *words in (
+                ("one change of the base burn", [("01", 1340)], [("01", 1740), ("20", 1730)], [("01", -400), ("20", -390)], "1 from", "1 added"),
+                ("a repeated value", [("01", 1340), ("10", 1340)], [("01", 1740), ("20", 1740)], [("01", -400), ("10", -400)], "2 from", "0 added"),
+                ("a removal", [("01", 1340), ("10", None)], [("01", 1740), ("20", 1730)], [("01", -400), ("10", None)], "2 from", "0 added"),
+                ("a base burn that ends and comes back", [("01", 1340)], [("01", 1740), ("10", None), ("20", 1340)],
+                 [("01", -400), ("10", None), ("20", 0)], "1 from", "2 added", "no target for calories: 1. The old"),
+                ("a target before any base burn", [("01", None), ("02", 1340)], [("10", 1740)], [("01", None), ("02", None), ("10", -400)],
+                 "2 from", "1 added", "no target for calories: 1. The old"),
+                ("two stretches, the last without an end", [("01", 1340)], [("05", 1740), ("10", None)], [("01", None), ("05", -400), ("10", None)],
+                 "1 from", "2 added", "no target for calories: 2. The last one has no end."),
+                ("only a base burn", [], [("01", 1740)], [], "0 from", "0 added")):
+            with self.subTest(name):
+                document = third(kcal, resting)
+                self.write(document)
+                status, text = self.run_()
+                self.assertEqual(status, 0, text)
+                for word in words:
+                    self.assertIn(word, text)
+                self.assertEqual("no target for calories" in text, len(words) > 2)
+                new = self.records.read()
+                self.assertEqual(new["profile"]["targets"]["net_kcal"], [
+                    {"date": f"2026-03-{day}", "value": value, "rule": None if value is None else "le"} for day, value in net])
+                self.assertEqual(new["profile"], {"name": None, "weight_unit": "kg", "resting": document["resting"], "targets": new["profile"]["targets"]})
+                self.assertEqual({part: value for part, value in new.items() if part != "profile"}, {
+                    **{part: value for part, value in document.items() if part not in ("preferences", "resting", "targets")}, "version": 4})
+        self.assertTrue(list(self.records.folder.glob("records.v3-*.json")))
+
+    def test_every_target_gets_its_usual_rule(self):
+        nutrients = {name: [{"date": DAY, "value": 30}, {"date": "2026-03-11", "value": None}] for name in calc.NUTRIENTS}
+        self.write({**third([], []), "targets": {"kcal": [], **nutrients}})
+        self.assertEqual(self.run_()[0], 0)
+        self.assertEqual(self.records.read()["profile"]["targets"], {"net_kcal": [], **{
+            name: [{"date": DAY, "value": 30, "rule": rule}, {"date": "2026-03-11", "value": None, "rule": None}]
+            for name, rule in (("protein_g", "ge"), ("fat_g", "le"), ("carbs_g", "le"), ("fiber_g", "ge"))}})
+
+    def test_a_wrong_result_is_refused(self):
+        document = third([("01", 1340), ("10", 1340), ("15", None)], [("01", 1740), ("20", 1730)])
+        document["targets"]["fiber_g"] = [{"date": DAY, "value": 28}]
+        self.write(document)
+        convert_ = convert.with_profile
+
+        def drop(day):
+            return lambda new: new["profile"]["targets"].update(net_kcal=[entry for entry in new["profile"]["targets"]["net_kcal"] if entry["date"] != f"2026-03-{day}"])
+        for tamper, words in (
+                (lambda new: new["profile"]["targets"]["net_kcal"][0].update(value=-401), "The net target of 2026-03-01 would not be"),
+                (drop("15"), "The net target of 2026-03-15 would not be"),   # it would hold on
+                (drop("10"), "too many or too few on 2026-03-10"),
+                (lambda new: new["profile"]["targets"]["net_kcal"].append({"date": "2026-03-20", "value": None, "rule": None}), "too many or too few on 2026-03-20"),
+                (lambda new: new["profile"]["targets"]["net_kcal"].insert(1, {"date": "2026-03-05", "value": -400, "rule": "le"}), "too many or too few on 2026-03-05"),
+                (lambda new: new["profile"]["targets"].update(fat_g=[{"date": DAY, "value": 60, "rule": "le"}]), "targets would change"),
+                (lambda new: new["profile"]["targets"]["fiber_g"][0].update(value=29), "targets would change"),
+                (lambda new: new["profile"]["targets"]["fiber_g"][0].update(rule="le"), "The fiber_g target of 2026-03-10 would not have its usual rule"),
+                (lambda new: new["profile"]["targets"]["net_kcal"][2].update(rule="le"), "The net_kcal target of 2026-03-15 would not have"),
+                (lambda new: new["profile"].update(name="Sam"), "The profile would have something that was not in the file"),
+                (lambda new: new["profile"].update(weight_unit="lb"), "preferences would change"),
+                (lambda new: new["profile"]["resting"].pop(), "resting would change"),
+                (lambda new: new["next"].update(food=9), "next would change")):
+            def tampered(old):
+                new = convert_(old)
+                tamper(new)
+                return new
+            with self.subTest(words), mock.patch.object(convert, "with_profile", tampered):
+                self.refused(words, "Nothing was changed.")
+
+    def test_a_record_lost_in_any_step_is_refused(self):
+        """Also one taken out of a list that the step's result shares with what it was given."""
+        food_ = {**food(1, "yogurt"), "type": "breakfast"}
+        for document, answers, step, lose, words in (
+                (old(), True, "typed", lambda new: new["closes"].clear(), "closes would change"),
+                (second(), None, "in_kilograms", lambda new: new["food"].clear(), "food would change"),
+                (third([("01", 1340)], [("01", 1740)], food=[food_], next={**schema.empty()["next"], "food": 2}), None,
+                 "with_profile", lambda new: new["food"].clear(), "food would change")):
+            self.write(document)
+            convert_ = getattr(convert, step)
+
+            def losing(*given):
+                new = convert_(*given)
+                lose(new)
+                return new
+            given = self.answers() if answers else None
+            with self.subTest(step), mock.patch.object(convert, step, losing):
+                self.refused(words, "Nothing was changed.", answers=given)
+
+    def test_what_version_3_does_not_know_is_refused(self):
+        for document, words in ((third([("01", -400)], []), "kcal target of 2026-03-01: value must be a whole number from 1"),
+                                (third([], [], targets=schema.empty()["profile"]["targets"]), "targets: net_kcal is not a field")):
+            with self.subTest(words):
+                self.write(document)
+                self.refused("The version 3 records are not valid: " + words)
 
 
 if __name__ == "__main__":

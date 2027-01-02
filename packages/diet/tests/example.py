@@ -23,6 +23,7 @@ def _food(day: str, time: str | None, type_: str, name: str, kcal: float, protei
 def write(records: Records, today: date) -> None:
     def day(back: int) -> str:
         return (today - timedelta(days=back)).isoformat()
+    records.set_name("Test user")
     records.add_many("food", [_food(day(0), "08:10", "breakfast", "two boiled eggs", 155, 12.6, 10.6, 1.1, 0),
                               _food(day(0), "08:10", "breakfast", "a banana", 105, 1.3, 0.4, 27, 3.1),
                               _food(day(0), "15:30", "snack", "a protein bar", 210, 20, 7, 22, 5, estimated=False),

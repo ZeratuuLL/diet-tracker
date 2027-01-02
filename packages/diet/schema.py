@@ -1,4 +1,4 @@
-"""What the records file may hold, version 3: the one definition of every saved field.
+"""What the records file may hold, version 4: the one definition of every saved field.
 
 ``RECORDS`` and the fields below it state each field once: its form, step, range, allowed values
 and whether it may be null. The tools build their inputs from them, the store checks with them and
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import calc
 
-VERSION = 3
+VERSION = 4
 TYPES = json.loads(Path(__file__).with_name("types.json").read_text(encoding="utf-8"))
 STAMP = "%Y-%m-%dT%H:%M:%SZ"   # UTC
 _DECIMALS = {calc.WHOLE: "", calc.TENTH: " with at most one decimal", calc.HUNDREDTH: " with at most two decimals",
@@ -157,9 +157,8 @@ def _one_of(kind: str, hint: str) -> Choice:
 
 MASSES = ("total_mass", "fat_mass", "lean_mass", "bone_mineral_content", "visceral_fat")
 MEASURES = ("total_mass", "body_fat_pct", *MASSES[1:])   # of a scan
-TARGETS = ("kcal", *calc.NUTRIENTS)   # the calorie budget and the daily targets
+TARGETS = ("net_kcal", *calc.NUTRIENTS)
 WEIGHT_UNIT, NOT_STATED = Choice(("kg", "lb")), "not_stated"   # the second is given for a number without a unit
-PREFERENCES = {"weight_unit": WEIGHT_UNIT}
 # A weight's and a scan's amounts as they are given and shown, in a unit beside them, and the fields that hold them.
 BODY_MASSES = {"weight": {"value": "kg"}, "scan": {name: f"{name}_kg" for name in MASSES}}
 _KCAL, _GRAMS, _MASS = Amount(calc.WHOLE), Amount(calc.TENTH), Amount(calc.THOUSANDTH, unit="kg", null=True)
@@ -191,8 +190,13 @@ KINDS = tuple(RECORDS)
 # The fields of an exercise that a tool takes under another name, and the units it takes them in.
 TAKEN = {"distance_km": ("distance", ("km", "mi", "m", "yd")), "incline_pct": ("incline", ()),
          "elevation_gain_m": ("elevation_gain", ("m", "ft")), "pack_weight_kg": ("pack_weight", ("kg", "lb"))}
-TARGET = {name: Amount(calc.WHOLE, 1, null=True) if name == "kcal" else Amount(calc.TENTH, 0.1, null=True) for name in TARGETS}
+TARGET = {"net_kcal": Amount(calc.WHOLE, -100_000, null=True), **dict.fromkeys(calc.NUTRIENTS, Amount(calc.TENTH, 0.1, null=True))}
+# Of versions 1 to 3, which had the calories to eat before exercise instead of the net.
+OLD_TARGET = {"kcal": Amount(calc.WHOLE, 1, null=True), **{name: TARGET[name] for name in calc.NUTRIENTS}}
+EAT_KCAL = Amount(calc.WHOLE, 1)   # calories to eat that are given for a net target; never saved
+RULE = Choice(("le", "ge", "eq"), null=True)   # at most, at least or exactly the value of a target, null without one
 RESTING = Amount(calc.WHOLE, 1, null=True)
+NAME = Text(null=True)
 
 _STAMPS = {"created_at": Stamp(), "updated_at": Stamp()}
 _COUNTER = Amount(calc.WHOLE, 1, 10**9)
@@ -201,8 +205,23 @@ _TOTALS = {**dict.fromkeys(("kcal_eaten", "kcal_burned", "kcal_net"), Amount(cal
 
 
 def empty() -> dict:
-    return {"version": VERSION, "preferences": {"weight_unit": "kg"}, "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS},
-            "day_summary": [], "targets": {name: [] for name in TARGETS}, "resting": [], "closes": {}}
+    return {"version": VERSION,
+            "profile": {"name": None, "weight_unit": "kg", "resting": [], "targets": {name: [] for name in TARGETS}},
+            "next": dict.fromkeys(KINDS, 1), **{kind: [] for kind in KINDS}, "day_summary": [], "closes": {}}
+
+
+def usual_rule(name: str, value: int | float | None) -> str | None:
+    """The rule of a target for which the person named none."""
+    if value is None:
+        return None
+    return "ge" if name in ("protein_g", "fiber_g") or name == "net_kcal" and value > 0 else "le"
+
+
+def rule_fault(value: int | float | None, rule: str | None) -> str | None:
+    """What is wrong between a target and its rule when each of them is right."""
+    if (value is None) != (rule is None):
+        return f"rule must be {'null without a value' if value is None else 'one of le, ge, eq with a value'}."
+    return "A net target of exactly 0 has no percent. Say at most 0 or at least 0." if value == 0 and rule == "eq" else None
 
 
 def type_of(kind: str, type_id: str) -> dict:
@@ -254,10 +273,11 @@ def given(kind: str, item: dict) -> dict:
     return record
 
 
-def fault(document, version: int = VERSION, records: dict = RECORDS, between=across, parts=tuple(empty())) -> str | None:
+def fault(document, version: int = VERSION, records: dict = RECORDS, between=across, parts=tuple(empty()),
+          targets: dict = TARGET) -> str | None:
     """The first thing in ``document`` that is not as defined here, and where; None when all is. The
     conversion gives what was different in an older ``version``."""
-    return next(_faults(document, version, records, between, parts), None)
+    return next(_faults(document, version, records, between, parts, targets), None)
 
 
 # Only the first fault is taken from these generators, so what follows a check can rely on it.
@@ -299,12 +319,17 @@ def named(kind: str, place: int, record) -> str:
     return f"{kind} {record['id']}" if usable else f"{kind} number {place} in the list"
 
 
-def _faults(document, version: int, records: dict, between, parts: tuple[str, ...]) -> Iterator[str]:
+def _faults(document, version: int, records: dict, between, parts: tuple[str, ...], targets: dict) -> Iterator[str]:
     yield from object_faults("the file", dict.fromkeys(parts), document)
     if type(document["version"]) is not int or document["version"] != version:
         yield f"version must be {version}."
+    # Versions 1 to 3 have what the profile holds beside the records, and no rules.
+    profile, ruled = document, "profile" in parts
+    if ruled:
+        profile = document["profile"]
+        yield from object_faults("profile", {"name": NAME, "weight_unit": WEIGHT_UNIT, "resting": None, "targets": None}, profile)
     if "preferences" in parts:
-        yield from object_faults("preferences", PREFERENCES, document["preferences"])
+        yield from object_faults("preferences", {"weight_unit": WEIGHT_UNIT}, document["preferences"])
     yield from object_faults("next", dict.fromkeys(KINDS, _COUNTER), document["next"])
     for name in (*KINDS, "day_summary"):
         if not isinstance(document[name], list):
@@ -322,10 +347,14 @@ def _faults(document, version: int, records: dict, between, parts: tuple[str, ..
             ids.add(record["id"])
             if wrong := between(kind, record):
                 yield f"{what}: {wrong.message}"
-    yield from object_faults("targets", dict.fromkeys(TARGETS), document["targets"])
-    for name in TARGETS:
-        yield from series_faults(f"{name} {'budget' if name == 'kcal' else 'target'}", {"value": TARGET[name]}, document["targets"][name])
-    yield from series_faults("base burn", {"kcal": RESTING}, document["resting"])
+    yield from object_faults("targets", dict.fromkeys(targets), profile["targets"])
+    for name, value in targets.items():
+        what, entries = "net target" if name == "net_kcal" else f"{name} target", profile["targets"][name]
+        yield from series_faults(what, {"value": value, **({"rule": RULE} if ruled else {})}, entries)
+        for entry in entries if ruled else ():
+            if wrong := rule_fault(entry["value"], entry["rule"]):
+                yield f"{what} of {entry['date']}: {wrong}"
+    yield from series_faults("base burn", {"kcal": RESTING}, profile["resting"])
     days = set()
     for summary in document["day_summary"]:
         what = f"day summary of {summary.get('date') if isinstance(summary, dict) else None}"

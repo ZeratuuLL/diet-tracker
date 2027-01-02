@@ -3,6 +3,7 @@
 - ``GET /v1/dashboard/day/{YYYY-MM-DD}`` -> ``views.on_screen`` of ``views.day``, with
   ``views.weight_change``
 - ``GET /v1/dashboard/period/{end YYYY-MM-DD}/{days}`` -> ``views.period``
+- ``GET /v1/dashboard/range/{kind}/{YYYY-MM-DD}/{today YYYY-MM-DD}`` -> ``views.date_range``
 - ``GET /v1/dashboard/scans`` -> ``views.scans``
 - ``GET /v1/preferences`` -> ``{weight_unit, weight_units}``; ``POST`` ``{weight_unit}`` saves it -> the same
 
@@ -25,6 +26,8 @@ def handle(parts: list[str], home: Path) -> tuple[int, dict]:
                 return 200, {**views.on_screen(views.day(document, day)), "weight_change": views.weight_change(document, day)}
             case ["period", end, days]:
                 return 200, views.period(records.read(), end, int(days) if days.isdecimal() and len(days) < 3 else None)
+            case ["range", kind, day, today]:
+                return 200, views.date_range(records.read(), kind, day, today)
             case ["scans"]:
                 return 200, views.scans(records.read())
         return 404, {"error": {"code": "not_found", "message": "No such route."}}

@@ -168,7 +168,7 @@ if (typeof document !== 'undefined') (() => {
 
   const $ = (id) => document.getElementById(id);
   const ui = {
-    app: $('app'), main: $('main'), dashboard: $('dashboard-view'), dashboardLink: $('dashboard-link'),
+    app: $('app'), main: $('main'), dashboard: $('dashboard-view'), dashboardName: $('dashboard-name'), dashboardLink: $('dashboard-link'),
     sessionList: $('session-list'), sessionEmpty: $('session-empty'),
     newChat: $('new-chat'), title: $('main-title'), sub: $('main-sub'), thinking: $('thinking'), remove: $('delete'),
     setup: $('setup'), runtime: $('runtime-select'), model: $('model-input'), effort: $('effort-select'),
@@ -1880,7 +1880,7 @@ if (typeof document !== 'undefined') (() => {
     ui.app.dataset.route = route.name;
     if (route.name === 'dashboard') {
       ui.dashboardLink.setAttribute('aria-current', 'page');
-      window.Dashboard.show(ui.dashboard, saveWeightUnit);
+      window.Dashboard.show(ui.dashboard, saveWeightUnit, ui.dashboardName);
     } else {
       ui.dashboardLink.removeAttribute('aria-current');
       window.Dashboard.hide();
