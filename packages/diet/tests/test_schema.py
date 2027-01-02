@@ -14,9 +14,9 @@ def valid():
             "protein_g": 12.6, "fat_g": 10.6, "carbs_g": 1.1, "fiber_g": 0, "estimated": True, **STAMPS}
     exercise = {"id": "e1", "kind": "exercise", **dict.fromkeys(schema.RECORDS["exercise"]), "date": DAY, "type": "other",
                 "note": "badminton", "kcal": 400, "estimated": True, **STAMPS}
-    scan = {"id": "s1", "kind": "scan", **dict.fromkeys(schema.RECORDS["scan"]), "date": DAY, "unit": "kg", "total_mass": 82.81, **STAMPS}
+    scan = {"id": "s1", "kind": "scan", **dict.fromkeys(schema.RECORDS["scan"]), "date": DAY, "total_mass_kg": 82.814, **STAMPS}
     return {**schema.empty(), "next": {"food": 3, "exercise": 2, "weight": 2, "scan": 2}, "food": [food], "exercise": [exercise],
-            "weight": [{"id": "w1", "kind": "weight", "date": DAY, "time": "07:30", "value": 82.45, "unit": "kg", **STAMPS}],
+            "weight": [{"id": "w1", "kind": "weight", "date": DAY, "time": "07:30", "kg": 82.451, **STAMPS}],
             "scan": [scan],
             "targets": {**schema.empty()["targets"], "fat_g": [{"date": "2026-03-01", "value": 60.5}, {"date": DAY, "value": None}]},
             "resting": [{"date": DAY, "kcal": 1700}], "closes": {DAY: {"turn": "chat:1", "digest": "0f"}},
@@ -45,7 +45,7 @@ class Document(unittest.TestCase):
             return change
         food, exercise = ("food", 0), ("exercise", 0)
         for change, expected in (
-                (put(1, "version"), "version must be 2."), (put([], "drinks"), "the file: drinks is not a field it can have."),
+                (put(2, "version"), "version must be 3."), (put([], "drinks"), "the file: drinks is not a field it can have."),
                 (drop("resting"), "the file: resting is missing."), (put({}, "food"), "food must be a list."),
                 (put("x", *food), "food number 1 in the list must be an object."),
                 (put("lunch", *food, "meal"), "food f2: meal is not a field it can have."),
@@ -72,9 +72,12 @@ class Document(unittest.TestCase):
                                                    "three decimals or null."),
                 (put(251, *exercise, "avg_heart_rate"), "exercise e1: avg_heart_rate must be a whole number from 30 to 250 or null."),
                 (put("max", *exercise, "intensity"), "exercise e1: intensity must be one of easy, moderate, hard or null."),
-                (put("stone", "weight", 0, "unit"), "weight w1: unit must be one of kg, lb."),
-                (put(None, "scan", 0, "unit"), "scan s1: unit must be kg or lb with a mass, and null without one."),
-                (put(None, "scan", 0, "total_mass"), "scan s1: A scan needs at least one of"),
+                (put("kg", "weight", 0, "unit"), "weight w1: unit is not a field it can have."),
+                (put(0, "weight", 0, "kg"), "weight w1: kg must be a number from 0.001 to 100000 kg with at most three decimals."),
+                (put(82.4511, "weight", 0, "kg"), "weight w1: kg must be a number from 0.001"),
+                (put(None, "scan", 0, "total_mass_kg"), "scan s1: A scan needs at least one of total_mass,"),
+                (put("stone", "preferences", "weight_unit"), "preferences: weight_unit must be one of kg, lb."),
+                (drop("preferences"), "the file: preferences is missing."),
                 (put([], "targets"), "targets must be an object."),
                 (put(0, "targets", "fat_g", 0, "value"), "fat_g target of 2026-03-01: value must be a number from 0.1"),
                 (lambda d: d["targets"]["fat_g"].reverse(), "fat_g target of 2026-03-01: entries must stand in order"),
@@ -83,7 +86,7 @@ class Document(unittest.TestCase):
                 (drop("day_summary", 0, "totals", "fat_g"), "day summary of 2026-03-10: totals: fat_g is missing."),
                 (lambda d: d["day_summary"].append(d["day_summary"][0]), "day summary of 2026-03-10: there is another one."),
                 (drop("closes", DAY, "turn"), "open recap of 2026-03-10: turn is missing."),
-                (put(2.0, "version"), "version must be 2."), (put("soon", "closes", DAY), f"open recap of {DAY} must be an object."),
+                (put(3.0, "version"), "version must be 3."), (put("soon", "closes", DAY), f"open recap of {DAY} must be an object."),
                 (put({"turn": "chat:1", "digest": "0f", "date": DAY}, "closes", "someday"),
                  "open recap of someday: its date must be a calendar date"),
                 (put(DAY, "closes", DAY, "date"), f"open recap of {DAY}: date is not a field it can have."),
@@ -97,8 +100,8 @@ class Document(unittest.TestCase):
 
 class Given(unittest.TestCase):
     def test_what_is_missing_is_null_and_what_is_unknown_is_refused(self):
-        weight = {"date": DAY, "value": 82.405, "unit": "kg"}
-        self.assertEqual(schema.given("weight", weight), {"date": DAY, "time": None, "value": 82.41, "unit": "kg"})
+        weight = {"date": DAY, "kg": 82.4051}
+        self.assertEqual(schema.given("weight", weight), {"date": DAY, "time": None, "kg": 82.405})
         with self.assertRaises(schema.Invalid) as raised:
             schema.given("weight", {**weight, "days_ago": 1})
         self.assertEqual(raised.exception.parameter, "days_ago")

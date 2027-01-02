@@ -14,7 +14,7 @@ API returns.
 | `calc.py` | All arithmetic: sums, what a day's calories are made of, a day against its budget and targets, its energy and net, averages, unit conversion, changes, rounding |
 | `views.py` | The answers for a day, a period, a type and the scans, from the records and `calc.py`, and the words the dashboards show |
 | `dates.py` | Which calendar day "today" and "days ago" are on the person's device |
-| `http.py` | The dashboard's requests |
+| `http.py` | The dashboard's requests and the preferences |
 | `records_cli.py` | `bin/diet records` |
 | `tools.py` | The only registry of tools: their names, labels, descriptions, inputs and what each does |
 | `tool_server.py` | Offers the registry to a chat CLI (`bin/diet-tools`) |
@@ -29,7 +29,8 @@ no chat is read to answer a question about earlier days. Every write takes `reco
 and replaces the file whole, so a reader needs no lock.
 
 ```
-{"version": 2,
+{"version": 3,
+ "preferences": {"weight_unit": "kg"},                         the unit weights are shown in, kg or lb
  "next": {"food": 1, "exercise": 1, "weight": 1, "scan": 1},   the next ID number of each kind
  "food": [], "exercise": [], "weight": [], "scan": [],         records, in the order created
  "day_summary": [],
@@ -43,15 +44,18 @@ and replaces the file whole, so a reader needs no lock.
 | --- | --- | --- |
 | `food` | `f1` | `date`, `time`, `name`, `type`, `kcal`, `protein_g`, `fat_g`, `carbs_g`, `fiber_g`, `estimated` |
 | `exercise` | `e1` | `date`, `time`, `type`, `minutes`, `distance_km`, `steps`, `incline_pct`, `elevation_gain_m`, `pack_weight_kg`, `intensity`, `avg_heart_rate`, `note`, `kcal` (burned), `estimated` |
-| `weight` | `w1` | `date`, `time`, `value`, `unit` |
-| `scan` | `s1` | `date`, `method`, `unit`, `total_mass`, `body_fat_pct`, `fat_mass`, `lean_mass`, `bone_mineral_content`, `visceral_fat`, `note` |
+| `weight` | `w1` | `date`, `time`, `kg` |
+| `scan` | `s1` | `date`, `method`, `total_mass_kg`, `body_fat_pct`, `fat_mass_kg`, `lean_mass_kg`, `bone_mineral_content_kg`, `visceral_fat_kg`, `note` |
 
 - Every record also has `id`, `kind`, `created_at` and `updated_at` (UTC). An ID is never
   used again, and a change keeps it. Delete removes the record.
 - `date` is `YYYY-MM-DD`, the day on the person's device. `time` is `HH:MM` or null when
   unknown. Within a day, records are ordered by time, null last, then by creation.
-- `kcal` is saved whole and grams with one decimal. Weights, scan masses and the
-  body-fat percentage keep up to two decimals, in the unit stated, `kg` or `lb`.
+- `kcal` is saved whole and grams with one decimal, the body-fat percentage with up to two.
+- A body weight and a scan's masses are kilograms, to a gram, whatever unit they were given in: a tenth of
+  a pound comes back as it was. They are taken and shown with their `unit`, as `value` and `total_mass`; the
+  kilograms are nowhere but in the file. `preferences.weight_unit` is the unit they are shown in, and that of a
+  number given without one, looked up inside the write. Changing it changes no record.
 - `estimated` is false only when every number came from the person.
 - Every food and exercise has a `type`, one of those below. A meal or snack is one entry; each sweet,
   drink and alcoholic drink is its own.
@@ -59,8 +63,7 @@ and replaces the file whole, so a reader needs no lock.
   null: never worked out or assumed. `note` holds their words that no field has, and is required for
   `other`. `distance_km` is saved to a metre, `incline_pct` and `pack_weight_kg` with one decimal, the
   others whole.
-- A scan has at least one measure. What was not given is null, and `unit` is null when the
-  scan has no mass. A figure that is not one of the measures goes in `note`.
+- A scan has at least one measure. What was not given is null. A figure that is not one of the measures goes in `note`.
 - A day summary is `{date, text, totals, confirmed_at}`, one per date. Its totals are those
   at the time of confirming and do not follow later corrections.
 
@@ -87,7 +90,8 @@ there. A change that the saved records do not fit needs a new `VERSION` and a co
 ### Converting older records
 
 `convert.py` is the only code that knows version 1, where a food had no type and an exercise had a name and
-fewer fields. It is run with the server stopped:
+fewer fields, and version 2, where weights and scans were saved in the unit they were given in. Version 1
+takes both steps at once. It is run with the server stopped:
 
 ```bash
 bin/diet convert                     # converts, or says how many entries need a type from you
@@ -98,11 +102,14 @@ bin/diet convert --types FILE        # that list with every "type" filled in
 - It checks everything first and changes nothing unless all of it can be converted: fields it does not know,
   an entry without a type, a type that does not exist, a types file made for other entries or a result
   that is not valid are refused, by ID.
-- It writes the old file beside the new one as `records.v1-<time>.json`. To go back, put that file in
+- It writes the old file beside the new one as `records.v1-<time>.json` or `records.v2-<time>.json`. To go back, put that file in
   the place of `records.json`.
 - An exercise's name becomes its `note`, its distance kilometres; hiking becomes walking, and cardio, yoga and
   sports become other. Older records have one list of targets that state all five, with the unchanged ones
   copied: a value equal to the one before, or a null before any value, is taken as copied.
+- Weights and scans become kilograms; a result that does not give every figure again in its old unit is
+  refused. The unit shown is that of the most recent weight, without weights that of the most recent scan with a
+  mass, else kg.
 - The types file holds what the person ate: keep it with the records, outside the checkout.
 
 ### Budget and targets
@@ -197,10 +204,9 @@ point.
   sum. `pct` can pass 100, and one of `left` and `over` is 0.
 - **Averages** divide by the days that have a food or exercise record, not by the length of
   the period.
-- **Weight** is shown with one decimal in the unit of the most recent weight record. A day's
+- **Weight** is shown with one decimal in the unit set in `preferences`. A day's
   weight is the last of its records in the order above.
-- **Scans** are shown with one decimal, masses in the unit of the most recent scan that has
-  a mass.
+- **Scans** are shown with one decimal, masses in the same unit as weights.
 - **Changes** are the last shown value minus the first, so they agree with what is on screen.
 - **Estimates**: `eaten` is true when any food record counted is an estimate, and covers
   calories eaten, the nutrients and the split; `burned` likewise for exercise.
@@ -217,7 +223,8 @@ point.
 | `delete_targets` | Remove the entries of the budget or targets that start on a day |
 | `set_resting_burn` | Set the base burn from today or another day on, or with null none from then on |
 | `delete_resting_burn` | Remove the base burn entry of a day |
-| `get_latest_weight` | The most recent weight record, for an exercise estimate |
+| `get_latest_weight` | The most recent weight record, for an exercise estimate, and the unit set |
+| `set_weight_unit` | Set the unit weights and scans are shown in, and taken in when none is stated |
 | `recap_day`, `save_day_summary` | The two steps of closing a day |
 
 - A tool takes a day as `date` or as `days_ago`, and as today without either. The tool works
@@ -246,10 +253,13 @@ burn and waits for the confirmation when closing a day.
 `GET` only, under `/v1/dashboard`. A malformed date or day count is 400 `invalid_request`,
 any other path 404 `not_found`, and records that cannot be used 503 with the message to show. The examples are abbreviated.
 
+Every answer has `weight_unit`, `kg` or `lb`: the unit set in [`/v1/preferences`](#preferences), in which it gives every
+weight and mass. It is there also when the answer has no weight, where each `unit` is null.
+
 `/day/{YYYY-MM-DD}`
 
 ```json
-{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
+{"date": "2026-03-10", "weight_unit": "kg", "weekday": "Tuesday", "has_records": true,
  "totals": {"kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
             "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
             "estimated": {"eaten": true, "burned": true, "net": true}},
@@ -272,7 +282,7 @@ any other path 404 `not_found`, and records that cannot be used 503 with the mes
    {"kind": "net", "id": null, "title": "Net", "icon": null, "detail": "", "kcal": -1670, "from": 0, "to": -1670}]},
  "food": [{"id": "f1", "title": "Breakfast", "icon": "breakfast", "detail": "eggs on toast"}],
  "exercise": [{"id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 28 min · 152 bpm"}],
- "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, as saved"],
+ "weight": {"value": 82.4, "unit": "kg"}, "weights": ["its weight records, each with value and unit"],
  "weight_change": {"value": -0.5, "since": "2026-03-09"},
  "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
                   "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]},
@@ -318,7 +328,7 @@ and `budget` both together.
 `/period/{last day YYYY-MM-DD}/{days, 1 to 30}`
 
 ```json
-{"start": "2026-03-04", "end": "2026-03-10", "days": 7, "days_with_records": 2,
+{"weight_unit": "kg", "start": "2026-03-04", "end": "2026-03-10", "days": 7, "days_with_records": 2,
  "per_day": [{"date": "2026-03-10", "weekday": "Tuesday", "has_records": true,
               "kcal_eaten": 470, "kcal_burned": 410, "kcal_net": 60,
               "protein_g": 33.9, "fat_g": 18, "carbs_g": 50.1, "fiber_g": 8.1,
@@ -341,22 +351,28 @@ null `change`; `change` needs two points.
 `/scans`
 
 ```json
-{"unit": "kg",
- "scans": [{"id": "s2", "date": "2026-03-07", "method": "DEXA", "saved_unit": "kg", "total_mass": 82.8,
+{"weight_unit": "kg", "unit": "kg",
+ "scans": [{"id": "s2", "date": "2026-03-07", "method": "DEXA", "total_mass": 82.8,
             "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6, "bone_mineral_content": 3.1,
             "visceral_fat": 0.7, "note": null}],
  "change": {"from": "2025-12-10", "to": "2026-03-07", "total_mass": -1.2, "body_fat_pct": -1.7, "fat_mass": -1.7,
             "lean_mass": 0.4, "bone_mineral_content": 0.1, "visceral_fat": -0.2}}
 ```
 
-Oldest first. `unit`, `method`, `saved_unit`, `note` and each measure can be null. `change`
+Oldest first. `unit`, `method`, `note` and each measure can be null. `change`
 compares the first and the last scan: null with fewer than two, and null for a measure that
-either of them lacks.
+either of them lacks. `unit` is null when no scan has a mass.
+
+### Preferences
+
+`GET /v1/preferences` gives `{"weight_unit": "lb", "weight_units": ["kg", "lb"]}`: the unit set and those to
+choose from. `POST /v1/preferences` with `{"weight_unit": "kg"}` saves it and gives the same answer; any other
+value is 400. Every answer above follows it from then on.
 
 ## Commands
 
 ```bash
-bin/diet records                      # every saved record, budget, target and base burn, as JSON
+bin/diet records                      # every saved record, budget, target and base burn, as JSON; weights in the unit set
 bin/diet records --date 2026-03-10    # those of one date
 ```
 

@@ -15,7 +15,7 @@ running it. Read the [lessons](lessons-learned.md) before editing.
 
 `packages/agent` is a chat service that knows nothing about food. `packages/diet` holds everything
 that does, and reaches the service through its tool registry, its instructions and
-`GET /v1/dashboard/…`.
+`GET /v1/dashboard/…` and `/v1/preferences`.
 
 ## Constraints
 

@@ -6,7 +6,7 @@ adds, rounds or converts. ``README.md`` describes the shapes.
 from datetime import date, timedelta
 
 from . import calc, schema
-from .schema import MASSES, MEASURES, Invalid, valid_date
+from .schema import BODY_MASSES, MASSES, MEASURES, Invalid, valid_date
 from .store import in_force, on_day
 
 MOST_DAYS = 30
@@ -28,18 +28,37 @@ def _weekday(day: date) -> str:
     return day.strftime("%A")
 
 
-def latest_weight(document: dict) -> dict | None:
-    """The most recent weight record, as saved."""
-    return max(reversed(document["weight"]), key=_clock, default=None)
+def weight_unit(document: dict) -> str:
+    """The unit in which every body weight and mass is shown."""
+    return document["preferences"]["weight_unit"]
+
+
+def in_shown_unit(document: dict, record: dict) -> dict:
+    """A record as an answer gives it: a weight or a scan has its amounts in the shown unit, with ``unit``."""
+    given = {field: name for name, field in BODY_MASSES.get(record["kind"], {}).items()}
+    if not given:
+        return record
+    unit = weight_unit(document)
+    shown = {given.get(field, field): calc.mass(value, unit) if field in given and value is not None else value
+             for field, value in record.items()}
+    return {**shown, "unit": unit if any(shown[name] is not None for name in given.values()) else None}
+
+
+def latest(weights: list[dict]) -> dict | None:
+    """The most recent of these weight records."""
+    return max(reversed(weights), key=_clock, default=None)
+
+
+def latest_weight(document: dict) -> dict:
+    """The most recent weight record, None without one, and the shown unit."""
+    weight = latest(document["weight"])
+    return {"weight": weight and in_shown_unit(document, weight), "weight_unit": weight_unit(document)}
 
 
 def _shown_weight(document: dict, day: str) -> dict | None:
-    """The day's latest weigh-in, in the unit of the most recent weight record."""
+    """The day's latest weigh-in."""
     weights = _on(document, "weight", day)
-    if not weights:
-        return None
-    unit = latest_weight(document)["unit"]
-    return {"value": calc.mass(weights[-1]["value"], weights[-1]["unit"], unit), "unit": unit}
+    return {"value": calc.mass(weights[-1]["kg"], weight_unit(document)), "unit": weight_unit(document)} if weights else None
 
 
 def weight_change(document: dict, day: str) -> dict | None:
@@ -92,18 +111,19 @@ def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
 
 
 def day(document: dict, date_: str) -> dict:
-    """The day's records, as saved, and its figures."""
+    """The day's records and its figures."""
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
     against = _targets(document, date_, totals)
     budget = next((row["budget"] for row in against if row["name"] == "kcal"), None)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
-    return {"date": date_, "weekday": _weekday(shown), "has_records": bool(food or exercise),
+    return {"date": date_, "weight_unit": weight_unit(document), "weekday": _weekday(shown), "has_records": bool(food or exercise),
             "totals": totals, "energy": _energy(document, date_, food, totals),
             "calories": calc.calories(totals, budget, [record for record in food if record["type"] == "alcohol"]), "split": calc.split(totals), "targets": against,
             "food": food, "exercise": exercise,
-            "weight": _shown_weight(document, date_), "weights": _on(document, "weight", date_),
+            "weight": _shown_weight(document, date_),
+            "weights": [in_shown_unit(document, record) for record in _on(document, "weight", date_)],
             "summary": summary and {key: summary[key] for key in ("text", "totals", "confirmed_at")}}
 
 
@@ -208,7 +228,7 @@ def period(document: dict, end: str, days: int) -> dict:
             points.append({"date": date_, "value": weight["value"]})
     sums = calc.totals(all_food, all_exercise)
     counted = sum(entry["has_records"] for entry in per_day)
-    return {"start": per_day[0]["date"], "end": end, "days": days, "days_with_records": counted, "per_day": per_day,
+    return {"weight_unit": weight_unit(document), "start": per_day[0]["date"], "end": end, "days": days, "days_with_records": counted, "per_day": per_day,
             "sums": {key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},
             "averages": calc.averages(sums, counted), "estimated": sums["estimated"],
             "energy": calc.net_average([entry["energy"]["net"] for entry in per_day]),
@@ -239,22 +259,16 @@ def scans(document: dict, from_date: str | None = None, to_date: str | None = No
     first = from_date and valid_date(from_date, "from_date")
     last = to_date and valid_date(to_date, "to_date")
     ordered = sorted(document["scan"], key=lambda scan: scan["date"])
-    unit = next((scan["unit"] for scan in reversed(ordered) if scan["unit"]), None)
     rows = []
     for scan in ordered:
         if (first and scan["date"] < first) or (last and scan["date"] > last):
             continue
-        rows.append({"id": scan["id"], "date": scan["date"], "method": scan["method"], "saved_unit": scan["unit"],
-                     **{field: _measure(scan, field, unit) for field in MEASURES}, "note": scan["note"]})
+        shown, fat = in_shown_unit(document, scan), scan["body_fat_pct"]
+        rows.append({**{field: shown[field] for field in ("id", "date", "method", *MEASURES, "note")},
+                     "body_fat_pct": None if fat is None else calc.rounded(fat, calc.TENTH)})
     change = None
     if len(rows) > 1:
         change = {"from": rows[0]["date"], "to": rows[-1]["date"],
                   **{field: calc.change(rows[0][field], rows[-1][field]) for field in MEASURES}}
-    return {"unit": unit if rows else None, "scans": rows, "change": change}
-
-
-def _measure(scan: dict, field: str, unit: str | None) -> int | float | None:
-    value = scan[field]
-    if value is None:
-        return None
-    return calc.mass(value, scan["unit"], unit) if field in MASSES else calc.rounded(value, calc.TENTH)
+    any_mass = any(row[field] is not None for row in rows for field in MASSES)
+    return {"weight_unit": weight_unit(document), "unit": weight_unit(document) if any_mass else None, "scans": rows, "change": change}

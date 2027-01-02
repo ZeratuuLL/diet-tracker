@@ -54,7 +54,7 @@ class Example(Views):
     def test_day(self):
         saved = self.records.read()
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
+            "date": "2026-03-10", "weight_unit": "kg", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
             "energy": energy(None, None, 410, None, None),
             "calories": {"whole": "eaten", "total": 470, "slices": [
                 {"name": "protein", "kcal": 128, "pct": 27}, {"name": "fat", "kcal": 153, "pct": 33},
@@ -67,7 +67,9 @@ class Example(Views):
                 {**saved["food"][2], "title": "Snack", "icon": "snack", "detail": "a protein bar"}],
             "exercise": [{**saved["exercise"][0], "title": "Running", "icon": "running", "detail": "5 km · 30 min",
                           "name": "treadmill", "distance": 5, "distance_unit": "km"}],
-            "weight": {"value": 82.4, "unit": "kg"}, "weights": saved["weight"][:1], "summary": None,
+            "weight": {"value": 82.4, "unit": "kg"}, "summary": None,
+            "weights": [{"id": "w1", "kind": "weight", "date": "2026-03-10", "time": "07:30", "value": 82.4, "unit": "kg",
+                         **{stamp: saved["weight"][0][stamp] for stamp in ("created_at", "updated_at")}}],
             "flow": {"low": -410, "high": 60, "steps": [
                 {"kind": "exercise", "id": "e1", "title": "Running", "icon": "running", "detail": "5 km · 30 min",
                  "name": "treadmill", "type": "running", "kcal": -410, "from": 0, "to": -410},
@@ -88,7 +90,7 @@ class Example(Views):
                 body = self.get(f"period/2026-03-10/{days}")
                 per_day = body.pop("per_day")
                 self.assertEqual(body, {
-                    "start": start, "end": "2026-03-10", "days": days, "days_with_records": 2,
+                    "weight_unit": "kg", "start": start, "end": "2026-03-10", "days": days, "days_with_records": 2,
                     "sums": {"kcal_eaten": 1120, "kcal_burned": 550, "protein_g": 68.9, "fat_g": 38,
                              "carbs_g": 130.1, "fiber_g": 12.1},
                     "averages": {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5, "fat_g": 19,
@@ -109,11 +111,11 @@ class Example(Views):
 
     def test_scans(self):
         self.assertEqual(self.get("scans"), {
-            "unit": "kg",
-            "scans": [{"id": "s1", "date": "2025-12-10", "method": "DEXA", "saved_unit": "kg", "total_mass": 84,
+            "weight_unit": "kg", "unit": "kg",
+            "scans": [{"id": "s1", "date": "2025-12-10", "method": "DEXA", "total_mass": 84,
                        "body_fat_pct": 24.8, "fat_mass": 20.8, "lean_mass": 60.2, "bone_mineral_content": 3,
                        "visceral_fat": 0.9, "note": None},
-                      {"id": "s2", "date": "2026-03-07", "method": "DEXA", "saved_unit": "kg", "total_mass": 82.8,
+                      {"id": "s2", "date": "2026-03-07", "method": "DEXA", "total_mass": 82.8,
                        "body_fat_pct": 23.1, "fat_mass": 19.1, "lean_mass": 60.6, "bone_mineral_content": 3.1,
                        "visceral_fat": 0.7, "note": None}],
             "change": {"from": "2025-12-10", "to": "2026-03-07", "total_mass": -1.2, "body_fat_pct": -1.7,
@@ -215,6 +217,10 @@ class Example(Views):
         saved = self.records.read()
         self.assertEqual(saved["day_summary"][0]["totals"].pop("kcal_net"), 510)   # saved, but not printed
         del saved["day_summary"][0]["totals"]["estimated"]["net"]
+        for record in saved["weight"]:   # as shown, here in the unit they are saved in
+            record.update(value=record.pop("kg"), unit="kg")
+        for record in saved["scan"]:
+            record.update({name: record.pop(f"{name}_kg") for name in schema.MASSES}, unit="kg")
         kinds = ("food", "exercise", "weight", "scan", "day_summary", "resting")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
@@ -230,7 +236,7 @@ class Example(Views):
 class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
+            "date": "2026-03-10", "weight_unit": "kg", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
             "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
@@ -241,8 +247,9 @@ class Edges(Views):
                                               **NOTHING, "energy": energy(None, None, 0, None, None)})
         self.assertEqual((body["days_with_records"], body["averages"], body["estimated"], body["weight"]),
                          (0, None, NOT_ESTIMATED, {"unit": None, "points": [], "change": None}))
-        self.assertEqual(self.get("scans"), {"unit": None, "scans": [], "change": None})
-        self.assertIsNone(views.latest_weight(self.records.read()))
+        self.assertEqual(self.get("scans"), {"weight_unit": "kg", "unit": None, "scans": [], "change": None})
+        self.assertEqual(views.latest_weight(self.records.read()), {"weight": None, "weight_unit": "kg"})
+        self.assertEqual(http.preferences(self.home), (200, {"weight_unit": "kg", "weight_units": ["kg", "lb"]}))
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_bad_requests(self):
@@ -254,45 +261,72 @@ class Edges(Views):
                 got, body = http.handle(path.split("/"), self.home)
                 self.assertEqual((got, body["error"]["code"]), (status, "invalid_request" if status == 400 else "not_found"))
 
-    def test_weights_show_in_the_unit_of_the_latest_record(self):
+    def test_preferences(self):
+        both = {"weight_units": ["kg", "lb"]}
+        for body, answer in (({"weight_unit": "lb"}, (200, {"weight_unit": "lb", **both})), (None, (200, {"weight_unit": "lb", **both})),
+                             ({"weight_unit": "kg"}, (200, {"weight_unit": "kg", **both}))):
+            self.assertEqual(http.preferences(self.home, body), answer)
+        for body in ({"weight_unit": "stone"}, {}, {"weight_unit": None}):
+            status, answer = http.preferences(self.home, body)
+            self.assertEqual((status, answer["error"]["code"]), (400, "invalid_request"))
+        self.assertEqual(self.records.read()["preferences"], {"weight_unit": "kg"})
+        self.records.path.write_text("{")
+        for body in (None, {"weight_unit": "lb"}):
+            status, answer = http.preferences(self.home, body)
+            self.assertEqual((status, answer["error"]["code"]), (503, "records_invalid"))
+
+    def test_every_answer_has_the_set_unit(self):
+        paths = ("day/2026-03-10", "period/2026-03-10/7", "scans")
+        for weighed in (False, True):   # the first without any record
+            if weighed:
+                self.records.add_many("weight", [{"date": "2026-03-10", "time": None, "value": 82, "unit": "kg"}])
+            for unit in ("kg", "lb"):
+                if weighed or unit == "lb":
+                    self.records.set_weight_unit(unit)
+                for path in paths:
+                    with self.subTest(path=path, unit=unit, weighed=weighed):
+                        self.assertEqual(self.get(path)["weight_unit"], unit)
+
+    def test_weights_show_in_the_set_unit(self):
         self.records.add_many("weight", [
             {"date": "2026-03-10", "time": "21:00", "value": 180, "unit": "lb"},
             {"date": "2026-03-10", "time": "07:00", "value": 82.1, "unit": "kg"},
             {"date": "2026-03-09", "time": None, "value": 82.1, "unit": "kg"}])
-        document = self.records.read()
-        self.assertEqual(views.latest_weight(document)["id"], "w1")
+        self.records.set_weight_unit("lb")
+        latest = views.latest_weight(self.records.read())
+        self.assertEqual((latest["weight"]["id"], latest["weight"]["value"], latest["weight_unit"]), ("w1", 180, "lb"))
+        self.assertNotIn("kg", latest["weight"])
         day = self.get("day/2026-03-10")
         self.assertEqual((day["weight"], day["has_records"]), ({"value": 180, "unit": "lb"}, False))
-        self.assertEqual([(r["id"], r["unit"]) for r in day["weights"]], [("w2", "kg"), ("w1", "lb")])
+        self.assertEqual([(r["id"], r["value"], r["unit"]) for r in day["weights"]], [("w2", 181, "lb"), ("w1", 180, "lb")])
         self.assertEqual(self.get("period/2026-03-10/7")["weight"],
                          {"unit": "lb", "points": [{"date": "2026-03-09", "value": 181},
                                                    {"date": "2026-03-10", "value": 180}], "change": -1})
-        self.records.add_many("weight", [{"date": "2026-03-11", "time": None, "value": 82, "unit": "kg"}])
-        self.assertEqual(self.get("day/2026-03-10")["weight"], {"value": 81.6, "unit": "kg"})
+        self.records.set_weight_unit("kg")
+        day = self.get("day/2026-03-10")
+        self.assertEqual((day["weight"], day["weight_change"]["value"]), ({"value": 81.6, "unit": "kg"}, -0.5))
 
     def test_weight_change_since_the_last_earlier_day_with_a_weight(self):
-        def weight(day, value, unit="kg", time=None):
-            return {"date": f"2026-03-{day}", "time": time, "value": value, "unit": unit}
-        for name, weights, expected in (
-                ("the day before", [weight("09", 82.9), weight("10", 82.4)], {"value": -0.5, "since": "2026-03-09"}),
-                ("several days back", [weight("01", 84), weight("06", 82), weight("10", 82.4)],
+        def weight(day, kg, time=None):
+            return {"date": f"2026-03-{day}", "time": time, "kg": kg}
+        for name, unit, weights, expected in (
+                ("the day before", "kg", [weight("09", 82.9), weight("10", 82.4)], {"value": -0.5, "since": "2026-03-09"}),
+                ("several days back", "kg", [weight("01", 84), weight("06", 82), weight("10", 82.4)],
                  {"value": 0.4, "since": "2026-03-06"}),
-                ("none that day", [weight("09", 82.9), weight("11", 82.4)], None),
-                ("no earlier one", [weight("10", 82.4), weight("11", 82)], None),
-                ("several in a day", [weight("09", 83, time="21:00"), weight("09", 82, time="07:00"),
+                ("none that day", "kg", [weight("09", 82.9), weight("11", 82.4)], None),
+                ("no earlier one", "kg", [weight("10", 82.4), weight("11", 82)], None),
+                ("several in a day", "kg", [weight("09", 83, time="21:00"), weight("09", 82, time="07:00"),
                                       weight("10", 81, time="20:00"), weight("10", 82.5, time="06:00")],
                  {"value": -2, "since": "2026-03-09"}),
-                ("equal", [weight("09", 82.4), weight("10", 82.4)], {"value": 0, "since": "2026-03-09"}),
+                ("equal", "kg", [weight("09", 82.4), weight("10", 82.4)], {"value": 0, "since": "2026-03-09"}),
                 # 82.1 and 81.9 kg show as 181 and 180.6 lb, so the change is that of these two.
-                ("in the shown unit", [weight("08", 82.1), weight("10", 81.9), weight("11", 180, "lb")],
-                 {"value": -0.4, "since": "2026-03-08"}),
-                ("from another unit", [weight("09", 180, "lb"), weight("10", 82)], {"value": 0.4, "since": "2026-03-09"})):
+                ("in the shown unit", "lb", [weight("08", 82.1), weight("10", 81.9)], {"value": -0.4, "since": "2026-03-08"})):
             with self.subTest(name):
-                self.assertEqual(views.weight_change({"weight": weights}, "2026-03-10"), expected)
+                self.assertEqual(views.weight_change({"weight": weights, "preferences": {"weight_unit": unit}}, "2026-03-10"), expected)
 
     def test_weight_trend_is_the_fourteen_days_up_to_the_day(self):
-        def weight(day, value, unit="kg", time=None):
-            return {"date": day, "time": time, "value": value, "unit": unit}
+        def weight(day, kg, time=None):
+            return {"date": day, "time": time, "kg": kg}
         before, first, on, after = "2026-02-24", "2026-02-25", "2026-03-10", "2026-03-11"
         for name, weights, unit, expected in (
                 ("skipped days and both ends", [weight(before, 84), weight(first, 83.5), weight("2026-03-02", 83), weight(on, 82.4),
@@ -300,10 +334,10 @@ class Edges(Views):
                 ("one, not on the day", [weight("2026-03-04", 83)], "kg", [("2026-03-04", 83)]),
                 ("none in the window", [weight(before, 84), weight(after, 82)], None, []),
                 ("the last of a day", [weight(on, 82.5, time="21:00"), weight(on, 82, time="07:00")], "kg", [(on, 82.5)]),
-                ("in the unit of the latest", [weight(first, 82.1), weight(on, 81.9), weight(after, 180, "lb")], "lb",
+                ("in the shown unit", [weight(first, 82.1), weight(on, 81.9)], "lb",
                  [(first, 181), (on, 180.6)])):
             with self.subTest(name):
-                self.assertEqual(views.weight_trend({"weight": weights}, on), {
+                self.assertEqual(views.weight_trend({"weight": weights, "preferences": {"weight_unit": unit or "kg"}}, on), {
                     "days": 14, "start": first, "end": on, "unit": unit,
                     "points": [{"date": day, "value": value} for day, value in expected]})
 
@@ -317,9 +351,11 @@ class Edges(Views):
         self.records.add_many("scan", [{"date": "2026-03-01", "unit": "lb", "total_mass": 180, "body_fat_pct": 24},
                                        {"date": "2026-01-01", "unit": "kg", "total_mass": 82.1, "fat_mass": 20},
                                        {"date": "2026-03-05", "body_fat_pct": 23.5}])
-        body = self.get("scans")
-        self.assertEqual((body["unit"], [(s["id"], s["saved_unit"], s["total_mass"]) for s in body["scans"]]),
-                         ("lb", [("s2", "kg", 181), ("s1", "lb", 180), ("s3", None, None)]))
+        for unit, earlier, later in (("lb", 181, 180), ("kg", 82.1, 81.6)):
+            self.records.set_weight_unit(unit)
+            body = self.get("scans")
+            self.assertEqual((body["unit"], [(s["id"], s["total_mass"]) for s in body["scans"]]),
+                             (unit, [("s2", earlier), ("s1", later), ("s3", None)]))
         self.assertEqual(body["change"], {"from": "2026-01-01", "to": "2026-03-05", **dict.fromkeys(MEASURES)})
         self.assertIsNone(views.scans(self.records.read(), from_date="2026-04-01")["unit"])
 
