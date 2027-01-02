@@ -1144,7 +1144,7 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 /* The part that is pointed at stands out, and the unfinished day is lighter. */
 .week-fill { transition: opacity 0.12s; }
 
-.is-today .week-bar, .is-today .week-fill { opacity: 0.5; }
+.is-today .week-fill { opacity: 0.5; }
 
 .week-chart:has(.week-part.open) .week-part:not(.open) .week-fill { opacity: 0.45; }
 
@@ -1179,7 +1179,7 @@ button.week-column, [data-shows="breakdown"] .week-column:not(.is-future) { curs
 /* Everything above the weekday takes the press, as a bar can be low. */
 .week-aim { display: block; width: 100%; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; outline-offset: -1px; cursor: pointer; }
 
-.week-net { display: block; margin-bottom: 4px; line-height: 18px; font-weight: 600; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+.week-net { display: block; height: 18px; margin-bottom: 4px; line-height: 18px; font-weight: 600; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
 
 .week-net:empty::before { content: "\200b"; }
 
@@ -1224,6 +1224,9 @@ div.week-column .week-plot:has(.week-stack) {
 @container (max-width: 18px) and (min-height: 15px) { .week-fill .type-icon { display: block; } }
 
 .week-none { position: absolute; bottom: 4px; left: 50%; width: min-content; line-height: 1.15; text-align: center; transform: translateX(-50%); }
+
+/* The goal's line does not go through the words. */
+[data-shows="net"] .week-aim:not(.open) .week-none { z-index: 1; background: var(--surface); }
 
 /* Beside the burned bar of the same day there is only room upright. */
 .week-over .week-none { width: auto; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
@@ -1367,16 +1370,9 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
 /* Enlarged text on a phone: one letter for a weekday, and upright what is wider than a day. */
 @container (max-width: 17.5em) {
-  /* Still side by side, as the net and the weight are read together: the figures wrap instead. */
-  .week-summary { grid-template-rows: auto auto 1fr; }
+  .week-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
-  .week-half { display: grid; grid-row: span 3; grid-template-rows: subgrid; place-items: start; padding-right: 6px; }
-
-  .week-half + .week-half { padding: 0 0 0 10px; }
-
-  .week-half .change { flex-wrap: wrap; align-items: baseline; gap: 0 4px; max-width: 100%; padding: 6px 5px; text-align: left; }
-
-  .week-half .change .unit { display: block; }
+  .week-half + .week-half { padding: 12px 0 0; border-top: 1px solid var(--border); border-left: 0; }
 
   .week-card { --gutter: 2.6em; }
 
@@ -1388,7 +1384,11 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
 
   .week-net { align-self: center; writing-mode: vertical-rl; transform: rotate(180deg); }
 
-  .week-net { height: 3.2em; }
+  .week-net { height: 3.2em; font-size: inherit; }
+
+  [data-shows="net"] .week-back { top: calc(var(--over) + 3.2em + 4px); }
+
+  .week-none { width: auto; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); }
 
   .week-net:empty { visibility: hidden; }
 
@@ -1399,13 +1399,6 @@ button.week-day:hover { text-decoration: underline; text-underline-offset: 2px; 
   .type-detail, .type-share, .type-pct { grid-row: 3; }
 
   .type .item-icon { grid-row: 1 / span 3; }
-}
-
-/* Not even the number has room in a half. */
-@container (max-width: 7em) {
-  .week-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-
-  .week-half + .week-half { padding: 12px 0 0; border-top: 1px solid var(--border); border-left: 0; }
 }
 
 /* ---------- line charts ---------- */
