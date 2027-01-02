@@ -99,13 +99,23 @@ _CHANGES["description"] = ("Only the fields to change, with their new values; ty
                            "clears what may be empty: an exercise's amounts, intensity, heart rate and note, and a scan's "
                            "measure, method or note.")
 
-_TARGET_NAMES = {"kcal": "calories (kcal)", "protein_g": "protein in grams", "fat_g": "fat in grams",
+_TARGET_NAMES = {"net_kcal": "the net in kcal, which is calories eaten minus the base burn and exercise: -400 to burn 400 more "
+                             "than is eaten, 300 to eat 300 more than is burned, 0 for neither",
+                 "protein_g": "protein in grams", "fat_g": "fat in grams",
                  "carbs_g": "carbohydrates in grams", "fiber_g": "fiber in grams"}
 _TARGETS = {name: {"type": ["number", "null"],
-                   "description": f"Daily {'budget' if name == 'kcal' else 'target'} for {_TARGET_NAMES[name]}, as the "
+                   "description": f"Daily target for {_TARGET_NAMES[name]}, as the "
                                   "person stated it. Null when they want none from the start day on; leave it out "
                                   "to keep it as it is."}
             for name in TARGETS}
+_RULES = {f"{name}_rule": {"type": "string", "enum": list(schema.RULE.values),
+                           "description": f"Given with {name}{' or eat_kcal' if name == 'net_kcal' else ''} when the person said at "
+                                          "most (le), at least (ge) or exactly (eq). Without it the usual one is saved: "
+                                          f"{'at most for 0 and less, at least above 0' if name == 'net_kcal' else 'at least' if schema.usual_rule(name, 1) == 'ge' else 'at most'}."}
+          for name in TARGETS}
+_EAT = {"type": "number", "description": "Instead of net_kcal, when the person stated the calories to eat in a day: that number as "
+                                         "stated. It is saved as the net target it is with the base burn of the start day. Never "
+                                         "work out the net target yourself."}
 
 _START_DAY = {name: {**schema, "description": f"The entry's start day. {schema['description']}"}
               for name, schema in _DAY.items()}
@@ -202,14 +212,15 @@ DEFINITIONS: list[dict] = [
           "Set the unit in which the app shows body weight and a scan's masses, and in which a weight without a unit is "
           "taken. Only when the person asks to change it. No record changes.",
           {"unit": {**schema.WEIGHT_UNIT.json(), "description": "The unit they asked for."}}, ("unit",)),
-    _tool("set_targets", "Set budget and targets",
-          "Set, change or end the person's own daily calorie budget and daily targets for protein, fat, carbs and "
-          "fiber from a start day on, only as they asked. The day can be in the past: each holds until its own next "
+    _tool("set_targets", "Set targets",
+          "Set, change or end the person's own daily targets for net calories, protein, fat, carbs and fiber from a start "
+          "day on, only as they asked. The day can be in the past: each holds until its own next "
           "later entry, and its entry of the same day is replaced. One call has one start day. Returns every entry "
-          "of each of the five, by date.", {**_TARGETS, **_START_DAY}),
-    _tool("delete_targets", "Delete budget or target entry",
-          "Delete entries of the calorie budget or of targets that were a mistake, by the day they start; the entry "
-          "before each then holds for its days too. Returns the entries left of each of the five, by date.",
+          "of each of the five, by date, and with eat_kcal what it was converted to, with the text to say.",
+          {"net_kcal": _TARGETS["net_kcal"], "eat_kcal": _EAT, **_TARGETS, **_RULES, **_START_DAY}),
+    _tool("delete_targets", "Delete target entry",
+          "Delete entries of targets that were a mistake, by the day they start; the entry "
+          "before each then holds for its days too. Returns in deleted what was deleted just now, and the entries left of each of the five, by date.",
           {"names": {"type": "array", "minItems": 1, "maxItems": len(TARGETS),
                      "items": {"type": "string", "enum": list(TARGETS)},
                      "description": "Whose entry to delete; all of them start on the same day."},
@@ -223,7 +234,8 @@ DEFINITIONS: list[dict] = [
            **_START_DAY}, ("kcal",)),
     _tool("delete_resting_burn", "Delete base burn",
           "Delete a base burn entry that was a mistake, by the day it starts; the entry before it then holds for "
-          "its days too. Returns the entries left, by date.", _START_DAY),
+          "its days too. Returns in deleted the start day of what was deleted just now, and the entries "
+          "left, by date.", _START_DAY),
     _tool("recap_day", "Day recap",
           "Start closing a day after the person has said they are finished with it. Returns the day's records and "
           "totals, to show the person for checking. Call it again after any correction.", _DAY),
@@ -240,7 +252,7 @@ _REFUSED = {
     "no_recap": "No recap of this day is open. Call recap_day, show it, and save after the person confirms it.",
     "same_turn": "The person has not answered the recap yet. Ask them to confirm it, and save after their next message.",
     "other_chat": "The recap was shown in another chat. Call recap_day here, show it, and save after the person confirms it.",
-    "records_changed": "The day's records, budget, targets or base burn changed after the recap. Call recap_day "
+    "records_changed": "The day's records, targets or base burn changed after the recap. Call recap_day "
                        "again, show it, and save after the person confirms it.",
 }
 
@@ -367,7 +379,7 @@ def _delete_record(arguments: dict, records: Records, zone: str | None, turn: st
 
 
 def _day_view(document: dict, day: str) -> dict:
-    """The dashboard's day without what only older apps read, and since when its budget and targets hold.
+    """The dashboard's day without what only older apps read, and since when its targets hold.
     ``calories`` says what ``split`` does."""
     shown = {key: value for key, value in views.day(document, day).items() if key != "split"}
     return {**views.without_app_fields(shown), "target_starts": views.target_starts(document, day)}
@@ -404,7 +416,7 @@ def _get_records(arguments: dict, records: Records, zone: str | None, turn: str)
 
 
 def _get_scans(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return views.scans(records.read(), arguments.get("from_date"), arguments.get("to_date"))
+    return views.without_app_fields(views.scans(records.read(), arguments.get("from_date"), arguments.get("to_date")))
 
 
 def _get_latest_weight(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -416,11 +428,15 @@ def _set_weight_unit(arguments: dict, records: Records, zone: str | None, turn: 
 
 
 def _set_targets(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"targets": records.set_targets(_day(arguments, zone), arguments)}
+    day = _day(arguments, zone)
+    answer = {"targets": records.set_targets(day, arguments)}
+    return {**answer, "converted": views.eaten_as_net(records.written, day)} if "eat_kcal" in arguments else answer
 
 
 def _delete_targets(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"targets": records.delete_targets(_day(arguments, zone), arguments["names"])}
+    day, names_ = _day(arguments, zone), arguments["names"]
+    left = records.delete_targets(day, names_)
+    return {"deleted": {"date": day, "names": names_}, "targets": left}
 
 
 def _set_resting_burn(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -428,7 +444,9 @@ def _set_resting_burn(arguments: dict, records: Records, zone: str | None, turn:
 
 
 def _delete_resting_burn(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return {"resting": records.delete_resting(_day(arguments, zone))}
+    day = _day(arguments, zone)
+    left = records.delete_resting(day)
+    return {"deleted": {"date": day}, "resting": left}
 
 
 def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:

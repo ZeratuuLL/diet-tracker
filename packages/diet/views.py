@@ -13,7 +13,8 @@ MOST_DAYS = 30
 MOST_RECORD_DAYS, MOST_RECORDS = 366, 100   # of ``records``
 _TRACKERS = {"protein_g": "Protein", "fat_g": "Fat", "carbs_g": "Carbs", "fiber_g": "Fiber"}
 _RANGE_TITLES = {"week": {"current": "This week", "last": "Last week"}, "last7": {"current": "Last 7 days"}}
-_TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
+_SIGNS = {"le": "\u2264", "ge": "\u2265", "eq": "="}
+_ONLY_DRAWN = ("level", "cut", "up", "low", "high", "ticks")
 
 
 def _clock(record: dict) -> tuple:
@@ -36,7 +37,12 @@ def _weekday(day: date) -> str:
 
 def weight_unit(document: dict) -> str:
     """The unit in which every body weight and mass is shown."""
-    return document["preferences"]["weight_unit"]
+    return document["profile"]["weight_unit"]
+
+
+def _profile(document: dict) -> dict:
+    """What every answer of the dashboard has of the person."""
+    return {"profile_name": document["profile"]["name"], "weight_unit": weight_unit(document)}
 
 
 def in_shown_unit(document: dict, record: dict) -> dict:
@@ -81,40 +87,55 @@ def _weight_before(document: dict, day: str) -> dict | None:
     return last and {"date": last, "value": _shown_weight(document, last)["value"]}
 
 
-def _target_on(document: dict, name: str, day: str) -> int | float | None:
-    """The target in force; None when there is none, or none any more."""
-    return (in_force(document["targets"][name], day) or {"value": None})["value"]
+def _target_on(document: dict, name: str, day: str) -> dict:
+    """The value and rule of the target in force; None for both when there is none, or none any more."""
+    return in_force(document["profile"]["targets"][name], day) or {"value": None, "rule": None}
+
+
+def _against(value: int | float | None, target: dict) -> dict:
+    """``calc.compare``, with None for all without a value or a target."""
+    if value is None or target["value"] is None:
+        return dict.fromkeys(("pct", "met", "level"))
+    return calc.compare(value, target["value"], target["rule"])
 
 
 def _targets(document: dict, day: str, food: list[dict], totals: dict, energy: dict) -> list[dict]:
-    """The day against its calorie budget and targets. Calories burned add to the budget only. The ``level`` of the calories
-    is that of the day's net, or without a base burn what is left of the budget."""
-    rows = []
-    for name, entries in document["targets"].items():
-        entry = in_force(entries, day)
-        if entry is None or entry["value"] is None:
-            continue
-        kcal = name == "kcal"
-        row = calc.against(entry["value"], totals["kcal_eaten" if kcal else name], totals["kcal_burned"] if kcal else 0)
-        if not food:
-            level = None
-        elif kcal and energy["resting"] is not None:
-            level = calc.toward(energy["net"], entry["value"] - energy["resting"])
-        else:
-            level = calc.level(row["eaten"], row["budget"], name in _TO_REACH)
-        rows.append({"name": name, "unit": "kcal" if kcal else "g", "kind": "reach" if name in _TO_REACH else "limit",
-                     **row, "level": level, "estimated": totals["estimated"]["net" if kcal else "eaten"]})
+    """The day against what it may eat and its targets. The calories it may eat are the base burn, the net target and
+    exercise together, and there are none to show without the first two or when they come to 0 or less. Whether they
+    are ``met`` and their ``level`` are those of the day's net against its target. A day without food meets nothing."""
+    def row(name: str, unit: str, target: dict, against: dict, compared: dict, estimated: bool) -> dict:
+        # ``kind`` is for iPhone builds from before ``rule``.
+        return {"name": name, "unit": unit, "kind": "reach" if target["rule"] == "ge" else "limit", "rule": target["rule"], **against,
+                "met": compared["met"], "level": compared["level"], "estimated": estimated}
+
+    rows, resting, net = [], energy["resting"], _target_on(document, "net_kcal", day)
+    if None not in (resting, net["value"]) and resting + net["value"] + energy["exercise"] > 0:
+        rows.append(row("kcal", "kcal", net, calc.against(resting + net["value"], totals["kcal_eaten"], energy["exercise"]),
+                        _against(energy["net"], net), totals["estimated"]["net"]))
+    for name in _TRACKERS:
+        target = _target_on(document, name, day)
+        if target["value"] is not None:
+            rows.append(row(name, "g", target, calc.against(target["value"], totals[name]), _against(totals[name] if food else None, target),
+                            totals["estimated"]["eaten"]))
     return rows
 
 
+def eaten_as_net(document: dict, day: str) -> dict:
+    """The calories to eat that were just set for ``day``, and the net target they were saved as, in words too."""
+    resting, net = in_force(document["profile"]["resting"], day)["kcal"], _target_on(document, "net_kcal", day)["value"]
+    return {"eat_kcal": resting + net, "resting": resting, "net_kcal": net,
+            "text": f"{resting + net} kcal to eat a day is a net target of {_signed(net)} kcal with the base burn of {resting} kcal. "
+                    "Exercise adds to what can be eaten."}
+
+
 def target_starts(document: dict, day: str) -> dict[str, str | None]:
-    """Since when the budget and each target, or none, holds on ``day``; None where no entry does."""
-    return {name: (in_force(entries, day) or {"date": None})["date"] for name, entries in document["targets"].items()}
+    """Since when each target, or none, holds on ``day``; None where no entry does."""
+    return {name: (in_force(entries, day) or {"date": None})["date"] for name, entries in document["profile"]["targets"].items()}
 
 
 def _energy(document: dict, day: str, food: list[dict], totals: dict) -> dict:
     """The day's base burn and since when it, or none, holds, exercise, both together, and net."""
-    entry = in_force(document["resting"], day) or {"kcal": None, "date": None}
+    entry = in_force(document["profile"]["resting"], day) or {"kcal": None, "date": None}
     return {"resting": entry["kcal"], "resting_since": entry["date"],
             **calc.energy(totals, entry["kcal"], bool(food))}
 
@@ -124,12 +145,13 @@ def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
-    energy = _energy(document, date_, food, totals)
+    energy, net = _energy(document, date_, food, totals), _target_on(document, "net_kcal", date_)
     against = _targets(document, date_, food, totals, energy)
     budget = next((row["budget"] for row in against if row["name"] == "kcal"), None)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
-    return {"date": date_, "weight_unit": weight_unit(document), "weekday": _weekday(shown), "has_records": bool(food or exercise),
-            "totals": totals, "energy": energy,
+    return {"date": date_, **_profile(document), "weekday": _weekday(shown), "has_records": bool(food or exercise),
+            "totals": totals,
+            "energy": {**energy, "net_target": net["value"], "net_rule": net["rule"], "net_met": _against(energy["net"], net)["met"]},
             "calories": calc.calories(totals, budget, [record for record in food if record["type"] == "alcohol"]), "split": calc.split(totals), "targets": against,
             "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_),
@@ -211,13 +233,13 @@ def _bare_step(kind: str, kcal: int, detail: str) -> dict:
 
 
 def without_app_fields(value):
-    """``value`` without what only the apps read: each ``level``, which is for a color, and calories eaten minus
+    """``value`` without what only the apps read: the profile's name, what is for drawing, and calories eaten minus
     exercise, which is for older ones: net is in ``energy``."""
     if isinstance(value, list):
         return [without_app_fields(inner) for inner in value]
     if not isinstance(value, dict):
         return value
-    kept = {key: without_app_fields(inner) for key, inner in value.items() if key not in ("kcal_net", "level")}
+    kept = {key: without_app_fields(inner) for key, inner in value.items() if key not in ("profile_name", "kcal_net", *_ONLY_DRAWN)}
     if isinstance(kept.get("estimated"), dict):
         kept["estimated"].pop("net", None)
     return kept
@@ -246,7 +268,7 @@ def period(document: dict, end: str, days: int) -> dict:
             points.append({"date": date_, "value": weight["value"]})
     sums = calc.totals(all_food, all_exercise)
     counted = sum(entry["has_records"] for entry in per_day)
-    return {"weight_unit": weight_unit(document), "start": per_day[0]["date"], "end": end, "days": days, "days_with_records": counted, "per_day": per_day,
+    return {**_profile(document), "start": per_day[0]["date"], "end": end, "days": days, "days_with_records": counted, "per_day": per_day,
             "sums": {key: sums[key] for key in ("kcal_eaten", "kcal_burned", *calc.NUTRIENTS)},
             "averages": calc.averages(sums, counted), "estimated": sums["estimated"],
             "energy": calc.net_average([entry["energy"]["net"] for entry in per_day]),
@@ -264,19 +286,19 @@ def date_range(document: dict, kind: str, day: str, today: str) -> dict:
     foods = [record for one in days if one["state"] == "counted" for record in one["food"]]
     exercises = [record for one in days if one["date"] < today for record in one["exercise"]]
     sums = calc.date_range(days, _weight_before(document, days[0]["date"]), _by_type("food", foods), _by_type("exercise", exercises))
-    eaten = any(one["food"] for one in days)
-    return {"weight_unit": weight_unit(document), "kind": kind, "start": start.isoformat(), "end": end.isoformat(), "length": length, "today": today,
+    eaten, empty = any(one["food"] for one in days), not any(one["food"] or one["exercise"] or one["weight"] for one in days)
+    return {**_profile(document), "kind": kind, "start": start.isoformat(), "end": end.isoformat(), "length": length, "today": today,
             "title": _RANGE_TITLES[kind].get("current" if start == current else
                                              "last" if end + timedelta(days=1) == current else None),
             "previous": (start - timedelta(days=1)).isoformat(),
             "next": (end + timedelta(days=1)).isoformat() if end.isoformat() < today else None,
-            "empty": not any(one["food"] or one["exercise"] or one["weight"] for one in days),
+            "empty": empty,
             "counted": sums["counted"], "partial": _partial(sums["counted"], [one["state"] for one in days]),
             "days": [{"date": one["date"], "state": one["state"]} for one in days],
             "net": {"value": sums["net"]["value"], "unit": "kcal", "days": sums["net"]["days"],
-                    "note": f"{sums['net']['days']} of {length} days" if sums["net"]["days"] else
-                    "No base burn on the counted days" if sums["counted"] else "No finished day is counted yet"},
-            **_weight_of_range(document, days, sums, start == current),
+                    "detail": f"{sums['net']['days']} of {_days(length)}" if sums["net"]["days"] else
+                    "No base burn on the counted days" if sums["counted"] else "\u2014" if empty else "No finished day yet"},
+            **_weight_of_range(document, days, sums),
             "calories": _calories_card(days, sums) if eaten or any(one["exercise"] for one in days) else None,
             "trackers": [_tracker(name, sums["items"][name], days) for name in _TRACKERS] if eaten else [],
             "food_types": {"kcal": sums["food_kcal"], "rows": [
@@ -293,11 +315,23 @@ def _day_in_range(document: dict, date_: str, today: str) -> dict:
     food, exercise = ([], []) if future else (_on(document, kind, date_) for kind in ("food", "exercise"))
     weight = None if future else _shown_weight(document, date_)
     totals = calc.totals(food, exercise)
-    energy = _energy(document, date_, food, totals)
+    energy, targets = _energy(document, date_, food, totals), {name: _target_on(document, name, date_) for name in schema.TARGETS}
     return {"date": date_, "state": "future" if future else "today" if date_ == today else "counted" if food else "empty",
             "eaten": totals["kcal_eaten"] if food else None, "food": food, "exercise": exercise, "weight": weight and {"date": date_, "value": weight["value"]},
-            "items": {name: {"amount": totals[name] if food else None, "goal": _target_on(document, name, date_)} for name in _TRACKERS},
+            "amounts": {name: totals[name] if food else None for name in _TRACKERS},
+            "targets": targets, "goals": {name: target["value"] for name, target in targets.items()},
             "resting": energy["resting"], "burned": None if future else energy["burned"], "net": energy["net"]}
+
+
+def _last_target(name: str, days: list[dict]) -> dict:
+    """The target that held last up to today, or else the first one to come; of a None ``value`` when there is none."""
+    past, later = ([target for one in days if (one["state"] == "future") is future and (target := one["targets"][name])["value"] is not None]
+                   for future in (False, True))
+    return [*past[-1:], *later, {"value": None, "rule": None}][0]
+
+
+def _days(number: int) -> str:
+    return "1 day" if number == 1 else f"{number} days"
 
 
 def _partial(counted: int, states: list[str]) -> str | None:
@@ -310,22 +344,22 @@ def _partial(counted: int, states: list[str]) -> str | None:
     return f"{f'{counted} of {len(states)} days counted' if counted else 'No day counted yet'}: {', '.join(left_out)}."
 
 
-def _weight_of_range(document: dict, days: list[dict], sums: dict, current: bool) -> dict:
-    """A range's ``weight`` and the ``weight_line`` of its days."""
-    weight, change, scale = sums["weight"], sums["change"], sums["scale"]
-    if weight is None:
-        return {"weight": {"value": None, "unit": None, "date": None, "note": "No weigh-in", "change": None}, "weight_line": None}
-    unit = weight_unit(document)
-    figure = f"{weight['value']} {unit}"
-    if change:
-        change = {**change, "note": f"since {_short(change['since'], days[-1]['date'])}"}
-    return {"weight": {"value": weight["value"], "unit": unit, "date": weight["date"], "change": change,
-                       "note": "first weigh-in" if change is None else f"now {figure}" if current else
-                       f"{figure} on {_short(weight['date'], days[-1]['date'])}"},
-            "weight_line": {"unit": unit, "low": scale["low"], "high": scale["high"],
-                            "ticks": [{"value": tick, "label": f"{tick:.1f}"} for tick in scale["ticks"]],
-                            "points": [one["weight"] and {"value": one["weight"]["value"], "label": f"{one['weight']['value']} {unit}"}
-                                       for one in days]}}
+def _weight_of_range(document: dict, days: list[dict], sums: dict) -> dict:
+    """A range's ``weight``, from the last weigh-in before it, or else its first, to its last, and the ``weight_line`` of its days."""
+    weight, scale, unit = sums["weight"], sums["scale"], weight_unit(document)
+    first, last, change = weight["from"], weight["to"], weight["change"]
+    if last is None:
+        detail = "No weigh-in"
+    elif first is None:
+        detail = f"{_short(last['date'], last['date'])}, first weigh-in"
+    else:
+        detail = f"{_short(first['date'], last['date'])} to {_short(last['date'], last['date'])}"
+    return {"weight": {"unit": unit, **weight, "way": None if change is None else "up" if change > 0 else "down" if change < 0 else "level",
+                       "detail": detail},
+            "weight_line": last and {
+                "unit": unit, "low": scale["low"], "high": scale["high"],
+                "ticks": [{"value": tick, "label": f"{tick:.1f}"} for tick in scale["ticks"]],
+                "points": [one["weight"] and {"value": one["weight"]["value"], "label": f"{one['weight']['value']} {unit}"} for one in days]}}
 
 
 def _signed(kcal: int) -> str:
@@ -333,7 +367,7 @@ def _signed(kcal: int) -> str:
 
 
 def _calories_card(days: list[dict], sums: dict) -> dict:
-    """What was burned and eaten on each day of a range, in parts."""
+    """What was burned and eaten on each day of a range, in parts, and its net against its goal."""
     def part(kind: str, type_: str, kcal: int) -> dict:
         words = _title_and_icon(kind, type_)
         return {"type": type_, **words, "kcal": kcal, "detail": f"{words['title']}, {kcal} kcal"}
@@ -352,7 +386,7 @@ def _calories_card(days: list[dict], sums: dict) -> dict:
             return f"Eaten {eaten} kcal{so_far}"
         return f"Eaten {eaten} · Burned {burned} · Net {_signed(one['net'])} kcal{so_far}"
 
-    return {**sums["calories"], "days": [
+    return {**sums["calories"], "net": _net_chart(days), "days": [
         {"date": one["date"], "state": one["state"], "net": one["net"], "note": "no record" if one["state"] == "empty" else None,
          "burned": None if one["burned"] is None else {
              "kcal": one["burned"], "parts": [part("steps", "base", one["resting"]), *parts("exercise", one["exercise"])]},
@@ -360,15 +394,57 @@ def _calories_card(days: list[dict], sums: dict) -> dict:
          "line": line(one)} for one in days]}
 
 
-def _tracker(name: str, sums: dict, days: list[dict]) -> dict:
-    """One nutrient of a range: its figures, and each day's with what a tap on it says."""
-    def detail(one: dict, amount: int | float | None) -> str | None:
+def _net_chart(days: list[dict]) -> dict:
+    """Each day's net against the goal it had. Only finished days are compared and in the scale. The sign of the goal
+    that held last is drawn upward."""
+    if all(one["resting"] is None for one in days if one["state"] != "future"):
+        return {"up": None, "low": None, "high": None, "ticks": [], "headline": None,
+                "notice": "No base burn set. You can set it in chat.", "days": None}
+
+    def detail(one: dict) -> str | None:
         if one["state"] == "future":
             return None
-        return _no_food(one) if amount is None else f"{amount} g{_so_far(one)}"
+        if one["eaten"] is None:
+            return _no_food(one)
+        if one["net"] is None:
+            return "no base burn, so no net"
+        goal = one["goals"]["net_kcal"]
+        aim = "" if goal is None or one["state"] == "today" else f" · goal {_signed(goal)}"
+        return f"Net {_signed(one['net'])} kcal{_so_far(one)}{aim}"
 
-    return {"name": name, "title": _TRACKERS[name], "unit": "g", **sums,
-            "days": [{**one["items"][name], "detail": detail(one, one["items"][name]["amount"])} for one in days]}
+    scale = calc.net_scale([one["net"] for one in days if one["state"] == "counted" and one["net"] is not None],
+                           [goal for one in days if (goal := one["goals"]["net_kcal"]) is not None])
+
+    def shown(one: dict) -> dict:
+        net, target = one["net"] if one["state"] == "counted" else None, one["targets"]["net_kcal"]
+        against = _against(net, target)
+        return {"value": one["net"], "goal": target["value"], "rule": target["rule"], "met": against["met"], "level": against["level"],
+                "cut": net is not None and not scale["low"] <= net <= scale["high"], "detail": detail(one)}
+
+    shown_days, last = [shown(one) for one in days], _last_target("net_kcal", days)
+    met, goal = [day["met"] for day in shown_days if day["met"] is not None], last["value"]
+    ticks = [{"value": 0, "label": "0"}] + ([] if goal is None else [{"value": goal, "label": _signed(goal), "goal": True}])
+    return {"up": "negative" if goal is not None and (goal < 0 or goal == 0 and last["rule"] == "le") else "positive", **scale,
+            "ticks": ticks[-1:] if goal == 0 else ticks,
+            "headline": {"met": sum(met), "days": len(met), "note": f"{sum(met)} of {_days(len(met))} met"} if met else None,
+            "notice": "No net target set. You can set one in chat." if goal is None else None, "days": shown_days}
+
+
+def _tracker(name: str, sums: dict, days: list[dict]) -> dict:
+    """One nutrient of a range: its figures, and each day's against the goal it had. Only finished days are ``met``."""
+    def shown(one: dict) -> dict:
+        amount, target = one["amounts"][name], one["targets"][name]
+        against = _against(amount, target)
+        detail = None if one["state"] == "future" else _no_food(one) if amount is None else f"{amount} g{_so_far(one)}"
+        if against["pct"] is not None:
+            detail += f" · {against['pct']}% of {target['value']} g"
+        return {"amount": amount, "goal": target["value"], "rule": target["rule"], **against, **({"met": None} if one["state"] == "today" else {}),
+                "cut": amount is not None and amount > sums["high"], "detail": detail}
+
+    last = _last_target(name, days)
+    return {"name": name, "title": _TRACKERS[name], "unit": "g", "average": sums["average"],
+            "target": None if last["value"] is None else {"value": last["value"], "rule": last["rule"], "label": f"{_SIGNS[last['rule']]} {last['value']} g"},
+            "high": sums["high"], "days": [shown(one) for one in days]}
 
 
 def _so_far(one: dict) -> str:
@@ -430,4 +506,4 @@ def scans(document: dict, from_date: str | None = None, to_date: str | None = No
         change = {"from": rows[0]["date"], "to": rows[-1]["date"],
                   **{field: calc.change(rows[0][field], rows[-1][field]) for field in MEASURES}}
     any_mass = any(row[field] is not None for row in rows for field in MASSES)
-    return {"weight_unit": weight_unit(document), "unit": weight_unit(document) if any_mass else None, "scans": rows, "change": change}
+    return {**_profile(document), "unit": weight_unit(document) if any_mass else None, "scans": rows, "change": change}

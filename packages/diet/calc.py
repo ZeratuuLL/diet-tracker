@@ -65,17 +65,25 @@ def energy(sums: dict, resting: int | None, ate: bool) -> dict:
             "net": sums["kcal_eaten"] - burned if ate and burned is not None else None}
 
 
-def level(amount: int | float, goal: int | float, reach: bool) -> int | float:
-    """How good an amount is against its goal, from 0, bad, to 1, good: how much of a goal to ``reach`` is there, or how
-    much of a limit is left. The colors of Day come from it."""
-    share = _exact(amount) / _exact(goal)
-    return rounded(min(max(share if reach else 1 - share, Decimal(0)), Decimal(1)), TEN_THOUSANDTH)
+def compare(value: int | float, target: int | float, rule: str) -> dict:
+    """A value against its target, which it must be at most (``le``), at least (``ge``) or exactly (``eq``). Nothing else
+    knows good from bad.
 
-
-def toward(net: int, expected: int) -> int | float:
-    """The ``level`` of a day's net against the expected one, whichever sign the two have. An expected net of 0 has no
-    shares: it is good when no more was eaten than burned."""
-    return level(net, expected, True) if expected else int(net <= 0)
+    ``pct`` is its whole percent, None of a target of 0, ``met`` whether it keeps the rule, and ``level`` from 0, bad, to
+    1, good, makes its color. A target that lies from 0 in the direction of its rule is reached step by step, and one in
+    the other direction is used up. One to hit is met within a tenth of it, and is as bad at twice itself as at 0."""
+    value, target = _exact(value), _exact(target)
+    if not target:
+        met = value <= 0 if rule == "le" else value >= 0
+        return {"pct": None, "met": met, "level": int(met)}
+    share = value / target
+    if rule == "eq":
+        met, good = abs(value - target) * 10 <= abs(target), 1 - abs(share - 1)
+    elif (rule == "ge") == (target > 0):
+        met, good = share >= 1, share
+    else:
+        met, good = share <= 1, 1 - share
+    return {"pct": rounded(100 * share, WHOLE), "met": met, "level": rounded(min(max(good, Decimal(0)), Decimal(1)), TEN_THOUSANDTH)}
 
 
 def levels(amounts: list[int | float]) -> list[tuple[int | float, int | float]]:
@@ -101,7 +109,8 @@ def split(sums: dict) -> dict | None:
 
 
 def calories(sums: dict, budget: int | None, alcohol: list[dict]) -> dict:
-    """What the day's calorie budget, or the calories eaten when it is None or passed, is made up of.
+    """What the ``budget``, the calories that can be eaten on the day, or the calories eaten when it is None or passed,
+    is made up of.
 
     ``total`` is in whole ``slices`` without empty ones. What the records in ``alcohol`` have beyond
     their own protein, fat and carbs is ``other``. Of the calories left, protein, fat and carbs share
@@ -141,7 +150,7 @@ def _shares(amount: int, weights: dict[str, Decimal]) -> dict[str, int]:
 
 
 def against(target: int | float, eaten: int | float, extra: int | float = 0) -> dict:
-    """What was eaten of a day's ``budget``: the number set for it and the ``extra`` that adds to
+    """What was eaten of a day's ``budget``: its ``target`` and the ``extra`` that adds to
     it. One of ``left`` and ``over`` is 0."""
     budget = _exact(target) + _exact(extra)
     left = budget - _exact(eaten)
@@ -154,8 +163,8 @@ def date_range(days: list[dict], before: dict | None, food: dict[str, list[dict]
     """Every figure of a range of days that is not one day's own.
 
     Each of the ``days`` has its ``state``, ``eaten``, ``burned``, ``net``, ``weight`` (``date`` and shown ``value``)
-    and, in ``items``, the ``amount`` and ``goal`` of each nutrient; what it does not have is None. Only days that are
-    ``counted`` are summed. ``before`` is the last weigh-in before the range. ``food`` and ``exercise`` are the records
+    and, by nutrient, its ``amounts`` and its ``goals``; what it does not have is None. Only days that are
+    ``counted`` are summed. A nutrient's ``high`` leaves its largest goal at least half of the height. ``before`` is the last weigh-in before the range. ``food`` and ``exercise`` are the records
     that count, by type in the order of the types.
     """
     counted = [day for day in days if day["state"] == "counted"]
@@ -163,9 +172,10 @@ def date_range(days: list[dict], before: dict | None, food: dict[str, list[dict]
 
     items = {}
     for name in NUTRIENTS:
-        eaten, every = ([day["items"][name] for day in some] for some in (counted, days))
-        items[name] = {"average": rounded(_sum(eaten, "amount") / len(eaten), TENTH) if eaten else None,
-                       "high": max(item[key] or 0 for item in every for key in ("amount", "goal")) or 1}
+        eaten = [day["amounts"] for day in counted]
+        most, goal = (max((day[key][name] or 0 for day in days if day["state"] != "future"), default=0) for key in ("amounts", "goals"))
+        items[name] = {"average": rounded(_sum(eaten, name) / len(eaten), TENTH) if eaten else None,
+                       "high": max(number(min(_exact(max(most, goal)), 2 * _exact(goal))) if goal else most, 1)}
 
     calories = {"average": rounded(_sum(counted, "eaten") / len(counted), WHOLE) if counted else None,
                 "high": max(amount or 0 for day in days for amount in (day["burned"], day["eaten"])) or 1}
@@ -182,8 +192,20 @@ def date_range(days: list[dict], before: dict | None, food: dict[str, list[dict]
             "calories": calories,
             "food_kcal": eaten, "food": [{**row, "pct": shares.get(row["type"])} for row in by_type["food"]],
             "exercise_kcal": sum(row["kcal"] for row in by_type["exercise"]), "exercise": by_type["exercise"],
-            "weight": weights[-1] if weights else None, "scale": weight_scale([weight["value"] for weight in weights]) if weights else None,
-            "change": {"value": change(first["value"], weights[-1]["value"]), "since": first["date"]} if weights and first else None}
+            "scale": weight_scale([weight["value"] for weight in weights]) if weights else None,
+            "weight": {"from": first if weights else None, "to": weights[-1] if weights else None,
+                       "change": change(first["value"], weights[-1]["value"]) if weights and first else None}}
+
+
+def net_scale(nets: list[int], goals: list[int]) -> dict:
+    """The scale of bars of ``nets`` up and down from 0 that holds the ``goals`` too, between whole hundreds. So that one
+    far day does not press the others flat, none counts beyond 1000, three times the typical net, which is the lower
+    median of those that are not 0, and three times the largest goal."""
+    sizes = sorted(abs(net) for net in nets if net)
+    cap = max(1000, 3 * sizes[(len(sizes) - 1) // 2] if sizes else 0, *(3 * abs(goal) for goal in goals))
+    held = [0, *goals, *(max(-cap, min(cap, net)) for net in nets)]
+    low, high = min(held) // 100 * 100, -(-max(held) // 100) * 100
+    return {"low": low, "high": high} if low < high else {"low": -100, "high": 100}
 
 
 def weight_scale(values: list[int | float]) -> dict:

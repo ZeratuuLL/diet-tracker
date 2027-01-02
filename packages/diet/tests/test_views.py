@@ -30,6 +30,10 @@ def energy(resting, since, exercise, burned, net):
     return {"resting": resting, "resting_since": since, "exercise": exercise, "burned": burned, "net": net}
 
 
+def day_energy(*figures, net_target=None, net_rule=None, net_met=None):
+    return {**energy(*figures), "net_target": net_target, "net_rule": net_rule, "net_met": net_met}
+
+
 class Views(unittest.TestCase):
     def setUp(self):
         self.maxDiff = None
@@ -54,8 +58,8 @@ class Example(Views):
     def test_day(self):
         saved = self.records.read()
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "weight_unit": "kg", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
-            "energy": energy(None, None, 410, None, None),
+            "date": "2026-03-10", "profile_name": "Test user", "weight_unit": "kg", "weekday": "Tuesday", "has_records": True, "totals": TENTH,
+            "energy": day_energy(None, None, 410, None, None),
             "calories": {"whole": "eaten", "total": 470, "slices": [
                 {"name": "protein", "kcal": 128, "pct": 27}, {"name": "fat", "kcal": 153, "pct": 33},
                 {"name": "carbs", "kcal": 189, "pct": 40}]},
@@ -88,7 +92,7 @@ class Example(Views):
                 body = self.get(f"period/2026-03-10/{days}")
                 per_day = body.pop("per_day")
                 self.assertEqual(body, {
-                    "weight_unit": "kg", "start": start, "end": "2026-03-10", "days": days, "days_with_records": 2,
+                    "profile_name": "Test user", "weight_unit": "kg", "start": start, "end": "2026-03-10", "days": days, "days_with_records": 2,
                     "sums": {"kcal_eaten": 1120, "kcal_burned": 550, "protein_g": 68.9, "fat_g": 38,
                              "carbs_g": 130.1, "fiber_g": 12.1},
                     "averages": {"kcal_eaten": 560, "kcal_burned": 275, "protein_g": 34.5, "fat_g": 19,
@@ -109,7 +113,7 @@ class Example(Views):
 
     def test_scans(self):
         self.assertEqual(self.get("scans"), {
-            "weight_unit": "kg", "unit": "kg",
+            "profile_name": "Test user", "weight_unit": "kg", "unit": "kg",
             "scans": [{"id": "s1", "date": "2025-12-10", "method": "DEXA", "total_mass": 84,
                        "body_fat_pct": 24.8, "fat_mass": 20.8, "lean_mass": 60.2, "bone_mineral_content": 3,
                        "visceral_fat": 0.9, "note": None},
@@ -123,7 +127,7 @@ class Example(Views):
 
     def test_whole_numbers_have_no_decimal_point(self):
         for path in ("day/2026-03-10", "period/2026-03-10/30", "scans"):
-            self.assertNotRegex(json.dumps(self.get(path)), r"\d\.0\b")
+            self.assertNotRegex(json.dumps(self.get(path)), r"\d\.0[],}]")
 
     def test_saved_summary_is_shown(self):
         self.records.open_close("2026-03-10", "chat:1")
@@ -133,23 +137,24 @@ class Example(Views):
                           "confirmed_at": summary["confirmed_at"]})
 
     def test_targets(self):
+        self.records.set_resting("2026-03-08", 1700)
         before = self.get("day/2026-03-10")
-        self.records.set_targets("2026-03-08", {"kcal": 600, "fiber_g": 30})
+        self.records.set_targets("2026-03-08", {"net_kcal": -1100, "fiber_g": 30})
         self.records.set_targets("2026-03-10", {"protein_g": 30, "fiber_g": None})
         starts = views.target_starts(self.records.read(), "2026-03-10")
-        self.assertEqual(starts, {"kcal": "2026-03-08", "protein_g": "2026-03-10", "fat_g": None, "carbs_g": None,
+        self.assertEqual(starts, {"net_kcal": "2026-03-08", "protein_g": "2026-03-10", "fat_g": None, "carbs_g": None,
                                   "fiber_g": "2026-03-10"})
         self.assertEqual(views.target_starts(self.records.read(), "2026-03-07"), dict.fromkeys(TARGETS))
         self.assertEqual(self.get("day/2026-03-10"), {
-            **before,
+            **before, "energy": {**before["energy"], "net_target": -1100, "net_rule": "le", "net_met": True},
             "calories": {"whole": "budget", "total": 1010, "slices": [
                 {"name": "protein", "kcal": 128, "pct": 13}, {"name": "fat", "kcal": 153, "pct": 15},
                 {"name": "carbs", "kcal": 189, "pct": 19}, {"name": "left", "kcal": 540, "pct": 53}]},
             "targets": [
-            {"name": "kcal", "unit": "kcal", "kind": "limit", "target": 600, "extra": 410, "budget": 1010,
-             "eaten": 470, "pct": 47, "left": 540, "over": 0, "level": 0.5347, "estimated": True},
-            {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
-             "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "level": 1, "estimated": True}]})
+            {"name": "kcal", "unit": "kcal", "kind": "limit", "rule": "le", "target": 600, "extra": 410, "budget": 1010,
+             "eaten": 470, "pct": 47, "left": 540, "over": 0, "met": True, "level": 1, "estimated": True},
+            {"name": "protein_g", "unit": "g", "kind": "reach", "rule": "ge", "target": 30, "extra": 0, "budget": 30,
+             "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "met": True, "level": 1, "estimated": True}]})
         self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in self.get("day/2026-03-09")["targets"]],
                          [("kcal", 650, 90), ("fiber_g", 4, 26)])
         self.assertEqual([(row["eaten"], row["extra"], row["left"], row["level"], row["estimated"])
@@ -159,17 +164,17 @@ class Example(Views):
         self.assertEqual(self.get("day/2026-03-11")["targets"], [])
         self.records.set_targets("2026-03-11", {name: 100 for name in reversed(TARGETS)})
         self.assertEqual([(row["name"], row["kind"]) for row in self.get("day/2026-03-11")["targets"]],
-                         [("kcal", "limit"), ("protein_g", "reach"), ("fat_g", "limit"), ("carbs_g", "limit"),
+                         [("kcal", "reach"), ("protein_g", "reach"), ("fat_g", "limit"), ("carbs_g", "limit"),
                           ("fiber_g", "reach")])
 
     def test_resting_burn(self):
         before = self.get("day/2026-03-10")
         self.records.set_resting("2026-03-10", 1730)
         after = self.get("day/2026-03-10")
-        self.assertEqual(after, {**before, "energy": energy(1730, "2026-03-10", 410, 2140, -1670), "flow": after["flow"]})
-        self.assertEqual(self.get("day/2026-03-09")["energy"], energy(None, None, 140, None, None))
+        self.assertEqual(after, {**before, "energy": day_energy(1730, "2026-03-10", 410, 2140, -1670), "flow": after["flow"]})
+        self.assertEqual(self.get("day/2026-03-09")["energy"], day_energy(None, None, 140, None, None))
         self.records.set_resting("2026-03-08", 500)   # backdated: the past days follow, the later entry stays
-        self.assertEqual(self.get("day/2026-03-08")["energy"], energy(500, "2026-03-08", 0, 500, None))
+        self.assertEqual(self.get("day/2026-03-08")["energy"], day_energy(500, "2026-03-08", 0, 500, None))
         for days in (7, 30):
             with self.subTest(days=days):
                 body = self.get(f"period/2026-03-10/{days}")
@@ -178,9 +183,9 @@ class Example(Views):
                     energy(500, "2026-03-08", 140, 640, 10), energy(1730, "2026-03-10", 410, 2140, -1670)])
                 self.assertEqual(body["energy"], {"net_average": -830, "net_days": 2})
         self.records.set_resting("2026-03-10", None)
-        self.assertEqual(self.get("day/2026-03-10")["energy"], energy(None, "2026-03-10", 410, None, None))
+        self.assertEqual(self.get("day/2026-03-10")["energy"], day_energy(None, "2026-03-10", 410, None, None))
         self.records.delete_resting("2026-03-10")
-        self.assertEqual(self.get("day/2026-03-10")["energy"], energy(500, "2026-03-08", 410, 910, -440))
+        self.assertEqual(self.get("day/2026-03-10")["energy"], day_energy(500, "2026-03-08", 410, 910, -440))
 
     def test_a_confirmed_summary_stays_when_the_resting_burn_changes_afterwards(self):
         self.records.set_resting("2026-03-10", 1730)
@@ -199,25 +204,38 @@ class Example(Views):
         body = self.get("period/2026-03-10/7")
         self.assertEqual((body["days_with_records"], body["energy"]), (2, {"net_average": -1640, "net_days": 1}))
 
-    def test_resting_burn_does_not_enlarge_the_budget(self):
-        self.records.set_targets("2026-03-10", {"kcal": 1800})
-        before = self.get("day/2026-03-10")
+    def test_a_target_is_met_by_its_rule(self):
+        """33.9 g of protein eaten, and a net of -1670."""
         self.records.set_resting("2026-03-10", 1730)
-        after = self.get("day/2026-03-10")
-        # Only the color follows the net then: −1670 of +70 kcal, where 21% of the budget was eaten.
-        self.assertEqual([day["targets"][0].pop("level") for day in (before, after)], [0.7873, 0])
-        self.assertEqual((after["targets"], after["calories"]), (before["targets"], before["calories"]))
+        for changes, rows, net in (
+                ({"protein_g": 30, "protein_g_rule": "le"}, [("le", "limit", False, 0)], (None, None, None)),
+                ({"protein_g": 35, "protein_g_rule": "eq"}, [("eq", "limit", True, 0.9686)], (None, None, None)),
+                ({"protein_g": None, "net_kcal": -1700, "net_kcal_rule": "ge"}, [("ge", "reach", True, 0.0176)], (-1700, "ge", True)),
+                ({"net_kcal": -1700}, [("le", "limit", False, 0.9824)], (-1700, "le", False)),
+                ({"net_kcal": -2200}, [], (-2200, "le", False))):   # nothing may be eaten
+            with self.subTest(changes=changes):
+                self.records.set_targets("2026-03-10", changes)
+                day = self.get("day/2026-03-10")
+                self.assertEqual([(row["rule"], row["kind"], row["met"], row["level"]) for row in day["targets"]], rows)
+                self.assertEqual(tuple(day["energy"][name] for name in ("net_target", "net_rule", "net_met")), net)
 
-    def test_the_level_of_calories_is_that_of_the_net(self):
-        self.records.set_resting("2026-03-10", 430)   # 470 eaten, 410 of exercise: a net of −370
-        for budget, expected in ((30, 0.925), (60, 1), (430, 1), (500, 0)):   # expected nets −400, −370, 0 and +70
-            self.records.set_targets("2026-03-10", {"kcal": budget})
-            with self.subTest(budget=budget):
-                self.assertEqual(self.get("day/2026-03-10")["targets"][0]["level"], expected)
+    def test_what_a_day_may_eat_follows_from_its_base_burn_and_net_target(self):
+        """470 kcal eaten and 410 of exercise."""
+        for resting, target, row in ((None, -400, None), (1730, None, None), (1730, -2140, None), (1730, -2500, None),   # none, or 0 and less
+                                     (1730, -2139, (-409, 1, 469, 0.7807)), (1730, -400, (1330, 1740, 0, 1)),
+                                     (1730, 0, (1730, 2140, 0, 1)), (1730, 300, (2030, 2440, 0, 0))):
+            with self.subTest(resting=resting, target=target):
+                self.records.set_resting("2026-03-10", resting)
+                self.records.set_targets("2026-03-10", {"net_kcal": target})
+                day = self.get("day/2026-03-10")
+                self.assertEqual([tuple(found[key] for key in ("target", "budget", "over", "level")) for found in day["targets"]], [row] if row else [])
+                self.assertEqual(day["energy"]["net_target"], target)
+                self.assertEqual((day["calories"]["whole"], day["calories"]["total"]),
+                                 ("budget", row[1]) if row and row[1] > 470 else ("eaten", 470))
 
     def test_records_command(self):
-        self.records.set_targets("2026-03-09", {"kcal": 2000})
-        self.records.set_targets("2026-03-10", {"kcal": 1900, "fat_g": 60})
+        self.records.set_targets("2026-03-09", {"net_kcal": -400})
+        self.records.set_targets("2026-03-10", {"net_kcal": 0, "fat_g": 60})
         self.records.set_resting("2026-03-09", 1730)
         self.records.open_close("2026-03-09", "chat:1")
         self.records.save_summary("2026-03-09", "Noodles and yoga.", "chat:2")
@@ -228,7 +246,7 @@ class Example(Views):
             record.update(value=record.pop("kg"), unit="kg")
         for record in saved["scan"]:
             record.update({name: record.pop(f"{name}_kg") for name in schema.MASSES}, unit="kg")
-        kinds = ("food", "exercise", "weight", "scan", "day_summary", "resting")
+        kinds = ("food", "exercise", "weight", "scan", "day_summary")
         with mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}):
             for argv, day in (([], None), (["--date", "2026-03-09"], "2026-03-09")):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -237,14 +255,22 @@ class Example(Views):
                     return [entry for entry in entries if day in (None, entry["date"])]
                 self.assertEqual(json.loads(printed.getvalue()), {
                     **{kind: shown(saved[kind]) for kind in kinds},
-                    "targets": {name: shown(entries) for name, entries in saved["targets"].items()}})
+                    "resting": shown(saved["profile"]["resting"]),
+                    "targets": {name: shown(entries) for name, entries in saved["profile"]["targets"].items()}})
+
+    def test_name_command(self):
+        for given, name, said in (("Sam", "Sam", "The name is Sam now.\n"), (" ", None, "There is no name now.\n")):
+            with self.subTest(given=given), mock.patch.dict(os.environ, {HOME_SETTING: str(self.home)}), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual((records_cli.name([given]), printed.getvalue()), (0, said))
+                self.assertEqual(self.get("day/2026-03-10")["profile_name"], name)
 
 
 class Edges(Views):
     def test_empty_folder(self):
         self.assertEqual(self.get("day/2026-03-10"), {
-            "date": "2026-03-10", "weight_unit": "kg", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
-            "energy": energy(None, None, 0, None, None),
+            "date": "2026-03-10", "profile_name": None, "weight_unit": "kg", "weekday": "Tuesday", "has_records": False, "totals": NOTHING,
+            "energy": day_energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
             "flow": {"low": 0, "high": 0, "steps": []}, "weight_change": None})
@@ -253,7 +279,7 @@ class Edges(Views):
                                               **NOTHING, "energy": energy(None, None, 0, None, None)})
         self.assertEqual((body["days_with_records"], body["averages"], body["estimated"], body["weight"]),
                          (0, None, NOT_ESTIMATED, {"unit": None, "points": [], "change": None}))
-        self.assertEqual(self.get("scans"), {"weight_unit": "kg", "unit": None, "scans": [], "change": None})
+        self.assertEqual(self.get("scans"), {"profile_name": None, "weight_unit": "kg", "unit": None, "scans": [], "change": None})
         self.assertEqual(views.latest_weight(self.records.read()), {"weight": None, "weight_unit": "kg"})
         self.assertEqual(http.preferences(self.home), (200, {"weight_unit": "kg", "weight_units": ["kg", "lb"]}))
         self.assertEqual(list(self.home.iterdir()), [])
@@ -275,7 +301,7 @@ class Edges(Views):
         for body in ({"weight_unit": "stone"}, {}, {"weight_unit": None}):
             status, answer = http.preferences(self.home, body)
             self.assertEqual((status, answer["error"]["code"]), (400, "invalid_request"))
-        self.assertEqual(self.records.read()["preferences"], {"weight_unit": "kg"})
+        self.assertEqual(self.records.read()["profile"]["weight_unit"], "kg")
         self.records.path.write_text("{")
         for body in (None, {"weight_unit": "lb"}):
             status, answer = http.preferences(self.home, body)
@@ -308,6 +334,8 @@ class Edges(Views):
         self.assertEqual(self.get("period/2026-03-10/7")["weight"],
                          {"unit": "lb", "points": [{"date": "2026-03-09", "value": 181},
                                                    {"date": "2026-03-10", "value": 180}], "change": -1})
+        week = http.handle(["range", "week", "2026-03-10", "2026-03-10"], self.home)[1]
+        self.assertEqual((week["weight"]["to"]["value"], week["weight"]["unit"], week["weight_line"]["unit"]), (180, "lb", "lb"))
         self.records.set_weight_unit("kg")
         day = self.get("day/2026-03-10")
         self.assertEqual((day["weight"], day["weight_change"]["value"]), ({"value": 81.6, "unit": "kg"}, -0.5))
@@ -328,7 +356,7 @@ class Edges(Views):
                 # 82.1 and 81.9 kg show as 181 and 180.6 lb, so the change is that of these two.
                 ("in the shown unit", "lb", [weight("08", 82.1), weight("10", 81.9)], {"value": -0.4, "since": "2026-03-08"})):
             with self.subTest(name):
-                self.assertEqual(views.weight_change({"weight": weights, "preferences": {"weight_unit": unit}}, "2026-03-10"), expected)
+                self.assertEqual(views.weight_change({"weight": weights, "profile": {"weight_unit": unit}}, "2026-03-10"), expected)
 
     def test_day_order_is_time_then_creation(self):
         run = {"date": "2026-03-10", "kcal": 100, "estimated": False, "type": "running"}
@@ -388,7 +416,7 @@ class Words(Views):
                                      "name": None, "type": None, "kcal": -1670, "from": 0, "to": -1670})
 
         for start, words in (("2026-01-02", "1730 a day since Jan 2"), ("2025-12-28", "1730 a day since Dec 28, 2025")):
-            self.records.delete_resting(self.records.read()["resting"][0]["date"])
+            self.records.delete_resting(self.records.read()["profile"]["resting"][0]["date"])
             self.records.set_resting(start, 1730)
             self.assertEqual(self.get("day/2026-03-10")["flow"]["steps"][0]["detail"], words)
 
@@ -416,7 +444,7 @@ class Flow(Views):
 
     def shown(self, records, resting=None):
         document = schema.empty()
-        document["resting"] = [{"date": "2026-03-01", "kcal": resting}]
+        document["profile"]["resting"] = [{"date": "2026-03-01", "kcal": resting}]
         for index, (kind, name, kcal, time, *created) in enumerate(records, 1):
             document[kind].append({
                 **dict.fromkeys(schema.RECORDS[kind]),

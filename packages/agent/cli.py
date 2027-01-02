@@ -1,7 +1,7 @@
-"""Command-line entry: ``bin/diet serve``, ``bin/diet records`` and ``bin/diet convert``.
+"""Command-line entry: ``bin/diet serve``, ``bin/diet records``, ``bin/diet convert`` and ``bin/diet name``.
 
-``serve`` runs the one server for a storage folder, when its records can be read. ``records`` and
-``convert`` hand their arguments to ``packages.diet.records_cli`` and ``packages.diet.convert``.
+``serve`` runs the one server for a storage folder, when its records can be read. The others hand their
+arguments to ``packages.diet.records_cli`` and ``packages.diet.convert``.
 """
 import argparse
 import sys
@@ -35,7 +35,8 @@ def main(argv: list[str]) -> int:
                             "on this desktop; the server still listens on 127.0.0.1 only")
     commands.add_parser("records", help="Print the saved records as JSON.", add_help=False)
     commands.add_parser("convert", help="Convert older saved records to this version.", add_help=False)
-    for command, run in (("records", records_cli.main), ("convert", convert.main)):
+    commands.add_parser("name", help="Set the name that stands in the dashboard.", add_help=False)
+    for command, run in (("records", records_cli.main), ("convert", convert.main), ("name", records_cli.name)):
         if argv[:1] == [command]:
             return run(argv[1:])
     args = parser.parse_args(argv)

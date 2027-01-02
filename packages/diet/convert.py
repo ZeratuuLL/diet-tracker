@@ -1,30 +1,33 @@
 """``bin/diet convert``: bring an older records file to this version, all of it or nothing.
 
-This is the only code that knows versions 1 and 2. Version 1 goes through version 2 in memory. What
+This is the only code that knows versions 1 to 3, and each goes through the next one in memory. What
 version 1 does not say, the type of a food and of some exercises, comes from a file that the person
 fills in: ``--list`` prints it with every ``type`` empty. Version 2 has weights and a scan's masses as
-entered, in kg or lb; version 3 has them in kilograms, and one unit to show them in. Each refusal comes
-before anything is written and names what is wrong.
+entered, in kg or lb; version 3 has them in kilograms, and one unit to show them in. Version 3 has a target for the
+calories to eat before exercise; version 4 has the net target, which is that minus the base burn, a rule with every
+target, and the unit, the base burn and the targets in a profile. Each refusal comes before anything is written and
+names what is wrong.
 """
 import argparse
 import copy
 import json
 import sys
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from filelock import FileLock, Timeout
 
 from . import calc, schema, views
 from ..paths import home, write_private
-from .schema import KINDS, TARGETS
-from .store import Records, Unusable, checked, read_bytes, replace
+from .schema import KINDS, OLD_TARGET
+from .store import Records, Unusable, checked, in_force, read_bytes, replace
 
 _EXERCISE_TYPES = {**{same: same for same in ("walking", "running", "cycling", "swimming", "strength", "other")},
                    "hiking": "walking", "cardio": "other", "yoga": "other", "sports": "other"}
 _LATER = ("type", "minutes", "distance", "distance_unit")   # an exercise from before them has none of them
-_PARTS = tuple(part for part in schema.empty() if part != "preferences")   # of a file of version 1 or 2
+_PARTS = ("version", "next", *KINDS, "day_summary", "targets", "resting", "closes")   # of a file of version 1 or 2
+_PARTS_3 = (*_PARTS, "preferences")
 _UNIT, _MASS = schema.Choice(("kg", "lb")), schema.Amount(calc.HUNDREDTH, null=True)
 # Per kind, the fields of a version 2 record: those of now, but for a weight's and a scan's masses.
 _V2 = {**schema.RECORDS,
@@ -57,7 +60,11 @@ def _across_2(kind: str, record: dict) -> schema.Invalid | None:
 
 
 def _fault_2(document: dict) -> str | None:
-    return schema.fault(document, 2, _V2, _across_2, _PARTS)
+    return schema.fault(document, 2, _V2, _across_2, _PARTS, OLD_TARGET)
+
+
+def _fault_3(document: dict) -> str | None:
+    return schema.fault(document, 3, parts=_PARTS_3, targets=OLD_TARGET)
 
 
 def _faults_1(old: dict) -> Iterator[str]:
@@ -74,7 +81,7 @@ def _faults_1(old: dict) -> Iterator[str]:
             if kind == "exercise" and (record["distance"] is None) != (record["distance_unit"] is None):
                 yield f"{schema.named(kind, place, record)}: distance and distance_unit must go together."
     if not isinstance(old.get("targets"), dict) and "targets" in old:
-        yield from schema.series_faults("targets entry", schema.TARGET, old["targets"])
+        yield from schema.series_faults("targets entry", OLD_TARGET, old["targets"])
 
 
 def untyped(old: dict) -> dict[str, dict]:
@@ -110,7 +117,7 @@ def _series(saved: dict | list) -> dict:
     value like the one before it, or a null before any, is treated as copied."""
     if isinstance(saved, dict):
         return saved
-    series = {name: [] for name in TARGETS}
+    series = {name: [] for name in OLD_TARGET}
     for entry in saved:
         for name, entries in series.items():
             if entry[name] != (entries[-1]["value"] if entries else None):
@@ -176,6 +183,87 @@ def _compare_masses(old: dict, new: dict) -> None:
             raise Refused(f"{part} would change.")
 
 
+def _net(old: dict, day: str) -> int | None:
+    """The net target that the calories to eat before exercise of version 3 are on ``day``; None without a base burn."""
+    eat, resting = (in_force(old["targets"]["kcal"], day) or {}).get("value"), (in_force(old["resting"], day) or {}).get("kcal")
+    return None if eat is None or resting is None else eat - resting
+
+
+def _starts(entries: list[dict]) -> set[str]:
+    return {entry["date"] for entry in entries}
+
+
+def with_profile(old: dict) -> dict:
+    """The version 4 document of a version 3 one. Every day keeps the calories it had to eat: each day on which
+    they were set stays an entry, and a change of the base burn adds one when it changes the net. Every target gets
+    its usual rule."""
+    set_on, entries, before = _starts(old["targets"]["kcal"]), [], None
+    for day in sorted(set_on | _starts(old["resting"])):
+        net = _net(old, day)
+        if day in set_on or net != before:
+            entries.append({"date": day, "value": net})
+        before = net
+    series = {"net_kcal": entries, **{name: old["targets"][name] for name in calc.NUTRIENTS}}
+    targets = {name: [{**entry, "rule": schema.usual_rule(name, entry["value"])} for entry in entries] for name, entries in series.items()}
+    return {"version": 4, "profile": {"name": None, "weight_unit": old["preferences"]["weight_unit"], "resting": old["resting"], "targets": targets},
+            **{part: old[part] for part in ("next", *KINDS, "day_summary", "closes")}}
+
+
+def _as_version_3(new: dict) -> dict:
+    """A version 4 document with its profile back in the parts of version 3, and without the rules."""
+    profile = new["profile"]
+    targets = {name: [{field: value for field, value in entry.items() if field != "rule"} for entry in entries]
+               for name, entries in profile["targets"].items()}
+    return {**{part: value for part, value in new.items() if part != "profile"}, "preferences": {"weight_unit": profile["weight_unit"]},
+            "resting": profile["resting"], "targets": targets}
+
+
+def _compare_profile(old: dict, new: dict) -> None:
+    """The profile has what version 3 had, no name, and with each target its usual rule."""
+    _compare_targets(old, _as_version_3(new))
+    if set(new["profile"]) != {"name", "weight_unit", "resting", "targets"} or new["profile"]["name"] is not None:
+        raise Refused("The profile would have something that was not in the file.")
+    for name, entries in new["profile"]["targets"].items():
+        for entry in entries:
+            if entry["rule"] != schema.usual_rule(name, entry["value"]):
+                raise Refused(f"The {name} target of {entry['date']} would not have its usual rule.")
+
+
+def _compare_targets(old: dict, new: dict) -> None:
+    """The net target follows from what version 3 had on every day on which something starts, it starts on the
+    days it must and no other, and nothing else differs. ``new`` is in the form of version 3."""
+    entries, set_on, burn_on = new["targets"]["net_kcal"], _starts(old["targets"]["kcal"]), _starts(old["resting"])
+    for day in sorted(set_on | burn_on | _starts(entries)):
+        if (in_force(entries, day) or {}).get("value") != _net(old, day):
+            raise Refused(f"The net target of {day} would not be the calories to eat minus the base burn.")
+    changed = {day for day in burn_on - set_on if _net(old, day) != _net(old, (date.fromisoformat(day) - timedelta(days=1)).isoformat())}
+    if wrong := _starts(entries) ^ (set_on | changed):
+        raise Refused(f"The net target would have an entry too many or too few on {min(wrong)}.")
+
+    def rest(document: dict, name: str) -> dict:
+        targets = {other: entries for other, entries in document["targets"].items() if other != name}
+        return {**document, "version": None, "targets": targets}
+    before, after = rest(old, "kcal"), rest(new, "net_kcal")
+    for part in before.keys() | after.keys():
+        if part not in before or part not in after or before[part] != after[part]:
+            raise Refused(f"{part} would change.")
+
+
+def _told(old: dict, new: dict) -> str:
+    """What became of the calories to eat, without a value."""
+    set_on, lost, without = _starts(old["targets"]["kcal"]), 0, False
+    for day in sorted(set_on | _starts(old["resting"])):
+        had = (in_force(old["targets"]["kcal"], day) or {}).get("value") is not None
+        lost += (now := had and _net(old, day) is None) and not without
+        without = now
+    told = (f"Net target entries: {len(set_on)} from calorie target entries, {len(new['profile']['targets']['net_kcal']) - len(set_on)} "
+            "added where the base burn changed.")
+    if lost:
+        told += f" Stretches in which a calorie target had no base burn, which now have no target for calories: {lost}."
+        told += " The last one has no end." if without else ""
+    return told
+
+
 def _compare(old: dict, new: dict) -> None:
     """Every record is in its place with what it had; only its type, and an exercise's words and length, moved."""
     for kind in KINDS:
@@ -198,17 +286,18 @@ def _old(raw: bytes) -> dict | None:
     except ValueError as error:
         raise Refused(f"The records file is not JSON ({error}).") from None
     version = document.get("version") if isinstance(document, dict) else None
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         checked(raw)
         return None
-    wrong = next(_faults_1(document), None) if version == 1 else _fault_2(document)
+    wrong = next(_faults_1(document), None) if version == 1 else {2: _fault_2, 3: _fault_3}[version](document)
     if wrong:
         raise Refused(f"The version {version} records are not valid: {wrong}")
     return document
 
 
-def _result(raw: bytes, answers) -> tuple[int, dict] | None:
-    """The version of the file and its checked document in this one, or None when it is in this one already."""
+def _result(raw: bytes, answers) -> tuple[int, dict, str] | None:
+    """The version of the file, its checked document in this one and what to tell of its targets, or None when it is in
+    this one already."""
     old = _old(raw)
     if old is None:
         return None
@@ -218,18 +307,16 @@ def _result(raw: bytes, answers) -> tuple[int, dict] | None:
                   if (count := sum(entry["kind"] == kind for entry in needed.values()))]
         raise Refused(f"These records need a type from you: {', '.join(counts)}. `bin/diet convert --list` prints them. Save that "
                       "list beside the records, fill in every type, and run `bin/diet convert --types FILE`.")
-    types, second = chosen(old, answers) if answers is not None else {}, old
-    if old["version"] == 1:
-        before, second = copy.deepcopy(old), typed(old, types)   # the result shares lists with what it is made from
-        _compare(before, second)
-    wrong = _fault_2(second)
-    if not wrong:
-        before, new = copy.deepcopy(second), in_kilograms(second)
-        _compare_masses(before, new)
-        wrong = schema.fault(new)
-    if wrong:
-        raise Refused(f"The result would not be valid: {wrong}")
-    return old["version"], new
+    types = chosen(old, answers) if answers is not None else {}
+    steps = [(lambda document: typed(document, types), _compare, _fault_2), (in_kilograms, _compare_masses, _fault_3),
+             (with_profile, _compare_profile, schema.fault)]   # from version 1, 2 and 3 to the next
+    new = old
+    for step, compare, fault in steps[old["version"] - 1:]:
+        before, new = copy.deepcopy(new), step(new)   # the result shares lists with what the step was given
+        compare(before, new)
+        if wrong := fault(new):
+            raise Refused(f"The result would not be valid: {wrong}")
+    return old["version"], new, _told(before, new)
 
 
 def convert(folder: Path, answers) -> str:
@@ -246,7 +333,7 @@ def convert(folder: Path, answers) -> str:
             result = _result(raw, answers)
             if result is None:
                 return done
-            version, new = result
+            version, new, told = result
             backup = records.path.with_name(f"records.v{version}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json")
             try:
                 write_private(backup, raw)
@@ -259,7 +346,7 @@ def convert(folder: Path, answers) -> str:
                 raise Refused(f"The records file was not replaced: {error} The backup {backup.name} stays.") from None
     except Timeout:
         raise Refused("The server is running on these records. Stop it and run this again.") from None
-    return f"Converted {', '.join(f'{len(new[kind])} {kind}' for kind in KINDS)}. The old file is {backup.name}, beside the new one."
+    return f"Converted {', '.join(f'{len(new[kind])} {kind}' for kind in KINDS)}. {told} The old file is {backup.name}, beside the new one."
 
 
 def main(argv: list[str]) -> int:
