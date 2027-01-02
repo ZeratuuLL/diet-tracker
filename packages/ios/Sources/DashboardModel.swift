@@ -14,6 +14,14 @@ import SwiftUI
         case day(DayRecords)
         case period(PeriodRecords)
         case scans(ScanRecords)
+
+        var weightUnit: String {
+            switch self {
+            case .day(let day): day.weightUnit
+            case .period(let period): period.weightUnit
+            case .scans(let scans): scans.weightUnit
+            }
+        }
     }
 
     var page = Page.day
@@ -21,6 +29,9 @@ import SwiftUI
     private var chosen: Day?  // nil: today, also after midnight
     private var answers: [Request: Answer] = [:]
     private var problems: [Request: APIError] = [:]
+    private(set) var savesUnit = false
+    private var refusal: String?  // of the last choice of a weight unit
+    private var unconfirmed: String?  // the unit that was chosen last, until figures come in it
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var newest: [Request: Int] = [:]  // the latest started read that an answer shows
     private let api: AgentAPI
@@ -42,12 +53,29 @@ import SwiftUI
     var answer: Answer? { answers[request] }
     var problem: APIError? { problems[request] }
 
+    /// Why the last choice of a weight unit may not hold, until the next one or another view.
+    var unitProblem: String? { savesUnit ? nil : refusal ?? unconfirmed.map { "\($0) is not confirmed. Choose again." } }
+
+    func leaveUnitProblem() { if !savesUnit { (refusal, unconfirmed) = (nil, nil) } }
+
     func move(_ days: Int) {
         let next = day.adding(days)
         chosen = next == today ? nil : next
     }
 
     func moveToToday() { chosen = nil }
+
+    /// Nothing tells of the new unit but the figures, which are read again whatever became of the choice.
+    func choose(weightUnit unit: String) async {
+        guard !savesUnit else { return }
+        (savesUnit, refusal, unconfirmed) = (true, nil, unit)
+        do { try await api.save(weightUnit: unit) } catch {
+            if let error = error as? APIError, !error.unanswered { (refusal, unconfirmed) = (error.message, nil) }
+        }
+        answers = answers.filter { $0.key == request }  // the other views have the old one
+        await load()
+        savesUnit = false
+    }
 
     func load() async {
         if today != .today() { today = .today() }
@@ -65,6 +93,7 @@ import SwiftUI
             newest[request] = number
             answers[request] = answer
             problems[request] = nil
+            if answer.weightUnit == unconfirmed { unconfirmed = nil }
         } catch {
             guard !Task.isCancelled, number > newest[request] ?? 0 else { return }
             let problem = error as? APIError ?? APIError(status: 0, code: "failed", message: error.localizedDescription)

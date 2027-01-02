@@ -220,6 +220,7 @@ struct DayRecords: Decodable, Equatable {
     }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
+    let weightUnit: String  // the one set, also without any weight
     let date: Day
     let hasRecords: Bool  // food or exercise; a day without them can still have a weight or a summary
     let totals: Totals
@@ -399,6 +400,7 @@ struct PeriodRecords: Decodable, Equatable {
     struct Averages: Decodable, Equatable { let kcalEaten, kcalBurned, proteinG, fatG, carbsG, fiberG: Double }
     struct Trend: Decodable, Equatable { let unit: String?; let points: [Point]; let change: Double? }
 
+    let weightUnit: String
     let start, end: Day
     let daysWithRecords: Int
     let perDay: [Entry]  // every day, oldest first
@@ -450,6 +452,7 @@ struct ScanRecords: Decodable, Equatable {
         }
     }
 
+    let weightUnit: String
     let unit: String?
     let scans: [Scan]  // oldest first
     let change: Change?

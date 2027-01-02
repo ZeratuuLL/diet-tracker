@@ -121,6 +121,8 @@ struct APIError: Error, Equatable {
     var refused: Bool { (400..<500).contains(status) || code == "catalog_unavailable" }
     /// The server cannot use the saved records as they are, so no figure read from them stands any more.
     var recordsRefused: Bool { ["records_invalid", "records_unconverted"].contains(code) }
+    /// The server did not say what became of the request: it may have been carried out.
+    var unanswered: Bool { status == 0 || status >= 500 && !recordsRefused && code != "records_replaced" }
     /// The app's copy of a model list is out of date.
     var staleCatalog: Bool { ["catalog_unavailable", "model_not_in_catalog", "effort_invalid"].contains(code) }
 }
@@ -298,6 +300,12 @@ struct AgentAPI {
     func catalog(_ runtime: String, refresh: Bool) async throws -> Catalog {
         try await call("v1/runtimes/\(runtime)/models" + (refresh ? "/refresh" : ""),
                        body: refresh ? [:] : nil, as: Catalog.self)
+    }
+
+    /// Saves the unit of every body weight, for all devices.
+    func save(weightUnit unit: String) async throws {
+        struct Body: Decodable { let weightUnit: String }
+        _ = try await call("v1/preferences", body: ["weight_unit": unit], timeout: 15, as: Body.self)
     }
 
     func conversations() async throws -> ConversationList {

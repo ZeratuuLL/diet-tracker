@@ -122,7 +122,7 @@ addresses here.
 ## Dashboard
 
 The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day, Week
-(the last 7 days), Month (the last 30) and Scans. It only reads; records are changed in a chat.
+(the last 7 days), Month (the last 30) and Scans. Apart from the weight unit it only reads; records are changed in a chat.
 
 - Every figure is shown as the server sends it. The app does not add, round or convert.
 - Day begins with the calories and the weight side by side; they stack only at the accessibility
@@ -134,6 +134,12 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - Below the weight stands how it changed since the last earlier day with one; a tap shows that day. The
   line under it is the server's `weight_trend`: the weigh-ins of the 14 days up to the day shown, which is
   at its right end. It has the color of quiet text, because the app does not judge a weight.
+- The switch "kg | lb" stands where weights are: in the Weight card of Day, Week and Month, and in Scans. Day and
+  Scans also have it without any weight. It is one setting, which the server keeps for every device; only this switch
+  and a chat change it. What it marks is the `weight_unit` of the answer on screen, so never another unit than the
+  figures have. Pressing it disables it, saves the unit and reads the view again, whatever became of the save. Below
+  it stand the server's words when it refused, or "lb is not confirmed. Choose again." when no figures in lb came:
+  until the next choice, another view or, for the second, figures in lb. Each half takes a tap within 44 points.
 - Daily targets shows "50% of 130 g" with a bar for each; VoiceOver also reads what is left or over.
 - The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
   goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
@@ -171,6 +177,7 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - `Sources/API.swift`: requests, event stream parsing and error wording
 - `Sources/Dashboard.swift`: the dashboard's answers and how figures are written
 - `Sources/DashboardModel.swift`, `Sources/DashboardView.swift`: its reads and its four views
+- `Sources/UnitSwitch.swift`: the switch of the weight unit
 - `Sources/Draft.swift`: the unsent text in a message box
 - `Sources/Drawing.swift`: the icons of the types, read from the web page's file
 - `Sources/LiveTurn.swift`: a turn shown live, across the streams that carry it
