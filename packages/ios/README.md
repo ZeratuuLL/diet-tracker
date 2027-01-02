@@ -179,7 +179,8 @@ The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day
 - Under the dates of Week a small switch chooses its days, "Mon–Sun" or "Last 7 days" (`WeekKind`), which the app remembers on
   the phone. The server says which days a range has: the app asks for the one that holds a day, and the arrows go to its
   `previous` and `next`. Presses before an answer wait for it. A tap on a choice shows its range with today, also on the one that
-  is chosen. Between the arrows stand the server's `title` over the dates, or without one the dates over the way back.
+  is chosen. Between the arrows stand the server's `title` over the dates, or without one the dates over the way back. Only when it
+  does not answer does the app work out the dates itself (`WeekKind.range`).
 - Week begins with the net calories and the weight from the first to the last. A tap on either says which days it is of.
 - The cards of days share one grid, a margin for the scale and equal columns (`Columns`), so a day stands at the same
   place in all. A tap chooses the day under it, and so does a finger that slides sideways; up and down it scrolls the

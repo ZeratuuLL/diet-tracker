@@ -95,6 +95,11 @@ import SwiftUI
 
     /// The week whose name and dates are shown: until the answer for another one, still those of the one before.
     var weekShown: WeekRecords? { week ?? (problem == nil ? named : nil) }
+    /// Its dates, which the app works out itself when it has no answer to take them from.
+    var weekDates: String {
+        let range = weekShown.map { ($0.start, $0.end) } ?? weekKind.range(with: chosenWeek ?? today, today: today)
+        return range.0.text(to: range.1, seen: today)
+    }
     var isCurrentWeek: Bool { week.map { $0.next == nil } ?? (chosenWeek == nil) }
 
     /// The server says which week is beside one, so a press before its answer waits for it.

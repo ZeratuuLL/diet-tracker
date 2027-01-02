@@ -125,15 +125,15 @@ struct DashboardScreen: View {
     /// Between the arrows the server's name for the range over its dates, or its dates over the way back.
     private var week: some View {
         let week = model.weekShown, kind = model.weekKind
-        let dates = week.map { $0.start.text(to: $0.end, seen: model.today) }
+        let dates = unbroken(model.weekDates, at: "–")
         return VStack(spacing: 3) {
             HStack {
                 step("Previous \(kind.step)", "chevron.left") { model.move(weeks: -1) }
                 Spacer()
                 if let title = week.map(\.title) ?? (model.isCurrentWeek ? kind.current : nil) {
-                    Heading(title: title, detail: dates ?? " ")
+                    Heading(title: title, detail: dates)
                 } else {
-                    WayBack(dates: dates ?? " ") { model.moveToToday() }
+                    WayBack(dates: dates) { model.moveToToday() }
                 }
                 Spacer()
                 step("Next \(kind.step)", "chevron.right") { model.move(weeks: 1) }.disabled(model.isCurrentWeek)

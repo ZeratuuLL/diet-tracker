@@ -52,6 +52,10 @@ struct Day: Decodable, Hashable {
         noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).weekday(width))
     }
 
+    /// How many days it is after another, or after the Monday of its week.
+    func days(after day: Day) -> Int { Int((noon.timeIntervalSince(day.noon) / 86400).rounded()) }
+    var daysAfterMonday: Int { (Self.calendar.component(.weekday, from: noon) + 5) % 7 }
+
     func adding(_ days: Int) -> Day { Day(noon: Self.calendar.date(byAdding: .day, value: days, to: noon)!) }
 
     /// "Dec 21 – 27" or "Dec 28 – Jan 3"; when none of it is in the year of the given day "Nov 3 – 9, 2025", or

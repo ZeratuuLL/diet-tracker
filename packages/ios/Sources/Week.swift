@@ -10,6 +10,12 @@ enum WeekKind: String, Decodable, CaseIterable {
     var name: String { self == .week ? "Mon–Sun" : "Last 7 days" }
     var current: String { self == .week ? "This week" : "Last 7 days" }  // the one with today
     var step: String { self == .week ? "week" : "7 days" }               // what an arrow goes by
+
+    /// The first and the last day of the range that holds a day up to today, as the server has it, for when it cannot say.
+    func range(with day: Day, today: Day) -> (start: Day, end: Day) {
+        let start = self == .week ? day.adding(-day.daysAfterMonday) : today.adding(-today.days(after: day) / 7 * 7 - 6)
+        return (start, start.adding(6))
+    }
 }
 
 struct WeekRecords: Decodable, Equatable {
@@ -190,9 +196,9 @@ extension [WeekRecords.Entry] {
     var reached: Int { (lastIndex { $0.state != "future" } ?? -1) + 1 }
 }
 
-/// Words which a line ends before a dot first, and never between a figure and its unit: "Eaten 1919 · Burned 1740".
-func unbroken(_ words: String) -> String {
-    words.replacingOccurrences(of: " ", with: "\u{a0}").replacingOccurrences(of: "\u{a0}·\u{a0}", with: "\u{a0}· ")
+/// Words of which a line ends only after a dot, or another mark, and never between a figure and its unit: "Eaten 1919 · Burned 1740".
+func unbroken(_ words: String, at mark: String = "·") -> String {
+    words.replacingOccurrences(of: " ", with: "\u{a0}").replacingOccurrences(of: "\u{a0}\(mark)\u{a0}", with: "\u{a0}\(mark) ")
 }
 
 /// Where a line over the days runs: for each stretch of days with a level, its corners as days from the left and levels.

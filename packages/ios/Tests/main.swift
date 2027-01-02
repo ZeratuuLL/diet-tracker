@@ -558,6 +558,12 @@ check(dates("2026-12-21", seen: "2026-12-31") == "Dec 21 – 27" && dates("2026-
       && dates("2026-12-28", seen: "2027-01-05") == "Dec 28 – Jan 3" && dates("2026-12-19", seen: "2027-01-05") == "Dec 19 – 25, 2026"
       && dates("2026-11-30", seen: "2027-01-05") == "Nov 30 – Dec 6, 2026" && dates("2026-12-28", seen: "2028-01-05") == "Dec 28, 2026 – Jan 3, 2027",
       "a week's dates, with the year in another one")
+func range(_ kind: WeekKind, _ day: String, today: String) -> [String] { let range = kind.range(with: Day(day)!, today: Day(today)!); return [range.start.iso, range.end.iso] }
+check(["2026-12-21", "2026-12-27"].allSatisfy { range(.week, $0, today: "2027-01-01") == ["2026-12-21", "2026-12-27"] }
+      && range(.week, "2027-01-01", today: "2027-01-01") == ["2026-12-28", "2027-01-03"], "the days of a week that the server could not name")
+check(["2026-12-26", "2027-01-01"].allSatisfy { range(.last7, $0, today: "2027-01-01") == ["2026-12-26", "2027-01-01"] }
+      && ["2026-12-19", "2026-12-25"].allSatisfy { range(.last7, $0, today: "2027-01-01") == ["2026-12-19", "2026-12-25"] }, "and of 7 days before the last 7")
+check(unbroken("Nov 30 – Dec 6, 2026", at: "–") == "Nov\u{a0}30\u{a0}– Dec\u{a0}6,\u{a0}2026", "where two dates may break")
 
 let scans = try AgentAPI.decoder.decode(ScanRecords.self, from: Data("""
 {"weight_unit": "kg", "unit": "kg", "scans": [

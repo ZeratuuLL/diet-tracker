@@ -355,16 +355,25 @@ private extension Columns {
     var bar: Double { min(each * 0.56, 36) }
 }
 
-/// Words under each other, each in the size in which it has room.
+/// The size in which the longest of some texts is as wide as the room, or the size itself where that has room.
+private func size(of texts: [String], in room: Double, upTo size: Double, _ weight: UIFont.Weight = .regular) -> Double {
+    let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+    let longest = texts.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+    return longest <= room || room <= 0 ? size : size * room / longest
+}
+
+/// Words under each other, all in the size in which the longest has room.
 private struct Lines: View {
     let words: [String]
+    let width: Double
     var alignment = HorizontalAlignment.center
+    @ScaledMetric(relativeTo: .caption2) private var caption2 = 11.0
 
     var body: some View {
         VStack(alignment: alignment, spacing: -1) {
             ForEach(words, id: \.self) { Text($0).lineLimit(1).minimumScaleFactor(0.5) }
         }
-        .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+        .font(.system(size: size(of: words, in: width - 1, upTo: caption2))).foregroundStyle(.secondary).monospacedDigit()
     }
 }
 
@@ -376,7 +385,7 @@ private struct Scale: View {
 
     var body: some View {
         let high = 13.0 * Double(words.count)
-        Lines(words: words, alignment: .trailing)
+        Lines(words: words, width: columns.margin - 5, alignment: .trailing)
             .frame(width: columns.margin - 5, height: high, alignment: .trailing).offset(y: at - high / 2).accessibilityHidden(true)
     }
 }
@@ -418,7 +427,7 @@ private struct Instead: View {
         if let words = day.without {
             Group {
                 if textSize.isAccessibilitySize { Words(text: words, width: columns.each, height: room, alignment: alignment) } else {
-                    Lines(words: words.components(separatedBy: " ")).fixedSize(horizontal: false, vertical: true)
+                    Lines(words: words.components(separatedBy: " "), width: columns.each - 2).fixedSize(horizontal: false, vertical: true)
                         .frame(width: columns.each - 2, height: room, alignment: alignment)
                 }
             }
@@ -603,10 +612,8 @@ private struct CaloriesCard: View {
 
     /// The nets in a row above the bars, all in the size in which the longest leaves a gap beside it.
     private var figures: some View {
-        let font = UIFont.monospacedDigitSystemFont(ofSize: caption2, weight: .semibold)
-        let longest = calories.days.compactMap(\.net).map { (signed($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        let room = Columns(margin: margin.width, width: figuresWidth, count: days.count).each - 7
-        let size = longest <= room || room <= 0 ? caption2 : caption2 * room / longest
+        let columns = Columns(margin: margin.width, width: figuresWidth, count: days.count)
+        let size = size(of: calories.days.compactMap(\.net).map { signed($0) }, in: columns.each - 7, upTo: caption2, .semibold)
         return ZStack(alignment: .bottomLeading) {
             row(.bottom) { day in
                 upright {
@@ -618,6 +625,9 @@ private struct CaloriesCard: View {
             }
         }
         .onGeometryChange(for: Double.self) { $0.size.width } action: { figuresWidth = $0 }
+        // A tap on a figure chooses its day, as one on the column below.
+        .contentShape(Rectangle().inset(by: -4))
+        .onTapGesture { if let day = columns.day(at: $0.x), day < days.reached { selected = id(day) } }
         .accessibilityHidden(true)
     }
 
