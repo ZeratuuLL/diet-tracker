@@ -24,6 +24,7 @@
   --exercise-line: #efd0cc;
   --exercise-circle: #f7cdc8;
   --exercise-icon: #8f3229;
+  --no-goal: #a9acb7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,6 +50,7 @@
     --exercise-line: #52393c;
     --exercise-circle: #6b3c39;
     --exercise-icon: #f8c9c4;
+    --no-goal: #6d707c;
   }
 }
 
@@ -57,15 +59,16 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  container: dash / inline-size;
 }
 
 /* ---------- view and day ---------- */
 
 .dash-bar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 430px);
   align-items: center;
-  gap: 8px 24px;
+  gap: 8px 16px;
   padding: 12px 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -104,37 +107,62 @@
   .tabs button[aria-pressed="true"] { background: var(--border); }
 }
 
+/* Enlarged text takes a second line rather than running into the next name. */
+.dash-bar .tabs { flex-wrap: wrap; }
+
+.dash-bar .tabs button { min-width: min-content; }
+
 .range {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 4px;
-  min-height: 50px;
+  min-height: 44px;
 }
 
 .range-text {
-  min-width: 150px;
+  flex: 1;
+  min-width: 0;
   line-height: 1.3;
   text-align: center;
 }
 
 .range-text strong, .range-text span { display: block; }
 
-.range-text strong { font-weight: 650; }
+.range-text strong { min-height: 1.3em; font-weight: 650; }
 
-.range-text span {
-  font-size: 14px;
-  color: var(--muted);
+.range-text span, .range-back { font-size: 14px; }
+
+.range-text span { color: var(--muted); }
+
+/* A line of text to look at, and 44 px to press, over the name above it. */
+.range-back {
+  position: relative;
+  padding: 0;
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
 }
+
+.range-back:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.range-back::after { content: ""; position: absolute; inset: -26px -20px -2px; }
 
 /* Without the arrows, the days of a week or month start at the edge. */
 .step[hidden] + .range-text { text-align: left; }
 
+/* The dates beside the views, from the width that holds the longest ones. In em, for enlarged text. */
+@container dash (min-width: 41.5em) {
+  .dash-bar { grid-template-columns: 310px 296px; }
+}
+
 .step { color: var(--accent); font-size: 28px; }
 
 .step:hover { background: var(--surface-2); }
-
-.range > .button { margin-left: auto; }
 
 /* ---------- cards ---------- */
 
@@ -281,40 +309,43 @@
 
 .figure.carbs .unit, .figure.fiber .unit { font-size: 14px; }
 
-.weight-value {
-  font-size: 40px;
-  font-weight: 650;
-  line-height: 1.2;
+/* The weight and its change in one row, in the middle of the height it shares with the calories. The
+   type follows the width of the card, so that the longest row fits: "181.7 lb", "↓ 12.3 lb". */
+.weight {
+  container-type: inline-size;
+  display: grid;
+  flex: 1;
+  align-items: center;
+  justify-items: center;
 }
 
-.weight-value .unit { font-size: 16px; }
-
-/* In the middle of the height it shares with the calories. */
-.weight {
+.weight-row {
   position: relative;
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: 10px;
-}
-
-/* Quiet: the weight and its change are what the card says. Places in it are percentages of what
-   the padding leaves, which keeps the dots whole. */
-.weight-line {
+  gap: 0 0.5em;
   width: 100%;
-  max-width: 220px;
-  height: 36px;
-  padding: 4px;
-  overflow: visible;
+  font-size: min(34px, 12.6cqi);
 }
 
-.weight-line line { stroke: var(--muted); stroke-width: 1.5px; stroke-linecap: round; }
+.weight-value { font-weight: 650; line-height: 1.2; }
 
-.weight-line circle { fill: var(--muted); }
+.weight-value .unit, .weight .change .unit { font-size: 0.7em; }
 
-.weight-line .now { fill: var(--text); }
+.weight .change { gap: 0.15em; padding: 0 0.35em 0 0.2em; font-size: 0.8em; }
+
+.weight .change svg { width: 1.1em; }
+
+.weight .change-detail { right: 0; left: 0; margin: 0 auto; text-align: center; text-wrap: balance; }
+
+/* A phone's card, where all the room is for the figures. */
+@container (max-width: 200px) {
+  .weight-row { gap: 0 0.4em; font-size: 13.6cqi; }
+
+  .weight .change { padding: 0; background: none; }
+}
 
 /* One color for both directions: the arrow says which way, not whether that is good. */
 .change {
@@ -828,10 +859,22 @@ button.step-column { cursor: help; }
 
 /* Two cards beside each other on a phone. */
 @container (max-width: 479.98px) {
-  .top { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
+  .top { grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); }
 
-  .top > .card { padding: 14px 14px 12px; }
+  .top > .card { padding: 14px 12px 12px; }
 
+  .change { gap: 4px; padding: 0 10px 0 6px; font-size: 18px; }
+
+  .change svg { width: 22px; }
+
+  .change .unit { font-size: 14px; }
+
+  .donut-detail > p { gap: 0 6px; }
+
+  .donut-detail > p > :last-child, .donut-budget { font-size: 13.5px; line-height: 26px; }
+}
+
+@container (max-width: 350px) {
   /* Narrow enough for the line of the title, and still 44 px to press. */
   .top .unit-head { column-gap: 4px; }
 
@@ -840,18 +883,11 @@ button.step-column { cursor: help; }
   .top .unit-switch button:first-child::after { left: -19px; }
 
   .top .unit-switch button:last-child::after { right: -19px; }
+}
 
-  .weight-value { font-size: 27px; }
-
-  .change { gap: 4px; padding: 0 10px 0 6px; font-size: 18px; }
-
-  .change svg { width: 22px; }
-
-  .weight-value .unit, .change .unit { font-size: 14px; }
-
-  .donut-detail > p { gap: 0 6px; }
-
-  .donut-detail > p > :last-child, .donut-budget { font-size: 13.5px; line-height: 26px; }
+/* The narrowest phones. */
+@container (max-width: 310px) {
+  .top > .card { padding-right: 10px; padding-left: 10px; }
 }
 
 /* Enlarged text on a phone: the figures no longer fit beside each other. In em for that reason;
@@ -1009,14 +1045,6 @@ button.step-column { cursor: help; }
 
 @media (max-width: 719.98px) {
   .dash-bar { gap: 6px; padding: 8px 12px; }
-
-  .tabs { flex: 1 1 100%; }
-
-  .tabs button { min-width: 0; }
-
-  .range { flex-basis: 100%; }
-
-  .range-text { flex: 1; min-width: 0; }
 
   .step[hidden] + .range-text { padding-left: 4px; }
 

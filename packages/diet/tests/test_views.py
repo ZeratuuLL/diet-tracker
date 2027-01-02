@@ -79,9 +79,7 @@ class Example(Views):
                  "name": "a banana", "type": None, "kcal": 105, "from": -255, "to": -150},
                 {"kind": "food", "id": "f3", "title": "Snack", "icon": "snack", "detail": "a protein bar",
                  "name": "a protein bar", "type": None, "kcal": 210, "from": -150, "to": 60}]},
-            "weight_change": {"value": -0.5, "since": "2026-03-09"},
-            "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": "kg",
-                             "points": [{"date": "2026-03-09", "value": 82.9}, {"date": "2026-03-10", "value": 82.4}]}})
+            "weight_change": {"value": -0.5, "since": "2026-03-09"}})
         self.assertEqual([r["name"] for r in saved["food"][:3]], ["two boiled eggs", "a banana", "a protein bar"])
 
     def test_periods(self):
@@ -149,13 +147,13 @@ class Example(Views):
                 {"name": "carbs", "kcal": 189, "pct": 19}, {"name": "left", "kcal": 540, "pct": 53}]},
             "targets": [
             {"name": "kcal", "unit": "kcal", "kind": "limit", "target": 600, "extra": 410, "budget": 1010,
-             "eaten": 470, "pct": 47, "left": 540, "over": 0, "estimated": True},
+             "eaten": 470, "pct": 47, "left": 540, "over": 0, "level": 0.5347, "estimated": True},
             {"name": "protein_g", "unit": "g", "kind": "reach", "target": 30, "extra": 0, "budget": 30,
-             "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "estimated": True}]})
+             "eaten": 33.9, "pct": 113, "left": 0, "over": 3.9, "level": 1, "estimated": True}]})
         self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in self.get("day/2026-03-09")["targets"]],
                          [("kcal", 650, 90), ("fiber_g", 4, 26)])
-        self.assertEqual([(row["eaten"], row["extra"], row["left"], row["estimated"])
-                          for row in self.get("day/2026-03-08")["targets"]], [(0, 0, 600, False), (0, 0, 30, False)])
+        self.assertEqual([(row["eaten"], row["extra"], row["left"], row["level"], row["estimated"])
+                          for row in self.get("day/2026-03-08")["targets"]], [(0, 0, 600, None, False), (0, 0, 30, None, False)])
         self.assertEqual(self.get("day/2026-03-07")["targets"], [])
         self.records.set_targets("2026-03-11", {name: None for name in TARGETS})
         self.assertEqual(self.get("day/2026-03-11")["targets"], [])
@@ -206,7 +204,16 @@ class Example(Views):
         before = self.get("day/2026-03-10")
         self.records.set_resting("2026-03-10", 1730)
         after = self.get("day/2026-03-10")
+        # Only the color follows the net then: −1670 of +70 kcal, where 21% of the budget was eaten.
+        self.assertEqual([day["targets"][0].pop("level") for day in (before, after)], [0.7873, 0])
         self.assertEqual((after["targets"], after["calories"]), (before["targets"], before["calories"]))
+
+    def test_the_level_of_calories_is_that_of_the_net(self):
+        self.records.set_resting("2026-03-10", 430)   # 470 eaten, 410 of exercise: a net of −370
+        for budget, expected in ((30, 0.925), (60, 1), (430, 1), (500, 0)):   # expected nets −400, −370, 0 and +70
+            self.records.set_targets("2026-03-10", {"kcal": budget})
+            with self.subTest(budget=budget):
+                self.assertEqual(self.get("day/2026-03-10")["targets"][0]["level"], expected)
 
     def test_records_command(self):
         self.records.set_targets("2026-03-09", {"kcal": 2000})
@@ -240,8 +247,7 @@ class Edges(Views):
             "energy": energy(None, None, 0, None, None),
             "calories": {"whole": "eaten", "total": 0, "slices": []}, "split": None,
             "targets": [], "food": [], "exercise": [], "weight": None, "weights": [], "summary": None,
-            "flow": {"low": 0, "high": 0, "steps": []}, "weight_change": None,
-            "weight_trend": {"days": 14, "start": "2026-02-25", "end": "2026-03-10", "unit": None, "points": []}})
+            "flow": {"low": 0, "high": 0, "steps": []}, "weight_change": None})
         body = self.get("period/2026-03-10/7")
         self.assertEqual(body["per_day"][0], {"date": "2026-03-04", "weekday": "Wednesday", "has_records": False,
                                               **NOTHING, "energy": energy(None, None, 0, None, None)})
@@ -323,23 +329,6 @@ class Edges(Views):
                 ("in the shown unit", "lb", [weight("08", 82.1), weight("10", 81.9)], {"value": -0.4, "since": "2026-03-08"})):
             with self.subTest(name):
                 self.assertEqual(views.weight_change({"weight": weights, "preferences": {"weight_unit": unit}}, "2026-03-10"), expected)
-
-    def test_weight_trend_is_the_fourteen_days_up_to_the_day(self):
-        def weight(day, kg, time=None):
-            return {"date": day, "time": time, "kg": kg}
-        before, first, on, after = "2026-02-24", "2026-02-25", "2026-03-10", "2026-03-11"
-        for name, weights, unit, expected in (
-                ("skipped days and both ends", [weight(before, 84), weight(first, 83.5), weight("2026-03-02", 83), weight(on, 82.4),
-                                                weight(after, 82)], "kg", [(first, 83.5), ("2026-03-02", 83), (on, 82.4)]),
-                ("one, not on the day", [weight("2026-03-04", 83)], "kg", [("2026-03-04", 83)]),
-                ("none in the window", [weight(before, 84), weight(after, 82)], None, []),
-                ("the last of a day", [weight(on, 82.5, time="21:00"), weight(on, 82, time="07:00")], "kg", [(on, 82.5)]),
-                ("in the shown unit", [weight(first, 82.1), weight(on, 81.9)], "lb",
-                 [(first, 181), (on, 180.6)])):
-            with self.subTest(name):
-                self.assertEqual(views.weight_trend({"weight": weights, "preferences": {"weight_unit": unit or "kg"}}, on), {
-                    "days": 14, "start": first, "end": on, "unit": unit,
-                    "points": [{"date": day, "value": value} for day, value in expected]})
 
     def test_day_order_is_time_then_creation(self):
         run = {"date": "2026-03-10", "kcal": 100, "estimated": False, "type": "running"}

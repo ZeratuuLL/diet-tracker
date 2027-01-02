@@ -31,7 +31,7 @@ struct ChatList: View {
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("New chat", systemImage: "square.and.pencil") { app.path = [.new] }
+                    Button("New chat", systemImage: "square.and.pencil") { app.startChat() }
                 }
             }
             .navigationDestination(for: Route.self) { route in
@@ -66,7 +66,7 @@ struct ChatList: View {
             ContentUnavailableView {
                 Label("No chats yet", systemImage: "bubble.left.and.bubble.right")
             } actions: {
-                Button("New chat") { app.path = [.new] }.buttonStyle(.borderedProminent)
+                Button("New chat") { app.startChat() }.buttonStyle(.borderedProminent)
             }
         } else if let error = app.listError {
             ContentUnavailableView {

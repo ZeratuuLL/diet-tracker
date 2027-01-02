@@ -6,6 +6,7 @@ binary floats. Results are plain JSON numbers; a whole one has no decimal point.
 from decimal import ROUND_HALF_UP, Decimal
 
 WHOLE, TENTH, HUNDREDTH, THOUSANDTH = Decimal("1"), Decimal("0.1"), Decimal("0.01"), Decimal("0.001")
+TEN_THOUSANDTH = Decimal("0.0001")
 NUTRIENTS = ("protein_g", "fat_g", "carbs_g", "fiber_g")
 AMOUNTS = ("minutes", "distance_km", "steps", "elevation_gain_m")   # of an exercise, that can be added up
 # Each unit of length in metres and of mass in kilograms.
@@ -61,6 +62,19 @@ def energy(sums: dict, resting: int | None, ate: bool) -> dict:
     burned = None if resting is None else resting + sums["kcal_burned"]
     return {"exercise": sums["kcal_burned"], "burned": burned,
             "net": sums["kcal_eaten"] - burned if ate and burned is not None else None}
+
+
+def level(amount: int | float, goal: int | float, reach: bool) -> int | float:
+    """How good an amount is against its goal, from 0, bad, to 1, good: how much of a goal to ``reach`` is there, or how
+    much of a limit is left. The colors of Day come from it."""
+    share = _exact(amount) / _exact(goal)
+    return rounded(min(max(share if reach else 1 - share, Decimal(0)), Decimal(1)), TEN_THOUSANDTH)
+
+
+def toward(net: int, expected: int) -> int | float:
+    """The ``level`` of a day's net against the expected one, whichever sign the two have. An expected net of 0 has no
+    shares: it is good when no more was eaten than burned."""
+    return level(net, expected, True) if expected else int(net <= 0)
 
 
 def levels(amounts: list[int | float]) -> list[tuple[int | float, int | float]]:

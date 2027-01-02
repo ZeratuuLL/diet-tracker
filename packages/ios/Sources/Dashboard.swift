@@ -44,6 +44,9 @@ struct Day: Decodable, Hashable {
         return Day(noon: calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12))!)
     }
 
+    /// "Wed, Dec 30, 2026"
+    var full: String { noon.formatted(Date.FormatStyle(calendar: Self.calendar, timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day().year()) }
+
     func adding(_ days: Int) -> Day { Day(noon: Self.calendar.date(byAdding: .day, value: days, to: noon)!) }
 
     /// "Wed, Dec 30", or "Dec 30" without the weekday, or "Dec 30, 2026" with the year.
@@ -77,7 +80,7 @@ struct Energy: Decodable, Equatable {
 /// A day against its calorie budget or one of its targets, computed by the server.
 struct TargetRow: Decodable, Equatable, Identifiable {
     let name, unit: String
-    let kind: String  // "limit", not to be passed, or "reach"
+    let level: Double?  // for `Color.level`; none before anything was eaten
     let target, extra, budget, eaten, pct, left, over: Double  // the budget is the target and what exercise adds
 
     var id: String { name }
@@ -134,16 +137,11 @@ struct Tone {
 
     var hex: Int { [red, green, blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) } }
 
-    /// How a budget or target stands: a limit goes from green to red as it is used up, a target to reach from red to green.
-    static func status(_ kind: String, _ fraction: Double, dark: Bool) -> Tone {
-        let green = Tone(dark ? 0x3CB878 : 0x2FA866), yellow = Tone(dark ? 0xE5B93A : 0xE3B01C)
-        let orange = Tone(dark ? 0xF08D45 : 0xEE8130), red = Tone(dark ? 0xE85F55 : 0xDC4A41)
-        let points: [(Double, Tone)] = kind == "reach" ? [(0, red), (0.4, orange), (0.7, yellow), (1, green)]
-            : [(0, green), (0.5, green), (0.75, yellow), (0.9, orange), (1, red)]
-        guard let next = points.firstIndex(where: { fraction < $0.0 }) else { return points.last!.1 }
-        guard next > 0 else { return points[0].1 }
-        let (from, to) = (points[next - 1], points[next])
-        return from.1.mixed(with: to.1, (fraction - from.0) / (to.0 - from.0))
+    /// How a day stands against its budget or a target: from red at 0, over orange and yellow, to green at 1.
+    static func level(_ level: Double, dark: Bool) -> Tone {
+        let tones = (dark ? [0xE85F55, 0xF08D45, 0xE5B93A, 0x3CB878] : [0xDC4A41, 0xEE8130, 0xE3B01C, 0x2FA866]).map(Tone.init)
+        let place = min(max(level, 0), 1) * 3, from = min(Int(place), 2)
+        return tones[from].mixed(with: tones[from + 1], place - Double(from))
     }
 
     /// Between the two in OKLCH, where the colors on the way stay clear.
@@ -200,23 +198,8 @@ struct DayRecords: Decodable, Equatable {
         let value: Double
         let since: Day
 
-        var symbol: String { value < 0 ? "arrow.down" : value > 0 ? "arrow.up" : "equal" }
-        var direction: String { value < 0 ? "down" : value > 0 ? "up" : "no change," }
-    }
-    /// The weigh-ins of the days up to and including this one, at most one for each.
-    struct WeightTrend: Decodable, Equatable {
-        let days: Int
-        let start, end: Day
-        let unit: String?
-        let points: [Point]  // oldest first
-
-        /// "2 weigh-ins in the 14 days to Dec 30, from 81.7 kg on Dec 29 to 81.2 kg on Dec 30"
-        var spoken: String? {
-            guard let first = points.first, let last = points.last else { return nil }
-            func at(_ point: Point) -> String { "\(figure(point.value, unit ?? "")) on \(point.date.text(weekday: false))" }
-            return "\(points.count) \(points.count == 1 ? "weigh-in" : "weigh-ins") in the \(days) days to \(end.text(weekday: false)), "
-                + (points.count == 1 ? at(last) : "from \(at(first)) to \(at(last))")
-        }
+        var arrow: String { value < 0 ? "↓" : value > 0 ? "↑" : "=" }
+        var direction: String { value < 0 ? "down" : "up" }
     }
     struct Summary: Decodable, Equatable { let text: String; let confirmedAt: String }
 
@@ -231,7 +214,6 @@ struct DayRecords: Decodable, Equatable {
     let food, exercise: [Entry]
     let weight: Weight?
     let weightChange: WeightChange?
-    let weightTrend: WeightTrend?
     let summary: Summary?
 
     /// Nothing was recorded; there can still be a budget or targets.
@@ -257,13 +239,15 @@ struct DayRecords: Decodable, Equatable {
         weightChange.map { "since \($0.since.text(year: $0.since.noon <= date.adding(-365).noon, weekday: false))" }
     }
 
-    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29", then the weigh-ins before it.
+    /// "down 0.5 kg since Dec 29", or "no change since Dec 29"
+    var weightChangeWords: String? {
+        guard let weight, let change = weightChange, let since = weightSince else { return nil }
+        return "\(change.value == 0 ? "no change" : "\(change.direction) \(figure(abs(change.value), weight.unit))") \(since)"
+    }
+
+    /// The weight as VoiceOver reads it: "Weight, 81.2 kg, down 0.5 kg since Dec 29".
     var weightSpoken: String {
-        var shown = "Weight, " + (weight.map { figure($0.value, $0.unit) } ?? "no weigh-in")
-        if let weight, let change = weightChange, let since = weightSince {
-            shown += ", \(change.direction) \(figure(abs(change.value), weight.unit)) \(since)"
-        }
-        return [shown, weightTrend?.spoken].compactMap { $0 }.joined(separator: ". ")
+        (["Weight", weight.map { figure($0.value, $0.unit) } ?? "no weigh-in"] + [weightChangeWords].compactMap { $0 }).joined(separator: ", ")
     }
 }
 
@@ -300,7 +284,7 @@ struct FlowLayout {
     static let barPart = 0.62, mostBar = 72.0, corner = 3.0, leastBar = 2.0
     static let above = 18.0, valueGap = 5.0, below = 6.0   // the room for the highest value, under each value, and under the plot
     static let icon = 18.0, wordGap = 2.0                  // under the plot: the type's icon and its word
-    static let boxGap = 4.0, boxAside = 12.0               // what a tap shows: under the words, and as far beside the chart
+    static let boxGap = 2.0, boxAside = 8.0                // what a tap shows: over the chart, and as far beside it
     static let fade = 28.0                                 // at an edge with more behind it
     static let lead = 0.19, markHeight = 4.0, markRound = 2.0, markGap = 6.0, markEnd = 4.0  // before the mark, in columns; to its word; after that
     static func isWide(_ width: Double) -> Bool { width >= 600 }

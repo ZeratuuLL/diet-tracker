@@ -121,19 +121,26 @@ addresses here.
 
 ## Dashboard
 
-The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day, Week
+The app opens on the Dashboard tab, on today; only the first launch asks for the server first. The button at the top
+right starts a new chat, as in the chat list.
+
+The tab shows the server's [dashboard API](../diet/README.md#dashboard-api): Day, Week
 (the last 7 days), Month (the last 30) and Scans. Apart from the weight unit it only reads; records are changed in a chat.
 
-- Every figure is shown as the server sends it. The app does not add, round or convert.
+- Every figure is shown as the server sends it. The app does not add, round or convert. In totals and changes the unit is
+  small and gray (`quiet`).
+- The dates and Day's arrows stay in place while the page scrolls. Their text stops growing at the first accessibility
+  size, because at the largest they would take too much of the screen. On an iPhone held sideways, where they would take
+  that at any size, they scroll away with the page.
 - Day begins with the calories and the weight side by side; they stack only at the accessibility
   text sizes. The ring shows the server's `calories`. A tap on a slice or its name below puts its
   figures in the middle, a tap elsewhere takes them away. A very small slice is drawn wide enough to see.
 - Below the ring stands how much of the budget is eaten, as "59% of 2199 kcal", and what is left or
   over. The budget includes the day's exercise. Only when there was some, dots below the figure mark
   it, and a tap shows the sum, such as "1800 + 399 exercise".
-- Below the weight stands how it changed since the last earlier day with one; a tap shows that day. The
-  line under it is the server's `weight_trend`: the weigh-ins of the 14 days up to the day shown, which is
-  at its right end. It has the color of quiet text, because the app does not judge a weight.
+- Beside the weight stands how it changed since the last earlier day with one; a tap shows the words in a bubble under them,
+  such as "Down 0.5 kg since Dec 29". Up to the normal text size the two stay on one row, whose type gets smaller where
+  it has no room. With larger text they take two lines rather than shrink.
 - The switch "kg | lb" stands where weights are: in the Weight card of Day, Week and Month, and in Scans, also without
   any weight or any record. It is one setting, which the server keeps for every device; only this switch
   and a chat change it. What it marks is the `weight_unit` of the answer on screen, so never another unit than the
@@ -141,17 +148,18 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
   it stand the server's words when it refused, or "lb is not confirmed. Choose again." when no figures in lb came:
   until the next choice, another view or, for the second, figures in lb. Each half takes a tap within 44 points.
 - Daily targets shows "50% of 130 g" with a bar for each; VoiceOver also reads what is left or over.
-- The color of a target's bar, and of the dot below the ring, says how the day stands: `Tone.status`
-  goes from green to red for a `limit` and from red to green for a target to `reach`. Protein, fat and
-  carbs have fixed colors that are none of these. The web page uses the same values; change both.
+- How a day stands against its budget or a target has one color rule: `Color.level` takes the server's `level`, from red
+  at 0 over orange and yellow to green at 1, and is gray without one. It colors the target's bar and the dot below the
+  ring. Protein, fat and carbs have fixed colors that are none of these. The web page uses the same values; change both.
 - "Eaten and burned" draws the server's `flow`: the base burn, each food and exercise in the order of the
   day, each from where the one before it ended, and a marker where the day ended, whose figure also stands
   at the top. There is no Net without food or without a base burn. A day that does not fit scrolls sideways,
   and half a column that fades at the edge says so. Under each column stand the icon and the name of its
-  type. A tap on a column brings it into view and shows the step's `detail` in a box under those, which
-  covers nothing of the chart, until the chart scrolls or changes its size or anything else is tapped. The
-  box always has the whole text. When it opens out of sight, the page scrolls to it once. Nothing opens for an
-  empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and colors. The web page has the same; change both.
+  type. A tap on a column brings it into view and shows the step's `detail` in a bubble above the chart, in the
+  place of the card's title, until the chart scrolls or changes its size or anything else is tapped. So it covers
+  nothing of the chart and nothing that can be tapped. The bubble always has the whole text. When it opens out of sight, the
+  page scrolls to it once. Nothing opens for an empty `detail`. `FlowLayout` and `Color.flow` hold its sizes and
+  colors. The web page has the same except for the place of the bubble, which there is below the chart; change both.
 - Below the chart a row with the number of records unfolds them, with what was eaten of the nutrients
   that have no target. The app remembers on the phone whether it is open.
 - Net has its sign, here and in Week and Month. The app does not read the server's `kcal_net`, which is
@@ -165,11 +173,12 @@ The Dashboard tab shows the server's [dashboard API](../diet/README.md#dashboard
 - The icons are the web page's `packages/app/web/icons.svg`: `bundle.sh` copies it with its licenses into
   the app, and `Drawing` reads it. A name that the file does not have shows no icon. `test.sh` checks that
   every drawing can be read and that every type of `packages/diet/types.json` has one.
-- It is read again on opening a view, on coming back to the tab or the app, and on pulling down.
-  There is no live update. If a read fails, the earlier figures stay below the reason. They go when the
-  server refuses the records themselves (`records_invalid`, `records_unconverted`).
-- "Today" is the day on the phone. Day goes back from there, not forward. On coming back from the chats
-  it shows today again; the app returning to the front leaves the day as it was.
+- Each view and each day opens at its top, and a press on Dashboard while it is open goes there too (`pressesForTop`).
+  It is read again on opening a view, on coming back to the tab or the app, and on pulling down. There is no live
+  update. If a read fails, the earlier figures stay below the reason. They go when the server refuses the records
+  themselves (`records_invalid`, `records_unconverted`).
+- Today is the day on the phone. Day goes back and forward from there; "Today" below the date of another day goes back to
+  it. On coming back from the chats it shows today again; the app returning to the front leaves the day as it was.
 - A scan's missing measures are left out, and a chart has no point for them.
 
 ## Layout

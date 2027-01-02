@@ -370,6 +370,7 @@ class Targets(Tools):
         day = self.data("get_day", date=DAY)
         self.assertEqual((day["calories"]["total"], "split" in day), (2000, False))
         rows = day["targets"]
+        self.assertNotIn("level", rows[0])
         self.assertEqual([(row["name"], row["eaten"], row["left"]) for row in rows], [("kcal", 155, 1845)])
         recap = self.data("recap_day", date=DAY)
         self.assertEqual((recap["targets"], recap["target_starts"]), (rows, {**dict.fromkeys(TARGETS), "kcal": DAY}))

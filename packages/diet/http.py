@@ -1,7 +1,7 @@
 """The dashboard's requests, answered from the saved records, and the preferences kept with them.
 
 - ``GET /v1/dashboard/day/{YYYY-MM-DD}`` -> ``views.on_screen`` of ``views.day``, with
-  ``views.weight_change`` and ``views.weight_trend``
+  ``views.weight_change``
 - ``GET /v1/dashboard/period/{end YYYY-MM-DD}/{days}`` -> ``views.period``
 - ``GET /v1/dashboard/scans`` -> ``views.scans``
 - ``GET /v1/preferences`` -> ``{weight_unit, weight_units}``; ``POST`` ``{weight_unit}`` saves it -> the same
@@ -22,8 +22,7 @@ def handle(parts: list[str], home: Path) -> tuple[int, dict]:
         match parts:
             case ["day", day]:
                 document = records.read()
-                return 200, {**views.on_screen(views.day(document, day)), "weight_change": views.weight_change(document, day),
-                             "weight_trend": views.weight_trend(document, day)}
+                return 200, {**views.on_screen(views.day(document, day)), "weight_change": views.weight_change(document, day)}
             case ["period", end, days]:
                 return 200, views.period(records.read(), end, int(days) if days.isdecimal() and len(days) < 3 else None)
             case ["scans"]:

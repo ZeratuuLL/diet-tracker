@@ -24,11 +24,8 @@ window.Dashboard = (() => {
   ];
   const NUTRIENTS = FIGURES.filter((figure) => figure.unit === 'g');
   const SLICES = { protein: 'Protein', fat: 'Fat', carbs: 'Carbs', other: 'Other', left: 'Left' };
-  // The color of an amount by how much of its budget or target is used: green is good, red is bad.
-  const LEVELS = {
-    limit: [[0, 'green'], [0.5, 'green'], [0.75, 'yellow'], [0.9, 'orange'], [1, 'red']],
-    reach: [[0, 'red'], [0.4, 'orange'], [0.7, 'yellow'], [1, 'green']],
-  };
+  // From bad to good, as far from each other.
+  const LEVELS = ['red', 'orange', 'yellow', 'green'];
   const LISTS_KEY = 'diet-tracker.day-lists';  // 'open' or 'folded', on this device only
   const SCAN_MASSES = [['total_mass', 'Total mass'], ['fat_mass', 'Fat mass'], ['lean_mass', 'Lean mass'],
     ['bone_mineral_content', 'Bone mineral'], ['visceral_fat', 'Visceral fat']];
@@ -38,7 +35,7 @@ window.Dashboard = (() => {
   const WAIT_MS = 10000;  // for an answer
 
   const view = { tab: 'day', date: null };  // the day shown; null follows today
-  let page = null;    // {tabs, nav, title, sub, today, notice, body} while shown
+  let page = null;    // its elements, while shown
   let latest = 0;     // the last read begun; an answer to an earlier one is dropped
   let drawn = '';     // which view the body holds
   let resizes = null; // redraws the charts at their new width
@@ -202,12 +199,11 @@ window.Dashboard = (() => {
 
   const used = ({ eaten, budget }) => Math.min(eaten / budget, 1);
 
-  function levelColor(row) {
-    const at = used(row);
-    const levels = LEVELS[row.kind];
-    const next = Math.max(1, levels.findIndex(([end]) => at <= end));
-    const [[start, from], [end, to]] = [levels[next - 1], levels[next]];
-    return `color-mix(in oklch, var(--level-${to}) ${100 * (at - start) / (end - start)}%, var(--level-${from}))`;
+  // The color of a `level`, from 0 for bad to 1 for good; gray without one, where there is no goal.
+  function levelColor(level) {
+    if (level === null) return 'var(--no-goal)';
+    const at = Math.min(Math.floor(3 * level), 2);
+    return `color-mix(in oklch, var(--level-${LEVELS[at + 1]}) ${100 * (3 * level - at)}%, var(--level-${LEVELS[at]}))`;
   }
 
   const rest = ({ left, over, unit }) => [amount(over > 0 ? over : left, unit), over > 0 ? ' over' : ' left'];
@@ -220,7 +216,7 @@ window.Dashboard = (() => {
   // The bar's frame rounds its ends; the first square of it is a circle, so a small amount is a dot.
   function levelBar(row) {
     const height = 8;
-    const fill = levelColor(row);
+    const fill = levelColor(row.level);
     return svg('svg', { class: 'level-bar', width: '100%', height, 'aria-hidden': 'true' }, row.eaten > 0 && [
       svg('rect', { fill, width: height, height, rx: height / 2 }),
       svg('rect', { fill, width: `${100 * used(row)}%`, height, rx: height / 2 })]);
@@ -266,7 +262,7 @@ window.Dashboard = (() => {
     const sliceDot = el('span', {});
     const ofSlice = el('p', { 'aria-hidden': 'true' }, sliceDot, el('span', { class: 'donut-share' }, share), el('span', {}, ofWhole));
     const ofDay = budget && el('p', {},
-      svg('svg', { width: 10, height: 10, 'aria-hidden': 'true' }, svg('circle', { cx: 5, cy: 5, r: 5, fill: levelColor(budget) })),
+      svg('svg', { width: 10, height: 10, 'aria-hidden': 'true' }, svg('circle', { cx: 5, cy: 5, r: 5, fill: levelColor(budget.level) })),
       el('span', { class: 'donut-share' }, el('strong', { 'aria-hidden': 'true' }, `${budget.pct}%`), ' ', budget.extra
         ? describing({ class: 'donut-budget', testid: 'dash-budget',
           'aria-label': `of ${budget.budget} kcal, ${budget.target} plus ${budget.extra} from exercise` },
@@ -643,31 +639,10 @@ window.Dashboard = (() => {
       amount(size, weight.unit), el('span', { class: 'change-detail' }, words));
   }
 
-  // The weigh-ins of the days up to this one, placed by date, without an axis or figures: the
-  // space between the lowest and the highest is always the same. `weight_trend` is {days, start,
-  // end, unit, points}, oldest first.
-  function weightLine({ days, start, end, unit, points }) {
-    if (!points.length) return null;
-    const values = points.map(({ value }) => value);
-    const [low, high] = [Math.min(...values), Math.max(...values)];
-    const spots = points.map(({ date, value }) => ({
-      date,
-      x: `${100 * daysBetween(start, date) / daysBetween(start, end)}%`,
-      y: `${low === high ? 50 : 100 * (high - value) / (high - low)}%`,
-    }));
-    const on = ({ date, value }) => `${value} ${unit} on ${shortDate(date)}`;
-    const many = points.length > 1;
-    const words = `${points.length} weigh-in${many ? 's' : ''} in the ${days} days to ${shortDate(end)}, `
-      + (many ? `from ${on(points[0])} to ${on(points.at(-1))}` : on(points[0]));
-    return svg('svg', { class: 'weight-line', role: 'img', 'aria-label': words, 'data-testid': 'dash-weight-line' },
-      spots.slice(1).map((spot, index) => svg('line', { x1: spots[index].x, y1: spots[index].y, x2: spot.x, y2: spot.y })),
-      spots.map(({ date, x, y }) => svg('circle', { class: date === end && 'now', cx: x, cy: y, r: date === end ? 3 : 2 })));
-  }
-
   function drawDay(day) {
     const weight = card('', { testid: 'dash-weight' }, unitHead('Weight'), el('div', { class: 'weight' }, day.weight
-      ? [el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day)]
-      : el('p', { class: 'none' }, 'No weigh-in'), weightLine(day.weight_trend)));
+      ? el('div', { class: 'weight-row' }, el('p', { class: 'weight-value' }, amount(day.weight.value, day.weight.unit)), weightChange(day))
+      : el('p', { class: 'none' }, 'No weigh-in')));
     // The switch for the weight unit is on every page, also on one without anything to show.
     if (!day.has_records && !day.weight && !day.summary && !day.targets.length) return [weight, none()];
     const budget = day.targets.find(({ name }) => name === 'kcal');
@@ -776,15 +751,18 @@ window.Dashboard = (() => {
     const days = PERIODS[view.tab];
     page.range.hidden = view.tab === 'scans';
     for (const button of page.steps) button.hidden = view.tab !== 'day';
-    page.today.hidden = view.tab !== 'day' || date === now;
+    let [title, sub, back] = ['', '', false];
     if (days) {
-      page.title.textContent = `Last ${days} days`;
-      page.sub.textContent = `${shortDate(moved(now, 1 - days))} to ${fullDate(now)}`;
+      [title, sub] = [`Last ${days} days`, `${shortDate(moved(now, 1 - days))} to ${fullDate(now)}`];
     } else {
+      const day = format(parse(date), { ...FULL, weekday: 'short' });
       const near = date === now ? 'Today' : date === moved(now, -1) ? 'Yesterday' : null;
-      page.title.textContent = near || format(parse(date), { weekday: 'long' });
-      page.sub.textContent = near ? format(parse(date), { ...FULL, weekday: 'short' }) : fullDate(date);
+      [title, sub, back] = near ? [near, day, false] : [day, '', true];
     }
+    page.title.textContent = title;
+    page.sub.textContent = sub;
+    if (!back && page.back === document.activeElement) page.steps[0].focus();  // it goes away under the press
+    page.back.hidden = !back;
   }
 
   // Read the view on screen. What it held stays, dimmed, until the answer is here.
@@ -871,15 +849,15 @@ window.Dashboard = (() => {
     const steps = [arrow('‹', 'Previous day', 'dash-prev', -1), arrow('›', 'Next day', 'dash-next', 1)];
     const title = el('strong', {});
     const sub = el('span', {});
-    const back = el('button', { type: 'button', class: 'button', testid: 'dash-today', onclick: () => go({ date: null }) }, 'Today');
-    const range = el('div', { class: 'range' }, steps[0],
-      el('p', { class: 'range-text', testid: 'dash-date', 'aria-live': 'polite' }, title, ' ', sub), steps[1], back);
+    const back = el('button', { type: 'button', class: 'range-back', testid: 'dash-today', hidden: true, onclick: () => go({ date: null }) }, 'Today');
+    const range = el('div', { class: 'range' }, steps[0], el('div', { class: 'range-text' },
+      el('p', { testid: 'dash-date', 'aria-live': 'polite' }, title, ' ', sub), back), steps[1]);
     const failure = el('p', {});
     const notice = el('div', { class: 'notice', role: 'alert', hidden: true }, failure,
       el('button', { type: 'button', class: 'button', onclick: refresh }, 'Try again'));
     const content = el('div', { class: 'dash-content' });
     const body = el('div', { class: 'dash-body' }, notice, content);
-    page = { container, tabs, steps, range, title, sub, today: back, failure, notice, content, body };
+    page = { container, tabs, steps, range, title, sub, back, failure, notice, content, body };
     container.replaceChildren(
       el('div', { class: 'dash-bar' }, el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, tabs), range), body);
     body.addEventListener('scroll', keepInView);

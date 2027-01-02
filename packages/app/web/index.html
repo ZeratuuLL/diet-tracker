@@ -14,7 +14,7 @@
   <script src="ui/app.js" defer></script>
 </head>
 <body>
-  <div class="app" id="app" data-route="home">
+  <div class="app" id="app" data-route="dashboard">
     <aside class="sidebar" aria-label="Chats">
       <header class="sidebar-head">
         <h1 class="brand">Diet Tracker</h1>
@@ -32,7 +32,7 @@
 
     <main class="main" id="main">
       <header class="main-head">
-        <a class="back" id="back" href="#/">
+        <a class="back" id="back" href="#/chats">
           <span aria-hidden="true">‹</span>
           <span>Chats</span>
         </a>
@@ -114,11 +114,12 @@
 
     <section class="main dashboard" id="dashboard" aria-labelledby="dashboard-title">
       <header class="main-head">
-        <a class="back" href="#/">
+        <a class="back" href="#/chats">
           <span aria-hidden="true">‹</span>
           <span>Chats</span>
         </a>
         <div class="main-title"><h2 id="dashboard-title">Dashboard</h2></div>
+        <a class="button primary dashboard-new" href="#/new" data-testid="dashboard-new">New chat</a>
       </header>
       <div class="dash" id="dashboard-view"></div>
     </section>

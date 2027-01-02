@@ -928,7 +928,25 @@ input:disabled, select:disabled {
 
 /* ---------- phone: one column ---------- */
 
+/* On a phone the other one is a page away, with the chat list. */
+.dashboard-new { flex: none; margin-left: auto; padding: 0 12px; text-decoration: none; }
+
+@media (min-width: 720px) {
+  .dashboard-new { display: none; }
+}
+
 @media (max-width: 719.98px) {
+  /* With enlarged text the title goes below the other two. */
+  .dashboard { container: page / inline-size; }
+
+  .dashboard .main-head { flex-wrap: wrap; }
+
+  @container page (max-width: 19.5em) {
+    .dashboard .main-head { gap: 4px; }
+
+    .dashboard .main-title { flex-basis: 100%; order: 1; }
+  }
+
   .app { grid-template-columns: minmax(0, 1fr); }
 
   .app[data-route="home"] .main { display: none; }

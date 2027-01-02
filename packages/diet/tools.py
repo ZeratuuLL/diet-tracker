@@ -355,7 +355,7 @@ def _day_view(document: dict, day: str) -> dict:
     """The dashboard's day without what only older apps read, and since when its budget and targets hold.
     ``calories`` says what ``split`` does."""
     shown = {key: value for key, value in views.day(document, day).items() if key != "split"}
-    return {**views.without_old_net(shown), "target_starts": views.target_starts(document, day)}
+    return {**views.without_app_fields(shown), "target_starts": views.target_starts(document, day)}
 
 
 def _get_day(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -367,7 +367,7 @@ def _get_period(arguments: dict, records: Records, zone: str | None, turn: str) 
         end = dates.resolve(arguments.get("end_date"), arguments.get("end_days_ago"), zone)
     except Invalid as error:
         raise Invalid(f"end_{error.parameter}", f"end_{error.parameter} is not usable: {error.message}") from None
-    return views.without_old_net(views.period(records.read(), end, arguments["days"]))
+    return views.without_app_fields(views.period(records.read(), end, arguments["days"]))
 
 
 def _get_records(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
@@ -411,7 +411,7 @@ def _recap_day(arguments: dict, records: Records, zone: str | None, turn: str) -
 
 
 def _save_day_summary(arguments: dict, records: Records, zone: str | None, turn: str) -> dict:
-    return views.without_old_net({"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)})
+    return views.without_app_fields({"summary": records.save_summary(_day(arguments, zone), arguments["text"], turn)})
 
 
 _RUN = {"log_food": _log_food, "log_exercise": _log_one("exercise"), "log_weight": _log_one("weight"),

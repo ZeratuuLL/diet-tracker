@@ -11,7 +11,6 @@ from .store import in_force, on_day
 
 MOST_DAYS = 30
 MOST_RECORD_DAYS, MOST_RECORDS = 366, 100   # of ``records``
-TREND_DAYS = 14
 _TO_REACH = ("protein_g", "fiber_g")   # targets a day is meant to reach; the others are limits
 
 
@@ -70,31 +69,24 @@ def weight_change(document: dict, day: str) -> dict | None:
     return {"value": calc.change(_shown_weight(document, since)["value"], shown["value"]), "since": since}
 
 
-def weight_trend(document: dict, day: str) -> dict:
-    """The shown weight of each day that has one, in the ``TREND_DAYS`` days up to and including ``day``."""
-    start = date.fromisoformat(day) - timedelta(days=TREND_DAYS - 1)
-    points, unit = [], None
-    for after in range(TREND_DAYS):
-        date_ = (start + timedelta(days=after)).isoformat()
-        weight = _shown_weight(document, date_)
-        if weight:
-            unit = weight["unit"]
-            points.append({"date": date_, "value": weight["value"]})
-    return {"days": TREND_DAYS, "start": start.isoformat(), "end": day, "unit": unit, "points": points}
-
-
-def _targets(document: dict, day: str, totals: dict) -> list[dict]:
-    """The day against its calorie budget and targets. Calories burned add to the budget only."""
+def _targets(document: dict, day: str, food: list[dict], totals: dict, energy: dict) -> list[dict]:
+    """The day against its calorie budget and targets. Calories burned add to the budget only. The ``level`` of the calories
+    is that of the day's net, or without a base burn what is left of the budget."""
     rows = []
     for name, entries in document["targets"].items():
         entry = in_force(entries, day)
         if entry is None or entry["value"] is None:
             continue
         kcal = name == "kcal"
+        row = calc.against(entry["value"], totals["kcal_eaten" if kcal else name], totals["kcal_burned"] if kcal else 0)
+        if not food:
+            level = None
+        elif kcal and energy["resting"] is not None:
+            level = calc.toward(energy["net"], entry["value"] - energy["resting"])
+        else:
+            level = calc.level(row["eaten"], row["budget"], name in _TO_REACH)
         rows.append({"name": name, "unit": "kcal" if kcal else "g", "kind": "reach" if name in _TO_REACH else "limit",
-                     **calc.against(entry["value"], totals["kcal_eaten" if kcal else name],
-                                    totals["kcal_burned"] if kcal else 0),
-                     "estimated": totals["estimated"]["net" if kcal else "eaten"]})
+                     **row, "level": level, "estimated": totals["estimated"]["net" if kcal else "eaten"]})
     return rows
 
 
@@ -115,11 +107,12 @@ def day(document: dict, date_: str) -> dict:
     shown = date.fromisoformat(valid_date(date_))
     food, exercise = _on(document, "food", date_), _on(document, "exercise", date_)
     totals = calc.totals(food, exercise)
-    against = _targets(document, date_, totals)
+    energy = _energy(document, date_, food, totals)
+    against = _targets(document, date_, food, totals, energy)
     budget = next((row["budget"] for row in against if row["name"] == "kcal"), None)
     summary = next((s for s in document["day_summary"] if s["date"] == date_), None)
     return {"date": date_, "weight_unit": weight_unit(document), "weekday": _weekday(shown), "has_records": bool(food or exercise),
-            "totals": totals, "energy": _energy(document, date_, food, totals),
+            "totals": totals, "energy": energy,
             "calories": calc.calories(totals, budget, [record for record in food if record["type"] == "alcohol"]), "split": calc.split(totals), "targets": against,
             "food": food, "exercise": exercise,
             "weight": _shown_weight(document, date_),
@@ -193,13 +186,14 @@ def _bare_step(kind: str, kcal: int, detail: str) -> dict:
             "name": None, "type": None, "kcal": kcal}
 
 
-def without_old_net(value):
-    """``value`` without calories eaten minus exercise, which only older apps read: net is in ``energy``."""
+def without_app_fields(value):
+    """``value`` without what only the apps read: each ``level``, which is for a color, and calories eaten minus
+    exercise, which is for older ones: net is in ``energy``."""
     if isinstance(value, list):
-        return [without_old_net(inner) for inner in value]
+        return [without_app_fields(inner) for inner in value]
     if not isinstance(value, dict):
         return value
-    kept = {key: without_old_net(inner) for key, inner in value.items() if key != "kcal_net"}
+    kept = {key: without_app_fields(inner) for key, inner in value.items() if key not in ("kcal_net", "level")}
     if isinstance(kept.get("estimated"), dict):
         kept["estimated"].pop("net", None)
     return kept
